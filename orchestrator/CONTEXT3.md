@@ -1018,3 +1018,20 @@ Decision: round 2.
  - DEFER R1-4 (Ponytail cleanup) to T04.1, which touches protocol.py for the first real adapter; not worth the regression risk now.
 Why: R1-1 is the property T03.8's cancel depends on; R1-2/R1-3 make the suite actually reusable by T04.x; R1-5 closes the input-side twin of the stdout risk cheaply.
 Follow-up: the same Reviewer session for round 2.
+
+### E-0176 · 2026-12-06 23:49 (Asia/Colombo) · T03.7 · REVIEW-PROMPT (round 2)
+Context: T03.7 round-2 handoff (Gemini 3.1 Pro), PR #26 @a0857e9. Verified by the Orchestrator:
+ - one commit on 609600c (no force-push); 7 worker files, +299/−27; no SPEC changes;
+ - CI green 12/12 (runs 47613001363 and 47612997343); mergeable and clean.
+The Builder reports 36 worker tests and 3 mutations caught.
+Builder decisions:
+ - the per-test timeout = max(1, call_timeout × 4), set in pytest_collection_modifyitems;
+ - a new fake_mode stdin_noise, for the pipelined stdin test.
+Decision: round 2 goes to the same Opus Reviewer session. FOCUS:
+ - R1-1/R1-2/R1-3/R1-5/R1-6 are fixed;
+ - re-run the direct-write mutation;
+ - protect_stdin on Windows (dup of a pipe fd, a devnull dup2, and a non-inheritable private fd);
+ - --worker-python actually launches the given interpreter, for the check too;
+ - --call-timeout drives both the waits and the per-test limit;
+ - no regressions in the round-1 probes.
+Follow-up: owner pastes into the Reviewer session.
