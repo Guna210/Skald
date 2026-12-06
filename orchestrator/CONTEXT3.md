@@ -993,3 +993,28 @@ Decision: send to a fresh Claude Opus Reviewer (Builder Gemini; the protocol and
  - tests are meaningful (mutations);
  - Appendix 3 and B6 match E-0167.
 Follow-up: owner runs the Reviewer.
+
+### E-0175 · 2026-12-06 10:48 (Asia/Colombo) · T03.7 · VERDICT + FIX-PROMPT
+Context: Reviewer (fresh Claude Opus) round 1 on PR #26 @609600c: CHANGES REQUESTED.
+ - Checks: 34 passed; ruff and mypy strict clean; CI green.
+ - Probes OK: stdout_noise; ctypes write(1)/puts; a child echo → stderr only; the private fd isn't inherited; -32700/-32600/-32601/notification/-32602 kind internal; a 20 MB line → a clean error; identical-seed WAVs byte-identical; mono PCM_16 24 kHz; design_sample works.
+ - load_adapter_versions → {}.
+ - --check is compatible with PackManager step 4 (it scans the merged output for the worker_version JSON line).
+ - Mutations: dup2, batch and data.kind caught; a direct write to out_path NOT caught.
+Findings:
+ - R1-1 [Major] the atomic-write guarantee is untested (the hang test stalls before the write; there is no folder-listing assertion).
+ - R1-2 [Minor] pytest-timeout is undeclared in worker/pyproject (it passes only via the core venv); a pack env lacks the test deps.
+ - R1-3 [Minor] hard-coded 30 s/20 s timeouts, so real adapters will exceed them; no torch/gpu markers yet.
+ - R1-4 [Minor] Ponytail: protocol.py has about 100–150 avoidable lines (_write_lock; register/_MethodEntry generic dispatch; a 3-level serialization fallback; duplicated synth/design tails; _run_check duplicating protect).
+ - R1-5 [Minor] stdin is not protected: an adapter child process without stdin=DEVNULL could swallow request lines.
+ - R1-6 [Nit] a comment to keep the adapter import after protect_stdout.
+ Notes for T03.8: the worker is strictly sequential (one in-flight call); after a terminate, delete any .<stem>.*.tmp.wav next to the out_path; adapters must map OOM to out_of_memory (T04.x).
+Decision: round 2.
+ - FIX R1-1: a unit test of write_wav_atomic (patch sf.write/os.replace: out_path must not exist during the write, and the temp file is in the same dir under a different name) plus a folder-listing == [out_path.name] assertion after synth.
+ - FIX R1-2: [project.optional-dependencies] dev = pytest==9.2.0, pytest-timeout==2.4.0 (the core's pins). PLUS a NEW option --worker-python (default sys.executable): the suite runs in the core venv and only the worker subprocess runs in the pack's interpreter, so packs never need the test deps. Document it in the suite docstring.
+ - FIX R1-3: --call-timeout (default 20 s) driving the RPC waits and the per-test timeout; markers deferred to the first real adapter (T04.1).
+ - FIX R1-5: protect stdin the same way (dup fd 0 to a private fd for the reader, dup2 os.devnull onto 0), with a test that a child reading stdin gets EOF and the requests keep working.
+ - FIX R1-6: the one-line comment.
+ - DEFER R1-4 (Ponytail cleanup) to T04.1, which touches protocol.py for the first real adapter; not worth the regression risk now.
+Why: R1-1 is the property T03.8's cancel depends on; R1-2/R1-3 make the suite actually reusable by T04.x; R1-5 closes the input-side twin of the stdout risk cheaply.
+Follow-up: the same Reviewer session for round 2.
