@@ -1,6 +1,6 @@
 # Orchestrator state — snapshot
 
-Last updated: 2026-12-06 10:29 (Asia/Colombo) · last entry: E-0171
+Last updated: 2026-12-06 10:30 (Asia/Colombo) · last entry: E-0173
 Current log file: `CONTEXT3.md` (E-0118 onward). Older: `CONTEXT2.md` (E-0058 … E-0117), `CONTEXT.md` (E-0001 … E-0057).
 
 ## ★ IMPORTANT (owner, E-0066)
@@ -8,19 +8,19 @@ Current log file: `CONTEXT3.md` (E-0118 onward). Older: `CONTEXT2.md` (E-0058 �
 
 ## Where the project is
 - **Phase 0 complete** (T00.1–T00.4; E-0046). **Phase 1 complete** (T01.1–T01.6; E-0096).
-- Also merged: T02.1–T02.7 (Phase 2); T03.1–T03.6 (Phase 3).
-- `master` at `495210f` (PR #24 merge). Default branch `master`. Merge method: **normal merge** (E-0021) — never tell the owner to squash.
-- Open PRs: **#25 T02.8** — APPROVED + [REVIEW] gate signed off (the owner's skim was OK, E-0171); waiting for the owner to merge (normal merge). **#26 T03.7**: open, handoff not pasted yet → Opus Reviewer. Both from 495210f; the second to merge rebases.
+- **Phase 2 complete** (T02.1–T02.8; E-0172). Also merged: T03.1–T03.6 (Phase 3).
+- `master` at `c00fbfa` (PR #25 merge). Default branch `master`. Merge method: **normal merge** (E-0021) — never tell the owner to squash.
+- Open PRs: **#26 T03.7**, round 1 @706a464, CI green but CONFLICTS with master in SPEC.md → rebase-only prompt, which also adds the T02.8 sign-off row (E-0173); then a fresh Opus Reviewer.
 - CI: ci.yml (core/worker/app on windows-latest + ubuntu-latest), catalog.yml (PRs on catalog/** + weekly), slow.yml (weekly + workflow_dispatch; real CPU smoke-pack install — first run 43719877209 passed on both OSes, E-0117).
 - Releases/tags: `deps-v1` (Pre-release, 8 assets, verified E-0036). Milestones: none yet (M1 after T05.8).
 
 ## Tasks
-- Merged (PR): T00.1 #2, T00.2 #3, T00.3 #4, T00.4 #5, T01.1 #6, T01.2 #7, T02.1 #8, T01.6 #9, T01.4 #10, T03.4 #11, T01.5 #12, T01.3 #13, T02.2 #14, T03.1 #15, T03.5 #16, T02.3 #18, T03.2 #17, T02.4 #19, T02.5 #20, T02.6 #21, T03.3 #22, T02.7 #23, T03.6 #24.
+- Merged (PR): T00.1 #2, T00.2 #3, T00.3 #4, T00.4 #5, T01.1 #6, T01.2 #7, T02.1 #8, T01.6 #9, T01.4 #10, T03.4 #11, T01.5 #12, T01.3 #13, T02.2 #14, T03.1 #15, T03.5 #16, T02.3 #18, T03.2 #17, T02.4 #19, T02.5 #20, T02.6 #21, T03.3 #22, T02.7 #23, T03.6 #24, T02.8 #25.
 - **Available, not started** (prompt only when the owner asks; E-0057): T03.9 Kokoro G2P / espeak-ng GPL spike [SPIKE][REVIEW]; T06.1 Electron + React + TS scaffold.
 - Unlock map: T03.6 ← T03.2 + T01.6 + T01.3; T03.8 ← T03.7 + T03.5 + T01.3; T02.4/T02.5 ← T02.3; T06.2 ← T06.1 + T01.3; T04.1 ← T03.7 + T03.9 + T03.6.
 
 ## Waiting on the owner
-1. Merge #25 (T02.8); paste the T03.7 handoff.
+1. Paste the T03.7 rebase prompt into its Builder session, then paste the handoff.
 2. UI look DECIDED by the owner: Apple-style **Liquid Glass**, with real refraction/lensing, specular edges and chromatic fringing, NOT just blur (E-0165). Before T06.4: get the owner's phone screenshots and run a small glass spike (SVG feDisplacementMap in backdrop-filter, Chromium-only; it refracts only in-app content; desktop see-through only via Windows acrylic/mica, which is blur only; check perf on the owner's laptop; reduce-transparency fallback, A6).
 3. Before any non-Claude agent builds a pack task: add `download-r2.pytorch.org` to that agent's cloud environment (already in the owner's Claude env) (E-0069).
 
@@ -68,4 +68,4 @@ Fresh Claude session per review; Sonnet by default; **Opus** for catalog, packs,
 - **Open item:** who creates `core/requirements.lock` (B3)? Decide by T04.1/T09.1 (E-0020).
 
 ## Recommended next step
-Wait for the T03.7 / T02.8 handoffs. Available on request: T03.9, T06.1. Prompts only on request (E-0057).
+T03.7 rebase → fresh Opus review. Available on request: T03.9, T06.1. Prompts only on request (E-0057).

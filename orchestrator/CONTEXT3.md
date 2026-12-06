@@ -954,3 +954,22 @@ Decision: [REVIEW] gate for T02.8 SIGNED OFF.
  - The owner told to merge PR #25 (normal merge).
  - The sign-off row goes into Appendix 3 via the next PR that touches SPEC.md: "2026-12-06 | T02.8 | [REVIEW] sign-off | Golden values for the two public-domain books recorded (core/tests/golden/text_golden.json); the owner skimmed docs/verification/text-review.md on 2026-12-06 and found no problems beyond the listed known issues | Owner".
 Follow-up: the next PR (likely T03.7's rebase) adds the sign-off row.
+
+### E-0172 · 2026-12-06 10:30 (Asia/Colombo) · T02.8 · MERGED
+Context: Owner: "Merged #25". master is now c00fbfa = "Merge pull request #25 from Guna210/task/T02.8-golden-text" (normal merge).
+Decision: T02.8 is done; Phase 2 (T02.1–T02.8) is COMPLETE. Nothing newly unlocked (Phase 5 needs Phase 3/4 work).
+Follow-up: the T02.8 sign-off row rides on the T03.7 rebase.
+
+### E-0173 · 2026-12-06 10:30 (Asia/Colombo) · T03.7 · FIX-PROMPT (rebase before review)
+Context: T03.7 round-1 handoff (Antigravity / Gemini 3.1 Pro), PR #26 `task/T03.7-worker-protocol` @706a464. Verified by the Orchestrator:
+ - 3 commits on 495210f; 11 files, +2509/−3: protocol.py +782, fake.py +264, __main__ +97, adapters/__init__ +24, pyproject +46, contract suite (conftest +223, test_contract +642), test_protocol +418, SPEC.md, and AGENTS.md (filling in the "Run worker contract tests" placeholder row reserved for T03.7 → in scope);
+ - CI green 12/12; no secrets;
+ - after #25 merged it CONFLICTS with master c00fbfa in SPEC.md (Appendix 3 and the index).
+The Builder reports 34 worker tests and the core suite pass.
+Builder decisions:
+ - hello's params_schema field;
+ - --check writes a one-line JSON on stderr (stdout stays empty; PackManager merges stderr);
+ - ruff/mypy target py311 with ignore_missing_imports for soundfile;
+ - extra contract options --checkpoint-id and --device.
+Decision: rebase-only prompt, which also adds the T02.8 [REVIEW] sign-off row (E-0171 wording) to Appendix 3. Keep the T02.8 rows first, then T03.7's, then the sign-off row; both index ticks; --force-with-lease; CI green. Then a fresh Claude Opus Reviewer.
+Follow-up: owner pastes the rebase prompt into the T03.7 Builder session.
