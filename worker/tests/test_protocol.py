@@ -5,6 +5,9 @@ from __future__ import annotations
 import ast
 import io
 import json
+import subprocess
+import sys
+import time
 from pathlib import Path
 from typing import Any, ClassVar
 
@@ -416,3 +419,82 @@ def test_write_wav_atomic_cleans_temp_on_failure(
 
     assert not out_wav.exists()
     assert list(tmp_path.iterdir()) == []
+
+
+def test_write_wav_atomic_writes_temp_file_in_same_dir_then_replaces(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    out_wav = tmp_path / "final.wav"
+    orig_write = sf.write
+    seen_paths: list[Path] = []
+
+    def spy_write(file: Any, *args: Any, **kwargs: Any) -> Any:
+        target = Path(file)
+        seen_paths.append(target)
+        assert not out_wav.exists()
+        assert target.parent == out_wav.parent
+        assert target.name != out_wav.name
+        result = orig_write(file, *args, **kwargs)
+        assert not out_wav.exists()
+        assert target.is_file()
+        return result
+
+    monkeypatch.setattr(sf, "write", spy_write)
+    duration = write_wav_atomic(out_wav, np.full(2400, 0.25, dtype=np.float32), 24000)
+
+    assert duration == pytest.approx(0.1)
+    assert len(seen_paths) == 1
+    assert [p.name for p in tmp_path.iterdir()] == [out_wav.name]
+
+
+def test_call_timeout_and_worker_python_options(tmp_path: Path) -> None:
+    from tests.contract.conftest import WorkerClient
+
+    client = WorkerClient("fake", worker_python=sys.executable, call_timeout=0.25)
+    try:
+        assert "result" in client.call("worker.hello", timeout=10.0)
+        assert "result" in client.call(
+            "worker.load",
+            {"checkpoint_id": "default", "files_dir": str(tmp_path), "device": "cpu"},
+            timeout=10.0,
+        )
+        t0 = time.monotonic()
+        with pytest.raises(TimeoutError):
+            client.call(
+                "worker.synthesize",
+                {
+                    "text": "Hang briefly.",
+                    "language": "en",
+                    "voice": {"kind": "preset", "id": "fake_narrator"},
+                    "params": {"fake_mode": "hang"},
+                    "seed": 1,
+                    "out_path": str(tmp_path / "hang.wav"),
+                },
+            )
+        elapsed = time.monotonic() - t0
+        assert elapsed < 2.0
+    finally:
+        client.close()
+
+    worker_root = _WORKER_PKG_DIR.parent
+    proc = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "pytest",
+            "tests/contract/test_contract.py",
+            "-k",
+            "test_hello_contract",
+            "--worker-python",
+            sys.executable,
+            "--call-timeout",
+            "3.5",
+        ],
+        cwd=str(worker_root),
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        timeout=20.0,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stdout + proc.stderr

@@ -773,6 +773,18 @@ class WorkerRpcServer:
                 self._loaded = False
 
 
+def protect_stdin() -> int:
+    """Duplicate fd 0 to a private non-inheritable fd and redirect fd 0 to devnull."""
+    rpc_in_fd = os.dup(0)
+    os.set_inheritable(rpc_in_fd, False)
+    devnull_fd = os.open(os.devnull, os.O_RDONLY)
+    try:
+        os.dup2(devnull_fd, 0)
+    finally:
+        os.close(devnull_fd)
+    return rpc_in_fd
+
+
 def protect_stdout() -> int:
     """Duplicate fd 1 to a private non-inheritable fd and redirect fd 1 and sys.stdout to stderr."""
     rpc_fd = os.dup(1)

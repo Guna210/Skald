@@ -26,7 +26,7 @@ from skald_worker.protocol import (
     WorkerError,
 )
 
-FakeMode = Literal["ok", "fail", "hang", "silence", "clip", "stdout_noise", "crash"]
+FakeMode = Literal["ok", "fail", "hang", "silence", "clip", "stdout_noise", "stdin_noise", "crash"]
 
 _SAMPLE_RATE = 24000
 _PRESET_VOICES: tuple[VoiceInfo, ...] = (
@@ -211,6 +211,21 @@ class FakeAdapter(Adapter):
                     sys.executable,
                     "-c",
                     "print('fake child stdout noise', flush=True)",
+                ],
+                check=True,
+            )
+
+        if mode == "stdin_noise":
+            subprocess.run(
+                [
+                    sys.executable,
+                    "-c",
+                    (
+                        "import os, sys; "
+                        "buf = sys.stdin.buffer.read(); "
+                        "raw = os.read(0, 1024); "
+                        "assert buf == b'' and raw == b'', (buf, raw)"
+                    ),
                 ],
                 check=True,
             )

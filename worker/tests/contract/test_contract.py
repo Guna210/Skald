@@ -1,10 +1,30 @@
-"""Reusable V3 adapter contract suite driving `python -m skald_worker` over stdio."""
+"""Reusable V3 adapter contract suite driving `python -m skald_worker` over stdio.
+
+Options:
+    --adapter <name>         Adapter to test (default: "fake").
+    --worker-python <path>   Python interpreter used to spawn `-m skald_worker`
+                             (default: current interpreter). Useful for testing
+                             an installed engine pack from the core test venv.
+    --checkpoint-dir <path>  Checkpoint directory passed to `worker.load`
+                             (default: empty temporary directory).
+    --checkpoint-id <id>     Checkpoint id passed to `worker.load` (default: "default").
+    --device <name>          Device passed to `worker.load` (default: first from hello).
+    --call-timeout <sec>     Timeout in seconds for each JSON-RPC call; also sets the
+                             per-test timeout to `max(1.0, call_timeout * 4.0)` (default: 20.0).
+
+Example (running from the core venv against an installed engine pack):
+    core/.venv/bin/python -m pytest worker/tests/contract \\
+        --adapter chatterbox \\
+        --worker-python /path/to/pack/bin/python \\
+        --checkpoint-dir /path/to/checkpoint \\
+        --checkpoint-id v3 \\
+        --call-timeout 120
+"""
 
 from __future__ import annotations
 
 import json
 import subprocess
-import sys
 import time
 from pathlib import Path
 from typing import Any
@@ -15,8 +35,6 @@ import soundfile as sf
 
 from skald_worker.protocol import INVALID_PARAMS, METHOD_NOT_FOUND
 from tests.contract.conftest import WorkerClient
-
-pytestmark = pytest.mark.timeout(30)
 
 ALLOWED_CAPABILITIES = {"presets", "blend", "clone", "design", "speed", "style"}
 ALLOWED_WORKER_ERROR_KINDS = {
@@ -79,12 +97,16 @@ def _assert_valid_mono_wav(wav_path: Path, expected_rate: int) -> tuple[np.ndarr
     return samples, rate
 
 
-def test_check_cli_succeeds_with_empty_stdout(adapter_name: str) -> None:
+def test_check_cli_succeeds_with_empty_stdout(
+    adapter_name: str,
+    worker_python: str,
+    call_timeout: float,
+) -> None:
     proc = subprocess.run(
-        [sys.executable, "-m", "skald_worker", "--adapter", adapter_name, "--check"],
+        [worker_python, "-m", "skald_worker", "--adapter", adapter_name, "--check"],
         stdin=subprocess.DEVNULL,
         capture_output=True,
-        timeout=20.0,
+        timeout=call_timeout,
         check=False,
     )
     assert proc.returncode == 0, proc.stderr.decode("utf-8", errors="replace")
@@ -100,12 +122,15 @@ def test_check_cli_succeeds_with_empty_stdout(adapter_name: str) -> None:
     assert isinstance(parsed["devices"], list) and parsed["devices"]
 
 
-def test_check_cli_unknown_adapter_fails_with_empty_stdout() -> None:
+def test_check_cli_unknown_adapter_fails_with_empty_stdout(
+    worker_python: str,
+    call_timeout: float,
+) -> None:
     proc = subprocess.run(
-        [sys.executable, "-m", "skald_worker", "--adapter", "__unknown_adapter__", "--check"],
+        [worker_python, "-m", "skald_worker", "--adapter", "__unknown_adapter__", "--check"],
         stdin=subprocess.DEVNULL,
         capture_output=True,
-        timeout=20.0,
+        timeout=call_timeout,
         check=False,
     )
     assert proc.returncode != 0
@@ -113,7 +138,17 @@ def test_check_cli_unknown_adapter_fails_with_empty_stdout() -> None:
     assert proc.stderr.strip()
 
 
-def test_hello_contract(worker_client: WorkerClient, adapter_name: str) -> None:
+def test_hello_contract(
+    worker_client: WorkerClient,
+    adapter_name: str,
+    call_timeout: float,
+    request: pytest.FixtureRequest,
+) -> None:
+    timeout_marker = request.node.get_closest_marker("timeout")
+    assert timeout_marker is not None
+    assert timeout_marker.args[0] == pytest.approx(max(1.0, call_timeout * 4.0))
+    assert worker_client.call_timeout == pytest.approx(call_timeout)
+
     resp = worker_client.call("worker.hello")
     assert "result" in resp, resp
     hello = resp["result"]
@@ -214,8 +249,10 @@ def test_synthesize_wav_and_cpu_determinism(
     else:
         pytest.skip("Adapter supports neither presets nor clone.")
 
-    out1 = tmp_path / "out one.wav"
-    out2 = tmp_path / "out_two_音声.wav"
+    synth_dir = tmp_path / "synth_out"
+    synth_dir.mkdir()
+    out1 = synth_dir / "out one.wav"
+    out2 = synth_dir / "out_two_音声.wav"
 
     r1 = worker_client.call(
         "worker.synthesize",
@@ -234,6 +271,7 @@ def test_synthesize_wav_and_cpu_determinism(
     assert res1["duration_s"] > 0
     assert res1["rtf"] >= 0
     _assert_valid_mono_wav(out1, res1["sample_rate"])
+    assert [p.name for p in synth_dir.iterdir()] == [out1.name]
 
     if hello["deterministic_cpu"] and _select_device(hello, target_device) == "cpu":
         r2 = worker_client.call(
@@ -249,6 +287,7 @@ def test_synthesize_wav_and_cpu_determinism(
         )
         assert "result" in r2, r2
         assert out1.read_bytes() == out2.read_bytes()
+        assert sorted(p.name for p in synth_dir.iterdir()) == sorted([out1.name, out2.name])
 
     shutdown_resp = worker_client.call("worker.shutdown")
     assert shutdown_resp["result"] == {"ok": True}
@@ -535,6 +574,49 @@ def test_fake_modes_and_stdout_protection(
     assert "result" in noise_resp
     _assert_valid_mono_wav(noise_wav, 24000)
 
+    # stdin_noise mode: pipelined next request must not be read by child process inheriting stdin.
+    stdin_wav = tmp_path / "stdin_noise.wav"
+    after_stdin_wav = tmp_path / "after_stdin.wav"
+    id_stdin = worker_client.next_request_id()
+    id_after = worker_client.next_request_id()
+    req_stdin = json.dumps(
+        {
+            "jsonrpc": "2.0",
+            "id": id_stdin,
+            "method": "worker.synthesize",
+            "params": {
+                "text": "Child reads stdin.",
+                "language": "en",
+                "voice": voice,
+                "params": {"fake_mode": "stdin_noise"},
+                "seed": 1,
+                "out_path": str(stdin_wav),
+            },
+        }
+    )
+    req_after = json.dumps(
+        {
+            "jsonrpc": "2.0",
+            "id": id_after,
+            "method": "worker.synthesize",
+            "params": {
+                "text": "Next request preserved.",
+                "language": "en",
+                "voice": voice,
+                "params": {"fake_mode": "ok"},
+                "seed": 2,
+                "out_path": str(after_stdin_wav),
+            },
+        }
+    )
+    worker_client.send_raw_line((req_stdin + "\n" + req_after + "\n").encode("utf-8"))
+    stdin_resp = worker_client.read_response(id_stdin, method="worker.synthesize")
+    after_resp = worker_client.read_response(id_after, method="worker.synthesize")
+    assert "result" in stdin_resp, stdin_resp
+    assert "result" in after_resp, after_resp
+    _assert_valid_mono_wav(stdin_wav, 24000)
+    _assert_valid_mono_wav(after_stdin_wav, 24000)
+
     assert worker_client.call("worker.shutdown")["result"] == {"ok": True}
     assert worker_client.wait() == 0
     worker_client.assert_all_stdout_valid_jsonrpc()
@@ -580,6 +662,8 @@ def test_fake_crash_mode(
 def test_cancel_by_kill_leaves_no_partial_wav_and_fresh_worker_works(
     worker_client: WorkerClient,
     adapter_name: str,
+    worker_python: str,
+    call_timeout: float,
     checkpoint_dir: Path,
     checkpoint_id: str,
     target_device: str | None,
@@ -616,7 +700,7 @@ def test_cancel_by_kill_leaves_no_partial_wav_and_fresh_worker_works(
     worker_client.assert_all_stdout_valid_jsonrpc()
 
     # Verify a fresh worker starts and synthesizes cleanly after kill.
-    fresh = WorkerClient(adapter_name)
+    fresh = WorkerClient(adapter_name, worker_python=worker_python, call_timeout=call_timeout)
     try:
         _, fresh_voices = _load_default_checkpoint(
             fresh, checkpoint_id, checkpoint_dir, target_device
