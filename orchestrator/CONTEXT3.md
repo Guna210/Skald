@@ -945,3 +945,12 @@ Findings:
  - R1-3 [Nit] the public-domain books have no <pre>/<figcaption>, so the golden doesn't cover them; the unit tests do (noted).
 Decision: PR #25 is approved. Merge is BLOCKED only on the owner's text-review.md skim ([REVIEW] gate). R1-1 → "when touched next" (test_book_rpc.py: record the on_chapter indices and a loader-returned flag; assert the cancel happens before the loader finishes). After the owner's "looks fine", the Orchestrator signs off the gate and records the sign-off in Appendix 3 via the next PR (CLAUDE.md [REVIEW] gates).
 Follow-up: owner reports the skim; then merge.
+
+### E-0171 · 2026-12-06 10:29 (Asia/Colombo) · T02.8 · REVIEW-GATE
+Context: Owner skimmed docs/verification/text-review.md on the T02.8 branch: "it looks okay to me".
+Decision: [REVIEW] gate for T02.8 SIGNED OFF.
+ - Reviewer APPROVED (E-0170).
+ - CI green 12/12 at 799ae15, re-checked now; the PR is still mergeable and clean.
+ - The owner told to merge PR #25 (normal merge).
+ - The sign-off row goes into Appendix 3 via the next PR that touches SPEC.md: "2026-12-06 | T02.8 | [REVIEW] sign-off | Golden values for the two public-domain books recorded (core/tests/golden/text_golden.json); the owner skimmed docs/verification/text-review.md on 2026-12-06 and found no problems beyond the listed known issues | Owner".
+Follow-up: the next PR (likely T03.7's rebase) adds the sign-off row.
