@@ -973,3 +973,23 @@ Builder decisions:
  - extra contract options --checkpoint-id and --device.
 Decision: rebase-only prompt, which also adds the T02.8 [REVIEW] sign-off row (E-0171 wording) to Appendix 3. Keep the T02.8 rows first, then T03.7's, then the sign-off row; both index ticks; --force-with-lease; CI green. Then a fresh Claude Opus Reviewer.
 Follow-up: owner pastes the rebase prompt into the T03.7 Builder session.
+
+### E-0174 · 2026-12-06 10:38 (Asia/Colombo) · T03.7 · REVIEW-PROMPT
+Context: T03.7 rebase handoff (Gemini 3.1 Pro), PR #26 @609600c. Verified by the Orchestrator:
+ - rebased on c00fbfa (an ancestor); mergeable and clean;
+ - range-diff: both code commits are identical (=); only the SPEC commit differs;
+ - the SPEC diff vs master is the B6 hello row change plus the 3 T03.7 rows plus the T02.8 sign-off row (E-0171 wording, verbatim);
+ - CI green 12/12 (runs 47611258231 and 47611254377).
+Decision: send to a fresh Claude Opus Reviewer (Builder Gemini; the protocol and process safety that every adapter reuses). FOCUS:
+ - stdout protection on both OSes, including the inherited child process and C-level writes, and stdout purity in every fake mode;
+ - the JSON-RPC rules vs T01.2;
+ - cancel-by-terminate plus the atomic temp→replace WAV (and no temp debris left behind);
+ - the B6 methods and hello fields;
+ - --check semantics (stdout empty; the JSON on stderr; exit codes; vs PackManager step 4's parsing);
+ - ADAPTER_VERSIONS = {} is readable by T03.1's load_adapter_versions, and fake is not listed;
+ - no skald_core import;
+ - the contract suite is reusable for real adapters (options, markers, timeouts);
+ - Ponytail: protocol.py is 782 lines;
+ - tests are meaningful (mutations);
+ - Appendix 3 and B6 match E-0167.
+Follow-up: owner runs the Reviewer.
