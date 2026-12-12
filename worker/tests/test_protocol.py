@@ -498,3 +498,66 @@ def test_call_timeout_and_worker_python_options(tmp_path: Path) -> None:
         check=False,
     )
     assert proc.returncode == 0, proc.stdout + proc.stderr
+
+
+def test_fake_delay_s_parameter(tmp_path: Path) -> None:
+    server, _ = _make_server()
+    hello = server.handle_line('{"jsonrpc":"2.0","id":1,"method":"worker.hello"}')
+    assert hello is not None
+    assert hello["result"]["params_schema"]["properties"]["delay_s"]["default"] == 0.0
+
+    load_resp = server.handle_line(
+        json.dumps(
+            {
+                "jsonrpc": "2.0",
+                "id": 2,
+                "method": "worker.load",
+                "params": {"checkpoint_id": "default", "files_dir": str(tmp_path), "device": "cpu"},
+            }
+        )
+    )
+    assert load_resp is not None and "result" in load_resp
+
+    bad_delay = server.handle_line(
+        json.dumps(
+            {
+                "jsonrpc": "2.0",
+                "id": 3,
+                "method": "worker.synthesize",
+                "params": {
+                    "text": "Negative delay.",
+                    "language": "en",
+                    "voice": {"kind": "preset", "id": "fake_narrator"},
+                    "params": {"delay_s": -0.5},
+                    "seed": 1,
+                    "out_path": str(tmp_path / "bad.wav"),
+                },
+            }
+        )
+    )
+    assert bad_delay is not None
+    _assert_protocol_error(bad_delay, INVALID_PARAMS)
+
+    out_wav = tmp_path / "delayed.wav"
+    t0 = time.monotonic()
+    ok_resp = server.handle_line(
+        json.dumps(
+            {
+                "jsonrpc": "2.0",
+                "id": 4,
+                "method": "worker.synthesize",
+                "params": {
+                    "text": "Delayed synthesis.",
+                    "language": "en",
+                    "voice": {"kind": "preset", "id": "fake_narrator"},
+                    "params": {"delay_s": 0.05},
+                    "seed": 1,
+                    "out_path": str(out_wav),
+                },
+            }
+        )
+    )
+    elapsed = time.monotonic() - t0
+    assert ok_resp is not None and "result" in ok_resp
+    assert elapsed >= 0.04
+    assert out_wav.is_file()

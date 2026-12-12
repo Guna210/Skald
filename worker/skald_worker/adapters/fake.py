@@ -58,6 +58,12 @@ class FakeParams(BaseModel):
         default="ok",
         description="Test mode controlling fake synthesis behaviour.",
     )
+    delay_s: float = Field(
+        default=0.0,
+        ge=0.0,
+        allow_inf_nan=False,
+        description="Optional delay in seconds before synthesizing (for tests).",
+    )
 
 
 def _sine_wave(
@@ -202,6 +208,9 @@ class FakeAdapter(Adapter):
 
         self._validate_language(language)
         voice_key = self._voice_key(voice)
+
+        if params.delay_s > 0.0:
+            time.sleep(params.delay_s)
 
         if mode == "stdout_noise":
             print("fake stdout noise via print", flush=True)
