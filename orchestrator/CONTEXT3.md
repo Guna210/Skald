@@ -1222,3 +1222,8 @@ Decision: round 2 goes to the same Opus Reviewer session. FOCUS:
  - nothing else changed.
 After APPROVED: merge #28 → T04.1 (Kokoro) becomes available. The [REVIEW] gate is signed off by the row (Orchestrator), conditional on that approval.
 Follow-up: owner pastes into the Reviewer session.
+
+### E-0187 · 2026-12-12 16:51 (Asia/Colombo) · — · CORRECTION
+Context: Entry number E-0185 was skipped; the log goes from E-0184 to E-0186.
+Decision: No entry E-0185 exists, and nothing is missing. Numbering continues from E-0187.
+Follow-up: none.
