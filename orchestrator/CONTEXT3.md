@@ -1227,3 +1227,21 @@ Follow-up: owner pastes into the Reviewer session.
 Context: Entry number E-0185 was skipped; the log goes from E-0184 to E-0186.
 Decision: No entry E-0185 exists, and nothing is missing. Numbering continues from E-0187.
 Follow-up: none.
+
+### E-0188 · 2026-12-12 17:34 (Asia/Colombo) · T03.9 · VERDICT + FIX-PROMPT (round 3)
+Context: Reviewer (same Opus session) round 2 on PR #28 @b2edfba: CHANGES REQUESTED. R1-1…R1-7 are all fixed; the 4 T03.8 rows match the code; D8, D10, G-K1/2/4/6 are accurate.
+Findings:
+ - R2-1 [Major] stale TASK TEXT contradicts G-K1/G-K2/D8:
+   - T04.1 Do (adds kokoro-onnx + "misaki with extras"; blending "if kokoro-onnx accepts a style vector");
+   - T09.1 Do (bundles kokoro-onnx);
+   - the A5 core-deps row (kokoro-onnx);
+   - the architecture diagram ("kokoro-onnx + ORT");
+   - no Appendix 3 pointer in the T04.1/T09.1/T09.4 Read lists.
+   This was the Orchestrator's omission in E-0184 (the decisions were recorded but the affected task text wasn't updated).
+ - R2-2 [Minor] G-K3's "VC++ runtime from the frozen core" over-claims: Windows searches the exe's own folder → copy the VC runtime DLLs next to espeak-ng.exe.
+ - R2-3 [Minor] G-K5's outside-the-PYZ requirement isn't in T09.1; also label it the Orchestrator's reading, not a legal opinion.
+ - R2-4 [Minor] D2's mirroring exception must be restricted to permissive code (never GPL/AGPL).
+ - R2-5 [Minor] G-K3: the MSI ↔ tag correspondence rests on the version string; record both SHAs in deps.lock.json; the Windows archive is our own repack.
+ - R2-6 [Nit] keep the sign-off row once R2-1 is fixed.
+Decision: round 3 — the LAST before CLAUDE.md's rethink rule. The fix prompt gives EXACT replacement text for each spot to minimise the risk. The Orchestrator will check the diff itself before sending it to the Reviewer (pre-review, as in T02.4).
+Follow-up: owner pastes the fix prompt.
