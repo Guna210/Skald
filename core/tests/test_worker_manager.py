@@ -1005,3 +1005,58 @@ def test_thread_safety_same_worker_and_multi_worker(tmp_path: Path) -> None:
         assert wm2.active_pids() == {t_a: pa, t_b: pb}
     _wait_pid_gone(pa)
     _wait_pid_gone(pb)
+
+
+@pytest.mark.timeout(30)
+def test_failed_load_cleans_up_unloaded_worker(tmp_path: Path) -> None:
+    bad_target = _fake_target(tmp_path, device="cuda:99")
+    before_children = {p.pid for p in psutil.Process().children(recursive=True)}
+
+    with WorkerManager() as wm:
+        with pytest.raises(SkaldError) as exc_info:
+            wm.load(bad_target)
+        assert exc_info.value.kind == "adapter_unavailable"
+        assert wm.active_pids() == {}
+
+    after_children = {p.pid for p in psutil.Process().children(recursive=True)}
+    new_children = after_children - before_children
+    for pid in new_children:
+        _wait_pid_gone(pid)
+
+
+@pytest.mark.timeout(30)
+def test_shutdown_during_active_call_waits_and_cleans_up_worker(tmp_path: Path) -> None:
+    target = _fake_target(tmp_path)
+    out_wav = tmp_path / "during_shutdown.wav"
+    wm = WorkerManager()
+    pid1 = wm.load(target).pid
+
+    errs: list[BaseException] = []
+    res_box: dict[str, Any] = {}
+
+    def run_slow() -> None:
+        try:
+            res_box["res"] = wm.synthesize(
+                target,
+                text="Finish before shutdown completes.",
+                language="en",
+                voice={"kind": "preset", "id": "fake_narrator"},
+                params={"delay_s": 0.4},
+                out_path=out_wav,
+                seed=5,
+            )
+        except BaseException as exc:
+            errs.append(exc)
+
+    th = threading.Thread(target=run_slow)
+    th.start()
+    time.sleep(0.1)
+    wm.shutdown(timeout_s=5.0)
+    th.join(timeout=5.0)
+
+    assert not th.is_alive()
+    assert not errs, errs
+    assert res_box["res"]["sample_rate"] == 24000
+    _assert_valid_wav(out_wav)
+    assert wm.active_pids() == {}
+    _wait_pid_gone(pid1)

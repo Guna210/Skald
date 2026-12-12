@@ -678,6 +678,7 @@ class WorkerManager:
             return selected
 
     def _release_slot(self, slot: _WorkerSlot, *, keep_warm: bool) -> None:
+        orphan_handle: _WorkerProcess | None = None
         with self._cond:
             if (
                 not keep_warm
@@ -686,18 +687,33 @@ class WorkerManager:
                 or not slot.proc_handle.is_alive()
             ):
                 self._cancel_timer_locked(slot)
-                if self._slots.get(slot.key) is slot:
-                    del self._slots[slot.key]
-                slot.busy = False
+                orphan_handle = slot.proc_handle
+                slot.proc_handle = None
                 slot.retiring = True
+                if orphan_handle is None:
+                    if self._slots.get(slot.key) is slot:
+                        del self._slots[slot.key]
+                    slot.busy = False
+                    self._cond.notify_all()
+                    return
+            else:
+                slot.last_used = self._time_fn()
+                slot.busy = False
+                self._slots.move_to_end(slot.key)
+                if self._idle_timeout_s is not None:
+                    self._schedule_idle_timer_locked(slot, self._idle_timeout_s)
                 self._cond.notify_all()
                 return
 
-            slot.last_used = self._time_fn()
+        if orphan_handle.is_alive():
+            orphan_handle.graceful_shutdown(self._call_timeout_s)
+        else:
+            orphan_handle.kill_and_close()
+
+        with self._cond:
+            if self._slots.get(slot.key) is slot:
+                del self._slots[slot.key]
             slot.busy = False
-            self._slots.move_to_end(slot.key)
-            if self._idle_timeout_s is not None:
-                self._schedule_idle_timer_locked(slot, self._idle_timeout_s)
             self._cond.notify_all()
 
     def _run_with_worker(
@@ -858,7 +874,11 @@ class WorkerManager:
                         hint="Check the logs for worker error details.",
                     ) from exc
                 except SkaldError:
-                    keep_warm = slot.proc_handle is not None and slot.proc_handle.is_alive()
+                    keep_warm = (
+                        slot.proc_handle is not None
+                        and slot.proc_handle.loaded
+                        and slot.proc_handle.is_alive()
+                    )
                     raise
                 finally:
                     handle.set_active_ctx(None)
