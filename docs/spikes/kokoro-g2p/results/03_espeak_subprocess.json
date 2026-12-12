@@ -1,0 +1,552 @@
+{
+  "artifacts": {
+    "msi": {
+      "url": "https://github.com/espeak-ng/espeak-ng/releases/download/1.52.0/espeak-ng.msi",
+      "size_bytes": 12765862,
+      "sha256": "7f673c709ea5dd579d3b5ebb98688cc575328a6ab7438d2bc405b88cedaeafb9"
+    },
+    "source_tarball": {
+      "url": "https://github.com/espeak-ng/espeak-ng/archive/refs/tags/1.52.0.tar.gz",
+      "size_bytes": 17739803,
+      "sha256": "bb4338102ff3b49a81423da8a1a158b420124b055b60fa76cfb4b18677130a23"
+    },
+    "linux_build": {
+      "binary_stripped_bytes": 522728,
+      "data_dir_bytes": 18373365,
+      "data_file_count": 364,
+      "tar_xz_bytes": 7088980,
+      "tar_xz_sha256": "8a7c6d90fa81d7a12c199995c15d967819071606ff4894b9e49bcbf53f525885",
+      "ldd": [
+        "linux-vdso.so.1 (0x00007f1a9ff73000)",
+        "libm.so.6 => /lib/x86_64-linux-gnu/libm.so.6 (0x00007f1a9fddd000)",
+        "libc.so.6 => /lib/x86_64-linux-gnu/libc.so.6 (0x00007f1a9fbca000)",
+        "/lib64/ld-linux-x86-64.so.2 (0x00007f1a9ff75000)"
+      ],
+      "relocated_via_flag_out": "ˈʌɾɚsən",
+      "relocated_via_env_out": "ˈʌɾɚsən"
+    }
+  },
+  "parity_english_ood": {
+    "en-us": {
+      "total_unique_ood": 140,
+      "exact_matches": 108,
+      "match_pct": 77.14,
+      "pure_alpha_total": 98,
+      "pure_alpha_exact_matches": 96,
+      "pure_alpha_match_pct": 97.96,
+      "diffs": [
+        {
+          "word": "www.gutenberg.org",
+          "inproc": "dˌʌbᵊljˌudˌʌbᵊljˌudˈʌbᵊljˌu.ɡjˈutənbˌɜɹɡ.ˈɔɹɡ",
+          "subprocess": "dˌʌbᵊljˌudˌʌbᵊljˌudˈʌbᵊljˌu dˈɑt ɡjˈutənbˌɜɹɡ dˈɑt ˈɔɹɡ",
+          "raw_cli": "dˌʌbə^ljˌuːdˌʌbə^ljˌuːdˈʌbə^ljˌuː dˈɑːt ɡjˈuːtənbˌɜːɡ dˈɑːt ˈɔː^ɹɡ"
+        },
+        {
+          "word": "www.gutenberg.org/donate",
+          "inproc": "dˌʌbᵊljˌudˌʌbᵊljˌudˈʌbᵊljˌu.ɡjˈutənbˌɜɹɡ.ˈɔɹɡ slˈæʃ dOnˈAt",
+          "subprocess": "dˌʌbᵊljˌudˌʌbᵊljˌudˈʌbᵊljˌu dˈɑt ɡjˈutənbˌɜɹɡ dˈɑt ˈɔɹɡ slˈæʃ dOnˈAt",
+          "raw_cli": "dˌʌbə^ljˌuːdˌʌbə^ljˌuːdˈʌbə^ljˌuː dˈɑːt ɡjˈuːtənbˌɜːɡ dˈɑːt ˈɔː^ɹɡ slˈæʃ do^ʊnˈe^ɪt"
+        },
+        {
+          "word": "501(c)(3",
+          "inproc": "fˈIvhˈʌndɹɪd wˈʌn(sˈi)(θɹˈi",
+          "subprocess": "fˈIvhˈʌndɹɪd wˈʌn sˈi θɹˈi",
+          "raw_cli": "fˈa^ɪvhˈʌndɹɪd wˈʌn sˈiː θɹˈiː"
+        },
+        {
+          "word": "[eBook",
+          "inproc": "[ˈi bˈʊk",
+          "subprocess": "ˈi bˈʊk",
+          "raw_cli": "ˈiː bˈʊk"
+        },
+        {
+          "word": "Messrs.",
+          "inproc": "mˈɛsɹz.",
+          "subprocess": "mˈɛsɹz",
+          "raw_cli": "mˈɛsrz"
+        },
+        {
+          "word": "www.gutenberg.org/contact",
+          "inproc": "dˌʌbᵊljˌudˌʌbᵊljˌudˈʌbᵊljˌu.ɡjˈutənbˌɜɹɡ.ˈɔɹɡ slˈæʃ kˈɑntækt",
+          "subprocess": "dˌʌbᵊljˌudˌʌbᵊljˌudˈʌbᵊljˌu dˈɑt ɡjˈutənbˌɜɹɡ dˈɑt ˈɔɹɡ slˈæʃ kˈɑntækt",
+          "raw_cli": "dˌʌbə^ljˌuːdˌʌbə^ljˌuːdˈʌbə^ljˌuː dˈɑːt ɡjˈuːtənbˌɜːɡ dˈɑːt ˈɔː^ɹɡ slˈæʃ kˈɑːntækt"
+        },
+        {
+          "word": "www.gutenberg.org/license",
+          "inproc": "dˌʌbᵊljˌudˌʌbᵊljˌudˈʌbᵊljˌu.ɡjˈutənbˌɜɹɡ.ˈɔɹɡ slˈæʃ lˈIsəns",
+          "subprocess": "dˌʌbᵊljˌudˌʌbᵊljˌudˈʌbᵊljˌu dˈɑt ɡjˈutənbˌɜɹɡ dˈɑt ˈɔɹɡ slˈæʃ lˈIsəns",
+          "raw_cli": "dˌʌbə^ljˌuːdˌʌbə^ljˌuːdˈʌbə^ljˌuː dˈɑːt ɡjˈuːtənbˌɜːɡ dˈɑːt ˈɔː^ɹɡ slˈæʃ lˈa^ɪsəns"
+        },
+        {
+          "word": "bad?”—to",
+          "inproc": "bˈæd?”—tu",
+          "subprocess": "bˈæd tˈu",
+          "raw_cli": "bˈæd tˈuː"
+        },
+        {
+          "word": "cut”—cut",
+          "inproc": "kˈʌt”—kˈʌt",
+          "subprocess": "kˈʌt kˈʌt",
+          "raw_cli": "kˈʌt kˈʌt"
+        },
+        {
+          "word": "de",
+          "inproc": "də",
+          "subprocess": "dˈə",
+          "raw_cli": "dˈə"
+        },
+        {
+          "word": "door?—whipped",
+          "inproc": "dˈɔɹ?—wˈɪpt",
+          "subprocess": "dˈɔɹwɪpt",
+          "raw_cli": "dˈɔː^ɹwɪpt"
+        },
+        {
+          "word": "goodness”—here",
+          "inproc": "ɡˈʊdnəs”—hˈɪɹ",
+          "subprocess": "ɡˈʊdnəs hˈɪɹ",
+          "raw_cli": "ɡˈʊdnəs hˈɪ^ɹ"
+        },
+        {
+          "word": "ha!—that",
+          "inproc": "hˈɑ!—ðˈæt",
+          "subprocess": "hˈɑ ˈɛkskləmˌAʃən ðˈæt",
+          "raw_cli": "hˈɑː ˈɛkskləmˌe^ɪʃən ðˈæt"
+        },
+        {
+          "word": "Hyde?—why",
+          "inproc": "hˈId?—wˈI",
+          "subprocess": "hˈIdɛwi",
+          "raw_cli": "hˈa^ɪdɛwi"
+        },
+        {
+          "word": "hysteria—“I",
+          "inproc": "hɪstˈɪɹiə—“ˈI",
+          "subprocess": "hɪstˈɪɹiə ˈI",
+          "raw_cli": "hɪstˈɪɹiə ˈa^ɪ"
+        },
+        {
+          "word": "Jekyll”—he",
+          "inproc": "ʤˈɛkɪl”—hi",
+          "subprocess": "ʤˈɛkɪl hi",
+          "raw_cli": "d^ʒˈɛkɪl hiː"
+        },
+        {
+          "word": "knocker!—Here’s",
+          "inproc": "nˈɑkəɹ!—hˈɪɹz",
+          "subprocess": "nˈɑkəɹ ˈɛkskləmˌAʃən hˈɪɹz",
+          "raw_cli": "nˈɑːkɚ ˈɛkskləmˌe^ɪʃən hˈɪ^ɹz"
+        },
+        {
+          "word": "Lanyon,—You",
+          "inproc": "lˈæniən,—ju",
+          "subprocess": "lˈæniən ju",
+          "raw_cli": "lˈænɪən juː"
+        },
+        {
+          "word": "little—“just",
+          "inproc": "lˈɪTᵊl—“ʤˈʌst",
+          "subprocess": "lˈɪTᵊl ʤˈʌst",
+          "raw_cli": "lˈɪɾə^l d^ʒˈʌst"
+        },
+        {
+          "word": "master”—here",
+          "inproc": "mˈæstəɹ”—hˈɪɹ",
+          "subprocess": "mˈæstəɹ hˈɪɹ",
+          "raw_cli": "mˈæstɚ hˈɪ^ɹ"
+        },
+        {
+          "word": "me!—and",
+          "inproc": "mˈi!—ænd",
+          "subprocess": "mˌi ˈɛkskləmˌAʃən ænd",
+          "raw_cli": "mˌiː ˈɛkskləmˌe^ɪʃən ænd"
+        },
+        {
+          "word": "me!—in",
+          "inproc": "mˈi!—ˈɪn",
+          "subprocess": "mˌi ˈɛkskləmˌAʃən ˈɪn",
+          "raw_cli": "mˌiː ˈɛkskləmˌe^ɪʃən ˈɪn"
+        },
+        {
+          "word": "Much!”—Marley’s",
+          "inproc": "mˈʌʧ!”—mˈɑɹliz",
+          "subprocess": "mˈʌʧ mˈɑɹliz",
+          "raw_cli": "mˈʌt^ʃ mˈɑː^ɹliz"
+        },
+        {
+          "word": "P.S.—I",
+          "inproc": "pˈi.ˈɛs.—ˈI",
+          "subprocess": "pˌiˌɛsˈI",
+          "raw_cli": "pˌiːˌɛsˈa^ɪ"
+        },
+        {
+          "word": "say!—if",
+          "inproc": "sˈA!—ɪf",
+          "subprocess": "sˈA ˈɛkskləmˌAʃən ɪf",
+          "raw_cli": "sˈe^ɪ ˈɛkskləmˌe^ɪʃən ɪf"
+        },
+        {
+          "word": "there?—Not",
+          "inproc": "ðˈɛɹ?—nˈɑt",
+          "subprocess": "ðɛɹnˈɑt",
+          "raw_cli": "ðɛ^ɹnˈɑːt"
+        },
+        {
+          "word": "Utterson,—When",
+          "inproc": "ˈʌTəɹsən,—wˌɛn",
+          "subprocess": "ˈʌTəɹsən wˈɛn",
+          "raw_cli": "ˈʌɾɚsən wˈɛn"
+        },
+        {
+          "word": "weakness—“what",
+          "inproc": "wˈiknəs—“wˌʌt",
+          "subprocess": "wˈiknəs wˈʌt",
+          "raw_cli": "wˈiːknəs wˈʌt"
+        },
+        {
+          "word": "whisper—“is",
+          "inproc": "wˈɪspəɹ—“ɪz",
+          "subprocess": "wˈɪspəɹ ˈɪz",
+          "raw_cli": "wˈɪspɚ ˈɪz"
+        },
+        {
+          "word": "www.gutenberg.org/ebooks/43",
+          "inproc": "dˌʌbᵊljˌudˌʌbᵊljˌudˈʌbᵊljˌu.ɡjˈutənbˌɜɹɡ.ˈɔɹɡ slˈæʃ ˈibʊks slˈæʃ fˈɔɹTi θɹˈi",
+          "subprocess": "dˌʌbᵊljˌudˌʌbᵊljˌudˈʌbᵊljˌu dˈɑt ɡjˈutənbˌɜɹɡ dˈɑt ˈɔɹɡ slˈæʃ ˈibʊks slˈæʃ fˈɔɹTi θɹˈi",
+          "raw_cli": "dˌʌbə^ljˌuːdˌʌbə^ljˌuːdˈʌbə^ljˌuː dˈɑːt ɡjˈuːtənbˌɜːɡ dˈɑːt ˈɔː^ɹɡ slˈæʃ ˈiːbʊks slˈæʃ fˈɔː^ɹɾi θɹˈiː"
+        },
+        {
+          "word": "www.gutenberg.org/ebooks/46",
+          "inproc": "dˌʌbᵊljˌudˌʌbᵊljˌudˈʌbᵊljˌu.ɡjˈutənbˌɜɹɡ.ˈɔɹɡ slˈæʃ ˈibʊks slˈæʃ fˈɔɹTi sˈɪks",
+          "subprocess": "dˌʌbᵊljˌudˌʌbᵊljˌudˈʌbᵊljˌu dˈɑt ɡjˈutənbˌɜɹɡ dˈɑt ˈɔɹɡ slˈæʃ ˈibʊks slˈæʃ fˈɔɹTi sˈɪks",
+          "raw_cli": "dˌʌbə^ljˌuːdˌʌbə^ljˌuːdˈʌbə^ljˌuː dˈɑːt ɡjˈuːtənbˌɜːɡ dˈɑːt ˈɔː^ɹɡ slˈæʃ ˈiːbʊks slˈæʃ fˈɔː^ɹɾi sˈɪks"
+        },
+        {
+          "word": "à",
+          "inproc": "æ",
+          "subprocess": "ˈæ",
+          "raw_cli": "ˈæ"
+        }
+      ],
+      "total_diffs": 32
+    },
+    "en-gb": {
+      "total_unique_ood": 149,
+      "exact_matches": 118,
+      "match_pct": 79.19,
+      "pure_alpha_total": 108,
+      "pure_alpha_exact_matches": 106,
+      "pure_alpha_match_pct": 98.15,
+      "diffs": [
+        {
+          "word": "www.gutenberg.org",
+          "inproc": "dˌʌbᵊljˌuːdˌʌbᵊljˌuːdˈʌbᵊljˌuː.ɡjˈuːtənbˌɜːɡ.ˈɔːɡ",
+          "subprocess": "dˌʌbᵊljˌuːdˌʌbᵊljˌuːdˈʌbᵊljˌuː dˈɒt ɡjˈuːtənbˌɜːɡ dˈɒt ˈɔːɡ",
+          "raw_cli": "dˌʌbə^ljˌuːdˌʌbə^ljˌuːdˈʌbə^ljˌuː dˈɒt ɡjˈuːtənbˌɜːɡ dˈɒt ˈɔːɡ"
+        },
+        {
+          "word": "www.gutenberg.org/donate",
+          "inproc": "dˌʌbᵊljˌuːdˌʌbᵊljˌuːdˈʌbᵊljˌuː.ɡjˈuːtənbˌɜːɡ.ˈɔːɡ slˈaʃ dQnˈAt",
+          "subprocess": "dˌʌbᵊljˌuːdˌʌbᵊljˌuːdˈʌbᵊljˌuː dˈɒt ɡjˈuːtənbˌɜːɡ dˈɒt ˈɔːɡ slˈaʃ dQnˈAt",
+          "raw_cli": "dˌʌbə^ljˌuːdˌʌbə^ljˌuːdˈʌbə^ljˌuː dˈɒt ɡjˈuːtənbˌɜːɡ dˈɒt ˈɔːɡ slˈaʃ də^ʊnˈe^ɪt"
+        },
+        {
+          "word": "501(c)(3",
+          "inproc": "fˈIvhˈʌndɹɪdən wˈɒn(sˈiː)(θɹˈiː",
+          "subprocess": "fˈIvhˈʌndɹɪdən wˈɒn sˈiː θɹˈiː",
+          "raw_cli": "fˈa^ɪvhˈʌndɹɪdən wˈɒn sˈiː θɹˈiː"
+        },
+        {
+          "word": "[eBook",
+          "inproc": "[ˈiː bˈʊk",
+          "subprocess": "ˈiː bˈʊk",
+          "raw_cli": "ˈiː bˈʊk"
+        },
+        {
+          "word": "www.gutenberg.org/contact",
+          "inproc": "dˌʌbᵊljˌuːdˌʌbᵊljˌuːdˈʌbᵊljˌuː.ɡjˈuːtənbˌɜːɡ.ˈɔːɡ slˈaʃ kˈɒntakt",
+          "subprocess": "dˌʌbᵊljˌuːdˌʌbᵊljˌuːdˈʌbᵊljˌuː dˈɒt ɡjˈuːtənbˌɜːɡ dˈɒt ˈɔːɡ slˈaʃ kˈɒntakt",
+          "raw_cli": "dˌʌbə^ljˌuːdˌʌbə^ljˌuːdˈʌbə^ljˌuː dˈɒt ɡjˈuːtənbˌɜːɡ dˈɒt ˈɔːɡ slˈaʃ kˈɒntakt"
+        },
+        {
+          "word": "www.gutenberg.org/license",
+          "inproc": "dˌʌbᵊljˌuːdˌʌbᵊljˌuːdˈʌbᵊljˌuː.ɡjˈuːtənbˌɜːɡ.ˈɔːɡ slˈaʃ lˈIsəns",
+          "subprocess": "dˌʌbᵊljˌuːdˌʌbᵊljˌuːdˈʌbᵊljˌuː dˈɒt ɡjˈuːtənbˌɜːɡ dˈɒt ˈɔːɡ slˈaʃ lˈIsəns",
+          "raw_cli": "dˌʌbə^ljˌuːdˌʌbə^ljˌuːdˈʌbə^ljˌuː dˈɒt ɡjˈuːtənbˌɜːɡ dˈɒt ˈɔːɡ slˈaʃ lˈa^ɪsəns"
+        },
+        {
+          "word": "bad?”—to",
+          "inproc": "bˈad?”—tuː",
+          "subprocess": "bˈad tˈuː",
+          "raw_cli": "bˈad tˈuː"
+        },
+        {
+          "word": "cut”—cut",
+          "inproc": "kˈʌt”—kˈʌt",
+          "subprocess": "kˈʌt kˈʌt",
+          "raw_cli": "kˈʌt kˈʌt"
+        },
+        {
+          "word": "de",
+          "inproc": "də",
+          "subprocess": "dˈə",
+          "raw_cli": "dˈə"
+        },
+        {
+          "word": "door?—whipped",
+          "inproc": "dˈɔː?—wˈɪpt",
+          "subprocess": "dˈɔːwɪpt",
+          "raw_cli": "dˈɔːwɪpt"
+        },
+        {
+          "word": "goodness”—here",
+          "inproc": "ɡˈʊdnəs”—hˈiə",
+          "subprocess": "ɡˈʊdnəs hˈiə",
+          "raw_cli": "ɡˈʊdnəs hˈi^ə"
+        },
+        {
+          "word": "ha!—that",
+          "inproc": "hˈɑː!—ðˈat",
+          "subprocess": "hˈɑː ˈɛkskləmˌAʃən ðˈat",
+          "raw_cli": "hˈɑː ˈɛkskləmˌe^ɪʃən ðˈat"
+        },
+        {
+          "word": "Hyde?—why",
+          "inproc": "hˈId?—wˈI",
+          "subprocess": "hˈIdɛwi",
+          "raw_cli": "hˈa^ɪdɛwi"
+        },
+        {
+          "word": "hysteria—“I",
+          "inproc": "hɪstˈiəɹɪə—“ˈI",
+          "subprocess": "hɪstˈiəɹɪə ˈI",
+          "raw_cli": "hɪstˈi^əɹiə ˈa^ɪ"
+        },
+        {
+          "word": "Jekyll”—he",
+          "inproc": "ʤˈɛkɪl”—hiː",
+          "subprocess": "ʤˈɛkɪl hiː",
+          "raw_cli": "d^ʒˈɛkɪl hiː"
+        },
+        {
+          "word": "knocker!—Here’s",
+          "inproc": "nˈɒkə!—hˈiəz",
+          "subprocess": "nˈɒkə ˈɛkskləmˌAʃən hˈiəz",
+          "raw_cli": "nˈɒkə ˈɛkskləmˌe^ɪʃən hˈi^əz"
+        },
+        {
+          "word": "Lanyon,—You",
+          "inproc": "lˈanɪən,—juː",
+          "subprocess": "lˈanɪən juː",
+          "raw_cli": "lˈanɪən juː"
+        },
+        {
+          "word": "little—“just",
+          "inproc": "lˈɪtᵊl—“ʤˈʌst",
+          "subprocess": "lˈɪtᵊl ʤˈʌst",
+          "raw_cli": "lˈɪtə^l d^ʒˈʌst"
+        },
+        {
+          "word": "master”—here",
+          "inproc": "mˈastə”—hˈiə",
+          "subprocess": "mˈastə hˈiə",
+          "raw_cli": "mˈastə hˈi^ə"
+        },
+        {
+          "word": "me!—and",
+          "inproc": "mˈiː!—and",
+          "subprocess": "mˌiː ˈɛkskləmˌAʃən and",
+          "raw_cli": "mˌiː ˈɛkskləmˌe^ɪʃən and"
+        },
+        {
+          "word": "me!—in",
+          "inproc": "mˈiː!—ˈɪn",
+          "subprocess": "mˌiː ˈɛkskləmˌAʃən ˈɪn",
+          "raw_cli": "mˌiː ˈɛkskləmˌe^ɪʃən ˈɪn"
+        },
+        {
+          "word": "Much!”—Marley’s",
+          "inproc": "mˈʌʧ!”—mˈɑːliz",
+          "subprocess": "mˈʌʧ mˈɑːliz",
+          "raw_cli": "mˈʌt^ʃ mˈɑːliz"
+        },
+        {
+          "word": "P.S.—I",
+          "inproc": "pˈiː.ˈɛs.—ˈI",
+          "subprocess": "pˌiːˌɛsˈI",
+          "raw_cli": "pˌiːˌɛsˈa^ɪ"
+        },
+        {
+          "word": "say!—if",
+          "inproc": "sˈA!—ɪf",
+          "subprocess": "sˈA ˈɛkskləmˌAʃən ɪf",
+          "raw_cli": "sˈe^ɪ ˈɛkskləmˌe^ɪʃən ɪf"
+        },
+        {
+          "word": "there?—Not",
+          "inproc": "ðˈAə?—nˈɒt",
+          "subprocess": "ðAənˈɒt",
+          "raw_cli": "ðe^ənˈɒt"
+        },
+        {
+          "word": "Utterson,—When",
+          "inproc": "ˈʌtəsən,—wˌɛn",
+          "subprocess": "ˈʌtəsən wˈɛn",
+          "raw_cli": "ˈʌtəsən wˈɛn"
+        },
+        {
+          "word": "weakness—“what",
+          "inproc": "wˈiːknəs—“wˌɒt",
+          "subprocess": "wˈiːknəs wˈɒt",
+          "raw_cli": "wˈiːknəs wˈɒt"
+        },
+        {
+          "word": "whisper—“is",
+          "inproc": "wˈɪspə—“ɪz",
+          "subprocess": "wˈɪspə ˈɪz",
+          "raw_cli": "wˈɪspə ˈɪz"
+        },
+        {
+          "word": "www.gutenberg.org/ebooks/43",
+          "inproc": "dˌʌbᵊljˌuːdˌʌbᵊljˌuːdˈʌbᵊljˌuː.ɡjˈuːtənbˌɜːɡ.ˈɔːɡ slˈaʃ ˈiːbʊks slˈaʃ fˈɔːti θɹˈiː",
+          "subprocess": "dˌʌbᵊljˌuːdˌʌbᵊljˌuːdˈʌbᵊljˌuː dˈɒt ɡjˈuːtənbˌɜːɡ dˈɒt ˈɔːɡ slˈaʃ ˈiːbʊks slˈaʃ fˈɔːti θɹˈiː",
+          "raw_cli": "dˌʌbə^ljˌuːdˌʌbə^ljˌuːdˈʌbə^ljˌuː dˈɒt ɡjˈuːtənbˌɜːɡ dˈɒt ˈɔːɡ slˈaʃ ˈiːbʊks slˈaʃ fˈɔːti θɹˈiː"
+        },
+        {
+          "word": "www.gutenberg.org/ebooks/46",
+          "inproc": "dˌʌbᵊljˌuːdˌʌbᵊljˌuːdˈʌbᵊljˌuː.ɡjˈuːtənbˌɜːɡ.ˈɔːɡ slˈaʃ ˈiːbʊks slˈaʃ fˈɔːti sˈɪks",
+          "subprocess": "dˌʌbᵊljˌuːdˌʌbᵊljˌuːdˈʌbᵊljˌuː dˈɒt ɡjˈuːtənbˌɜːɡ dˈɒt ˈɔːɡ slˈaʃ ˈiːbʊks slˈaʃ fˈɔːti sˈɪks",
+          "raw_cli": "dˌʌbə^ljˌuːdˌʌbə^ljˌuːdˈʌbə^ljˌuː dˈɒt ɡjˈuːtənbˌɜːɡ dˈɒt ˈɔːɡ slˈaʃ ˈiːbʊks slˈaʃ fˈɔːti sˈɪks"
+        },
+        {
+          "word": "à",
+          "inproc": "a",
+          "subprocess": "ˈa",
+          "raw_cli": "ˈa"
+        }
+      ],
+      "total_diffs": 31
+    }
+  },
+  "parity_non_english": {
+    "es": [
+      {
+        "text": "No cuentes los días, haz que los días cuenten.",
+        "misaki_inproc": "nˈo kwˈɛntes los ðˈias, ˈaθ ke los ðˈias kwˈɛnten.",
+        "cli_raw": "nˈo kwˈɛntes los ðˈias ˈaθ ke los ðˈias kwˈɛnten",
+        "cli_punct_split": "nˈo kwˈɛntes los ðˈias, ˈaθ ke los ðˈias kwˈɛnten.",
+        "punct_split_exact_match": "True"
+      },
+      {
+        "text": "¿Cómo estás? ¡Qué día tan bueno, amigo!",
+        "misaki_inproc": "¿kˈomo estˈas? ¡kˈe ðˈia tˈam bwˈeno, amˈiɣo!",
+        "cli_raw": "kˈomo estˈas kˈe ðˈia tˈam bwˈeno amˈiɣo",
+        "cli_punct_split": "¿kˈomo estˈas? ¡kˈe ðˈia tˈam bwˈeno, amˈiɣo!",
+        "punct_split_exact_match": "True"
+      }
+    ],
+    "fr-fr": [
+      {
+        "text": "On ne voit bien qu’avec le cœur. L’essentiel est invisible pour les yeux.",
+        "misaki_inproc": "ɔ̃ nə vwˈa bjˈɛ̃ kavˌɛk lə kˈœʁ. lesɑ̃sjˈɛl ɛt ɛ̃vizˈibl puʁ lez jˈø.",
+        "cli_raw": "ɔ̃ nə vwˈa bjˈɛ̃ kavˌɛk lə kˈœʁ lesɑ̃sjˈɛl ɛt ɛ̃vizˈibl puʁ lez jˈø",
+        "cli_punct_split": "ɔ̃ nə vwˈa bjˈɛ̃ kavˌɛk lə kˈœʁ. lesɑ̃sjˈɛl ɛt ɛ̃vizˈibl puʁ lez jˈø.",
+        "punct_split_exact_match": "True"
+      },
+      {
+        "text": "Bonjour ! Comment allez-vous, monsieur ?",
+        "misaki_inproc": "bɔ̃ʒˈuʁ ! kɔmˌɑ̃ alˈevˈu, məsjˈø ?",
+        "cli_raw": "bɔ̃ʒˈuʁ kɔmˌɑ̃ alˈevˈu məsjˈø",
+        "cli_punct_split": "bɔ̃ʒˈuʁ ! kɔmˌɑ̃ alˈevˈu, məsjˈø ?",
+        "punct_split_exact_match": "True"
+      }
+    ],
+    "hi": [
+      {
+        "text": "सपने वो नहीं जो हम सोते समय देखते हैं, सपने वो हैं जो हमें सोने नहीं देते।",
+        "misaki_inproc": "sˈʌpnˌeː ʋoː nˈʌhĩ ɟˈoː hˌəm sˈoːteː sˈʌmˌɛj dˈeːkʰtˌeː hɛ̃, sˈʌpnˌeː ʋoː hɛ̃ ɟˈoː hˈʌmẽː sˈoːneː nˈʌhĩ dˈeːteː",
+        "cli_raw": "sˈʌpnˌeː ʋoː nˈʌhĩ ɟˈoː hˌəm sˈoːteː sˈʌmˌɛj dˈeːkʰtˌeː hɛ̃ sˈʌpnˌeː ʋoː hɛ̃ ɟˈoː hˈʌmẽː sˈoːneː nˈʌhĩ dˈeːteː",
+        "cli_punct_split": "sˈʌpnˌeː ʋoː nˈʌhĩ ɟˈoː hˌəm sˈoːteː sˈʌmˌɛj dˈeːkʰtˌeː hɛ̃, sˈʌpnˌeː ʋoː hɛ̃ ɟˈoː hˈʌmẽː sˈoːneː nˈʌhĩ dˈeːteː।",
+        "punct_split_exact_match": "False"
+      },
+      {
+        "text": "नमस्ते! आप कैसे हैं?",
+        "misaki_inproc": "nəmˈʌsteː! ˌaːp kˈɛːseː hɛ̃?",
+        "cli_raw": "nəmˈʌsteː ˌaːp kˈɛːseː hɛ̃",
+        "cli_punct_split": "nəmˈʌsteː! ˌaːp kˈɛːseː hɛ̃?",
+        "punct_split_exact_match": "True"
+      }
+    ],
+    "it": [
+      {
+        "text": "Non sognare la tua vita, vivi il tuo sogno.",
+        "misaki_inproc": "non soɲˈare la tˌʊa vˈita, vˈivɪ il tˌʊo sˈoɲɲo.",
+        "cli_raw": "non soɲˈare la tˌʊa vˈita vˈivɪ il tˌʊo sˈoɲɲo",
+        "cli_punct_split": "non soɲˈare la tˌʊa vˈita, vˈivɪ il tˌʊo sˈoɲɲo.",
+        "punct_split_exact_match": "True"
+      },
+      {
+        "text": "Buongiorno! Come stai, amico mio?",
+        "misaki_inproc": "bʊonʤˈɔrno! kˌome stˈaj, amˈiko mˈio?",
+        "cli_raw": "bʊonʤˈɔrno kˌome stˈaj amˈiko mˈio",
+        "cli_punct_split": "bʊonʤˈɔrno! kˌome stˈaj, amˈiko mˈio?",
+        "punct_split_exact_match": "True"
+      }
+    ],
+    "pt-br": [
+      {
+        "text": "Não sonhe sua vida, viva seu sonho.",
+        "misaki_inproc": "nˌɐ̃ʊ̃ sˈoɲy sˌuæ vˈidæ, vˈivæ seʊ sˈoɲʊ.",
+        "cli_raw": "nˌɐ̃ʊ̃ sˈoɲy sˌuæ vˈidæ vˈivæ seʊ sˈoɲʊ",
+        "cli_punct_split": "nˌɐ̃ʊ̃ sˈoɲy sˌuæ vˈidæ, vˈivæ seʊ sˈoɲʊ.",
+        "punct_split_exact_match": "True"
+      },
+      {
+        "text": "Olá! Tudo bem com você, meu amigo?",
+        "misaki_inproc": "olˈa! tˈudʊ bˈAŋ koŋ vosˈe, meʊ ˌæmˈiɡʊ?",
+        "cli_raw": "olˈa tˈudʊ bˈAŋ koŋ vosˈe meʊ ˌæmˈiɡʊ",
+        "cli_punct_split": "olˈa! tˈudʊ bˈAŋ koŋ vosˈe, meʊ ˌæmˈiɡʊ?",
+        "punct_split_exact_match": "True"
+      }
+    ]
+  },
+  "edge_cases": {
+    "raw_brackets_cli": "həlˈɔ",
+    "escaped_brackets_cli": "ˈe^ɪt^ʃ æt ˈɛl ˈo^ʊ",
+    "stdin_without_trailing_newline_Hyde": "hˈɪd",
+    "stdin_with_trailing_newline_Hyde": "hˈa^ɪd",
+    "note_bracket_injection": "Raw espeak-ng interprets [[...]] as phoneme literals unless escaped.",
+    "note_stdin_newline": "espeak-ng --stdin truncates the last byte unless input ends with '\\n'."
+  },
+  "latency": {
+    "per_word_spawn": {
+      "n": 100,
+      "mean_ms": 9.252,
+      "median_ms": 9.005,
+      "p95_ms": 10.538,
+      "min_ms": 8.357,
+      "max_ms": 12.964
+    },
+    "per_sentence_spawn": {
+      "n": 50,
+      "mean_ms": 15.246,
+      "median_ms": 14.357,
+      "p95_ms": 20.688,
+      "min_ms": 10.992,
+      "max_ms": 22.499
+    },
+    "batched_100_words_single_spawn": {
+      "runs": 5,
+      "mean_total_ms": 105.594,
+      "amortized_ms_per_word": 1.0559,
+      "output_lines": 100
+    },
+    "book_projections": {
+      "pg43_uncached_543_words_s": 5.024,
+      "pg43_cached_70_unique_words_s": 0.648,
+      "pg46_uncached_312_words_s": 2.887,
+      "pg46_cached_86_unique_words_s": 0.796,
+      "french_500_sentences_s": 7.623
+    }
+  }
+}
