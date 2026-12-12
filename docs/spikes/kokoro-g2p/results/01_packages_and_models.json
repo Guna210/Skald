@@ -2352,7 +2352,7 @@
   "gpl_and_ort_proof": {
     "kokoro_onnx_nodeps_import": {
       "returncode": 1,
-      "stderr": "Traceback (most recent call last):\n  File \"<string>\", line 1, in <module>\n  File \"/home/antigravity/Guna210/Skald/.cache/spike-kokoro-g2p/venv-kokoro-nodeps/lib/python3.12/site-packages/kokoro_onnx/__init__.py\", line 20, in <module>\n    from .tokenizer import Tokenizer\n  File \"/home/antigravity/Guna210/Skald/.cache/spike-kokoro-g2p/venv-kokoro-nodeps/lib/python3.12/site-packages/kokoro_onnx/tokenizer.py\", line 8, in <module>\n    import espeakng_loader\nModuleNotFoundError: No module named 'espeakng_loader'"
+      "stderr": "Traceback (most recent call last):\n  File \"<string>\", line 1, in <module>\n  File \"<repo>/.cache/spike-kokoro-g2p/venv-kokoro-nodeps/lib/python3.12/site-packages/kokoro_onnx/__init__.py\", line 20, in <module>\n    from .tokenizer import Tokenizer\n  File \"<repo>/.cache/spike-kokoro-g2p/venv-kokoro-nodeps/lib/python3.12/site-packages/kokoro_onnx/tokenizer.py\", line 8, in <module>\n    import espeakng_loader\nModuleNotFoundError: No module named 'espeakng_loader'"
     },
     "kokoro_onnx_inprocess": {
       "loaded_gpl_modules": [
@@ -2379,11 +2379,11 @@
         "phonemizer.utils"
       ],
       "proc_maps_espeak": [
-        "7fbf7ae1e000-7fbf7ae2c000 r--p 00000000 00:17 5769886                    /home/antigravity/Guna210/Skald/.cache/spike-kokoro-g2p/venv-full/lib/python3.12/site-packages/espeakng_loader/libespeak-ng.so",
-        "7fbf7ae2c000-7fbf7ae8b000 r-xp 0000e000 00:17 5769886                    /home/antigravity/Guna210/Skald/.cache/spike-kokoro-g2p/venv-full/lib/python3.12/site-packages/espeakng_loader/libespeak-ng.so",
-        "7fbf7ae8b000-7fbf7aeae000 r--p 0006d000 00:17 5769886                    /home/antigravity/Guna210/Skald/.cache/spike-kokoro-g2p/venv-full/lib/python3.12/site-packages/espeakng_loader/libespeak-ng.so",
-        "7fbf7aeae000-7fbf7aeb3000 r--p 0008f000 00:17 5769886                    /home/antigravity/Guna210/Skald/.cache/spike-kokoro-g2p/venv-full/lib/python3.12/site-packages/espeakng_loader/libespeak-ng.so",
-        "7fbf7aeb3000-7fbf7aeb4000 rw-p 00094000 00:17 5769886                    /home/antigravity/Guna210/Skald/.cache/spike-kokoro-g2p/venv-full/lib/python3.12/site-packages/espeakng_loader/libespeak-ng.so"
+        "7ff546d87000-7ff546d95000 r--p 00000000 00:17 5769886                    <repo>/.cache/spike-kokoro-g2p/venv-full/lib/python3.12/site-packages/espeakng_loader/libespeak-ng.so",
+        "7ff546d95000-7ff546df4000 r-xp 0000e000 00:17 5769886                    <repo>/.cache/spike-kokoro-g2p/venv-full/lib/python3.12/site-packages/espeakng_loader/libespeak-ng.so",
+        "7ff546df4000-7ff546e17000 r--p 0006d000 00:17 5769886                    <repo>/.cache/spike-kokoro-g2p/venv-full/lib/python3.12/site-packages/espeakng_loader/libespeak-ng.so",
+        "7ff546e17000-7ff546e1c000 r--p 0008f000 00:17 5769886                    <repo>/.cache/spike-kokoro-g2p/venv-full/lib/python3.12/site-packages/espeakng_loader/libespeak-ng.so",
+        "7ff546e1c000-7ff546e1d000 rw-p 00094000 00:17 5769886                    <repo>/.cache/spike-kokoro-g2p/venv-full/lib/python3.12/site-packages/espeakng_loader/libespeak-ng.so"
       ],
       "create_sample_rate": 24000,
       "create_num_samples": 26112,
@@ -2410,7 +2410,7 @@
       "loaded_gpl_modules": [],
       "proc_maps_espeak": [],
       "raw_num_samples": 37800,
-      "max_abs_diff_vs_kokoro_onnx": 0.07282732427120209,
+      "max_abs_diff_vs_kokoro_onnx": 0.05618825554847717,
       "exact_equal": false
     }
   }

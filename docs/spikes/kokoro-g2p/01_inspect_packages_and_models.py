@@ -78,6 +78,16 @@ def sha256_file(path: Path) -> str:
     return h.hexdigest()
 
 
+def relativize_repo_paths(text: str) -> str:
+    repo_posix = REPO_ROOT.as_posix()
+    repo_native = str(REPO_ROOT)
+    home_posix = Path.home().as_posix()
+    home_native = str(Path.home())
+    out = text.replace(repo_native, "<repo>").replace(repo_posix, "<repo>")
+    out = out.replace(home_native, "<home>").replace(home_posix, "<home>")
+    return out
+
+
 def download_asset(name: str) -> dict[str, object]:
     MODELS_DIR.mkdir(parents=True, exist_ok=True)
     dest = MODELS_DIR / name
@@ -199,7 +209,7 @@ def check_kokoro_nodeps() -> dict[str, object]:
     )
     return {
         "returncode": res.returncode,
-        "stderr": res.stderr.strip(),
+        "stderr": relativize_repo_paths(res.stderr.strip()),
     }
 
 
@@ -228,7 +238,9 @@ print(json.dumps({{
 }}))
 """
     res = subprocess.run([str(py_exe), "-c", code], capture_output=True, text=True, check=True)
-    return json.loads(res.stdout)
+    data = json.loads(res.stdout)
+    data["proc_maps_espeak"] = [relativize_repo_paths(line) for line in data["proc_maps_espeak"]]
+    return data
 
 
 def check_clean_ort_equivalence(model_path: Path, voices_path: Path) -> dict[str, object]:
@@ -266,7 +278,9 @@ print(json.dumps({{
 }}))
 """
     res = subprocess.run([str(py_exe), "-c", code], capture_output=True, text=True, check=True)
-    return json.loads(res.stdout)
+    data = json.loads(res.stdout)
+    data["proc_maps_espeak"] = [relativize_repo_paths(line) for line in data["proc_maps_espeak"]]
+    return data
 
 
 def main() -> None:
