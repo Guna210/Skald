@@ -1136,3 +1136,31 @@ Decision: Merge PR #27 (normal merge; mergeable and clean, head 3a82a77, CI gree
 Why: approved, no blockers or majors; the fixes are test-strength and tidy-ups, cheaper folded into the next owner of the file.
 After merge: T04.1 still needs T03.9. Nothing else unlocks (T05.x needs T04.x).
 Follow-up: owner merges PR #27.
+
+### E-0182 · 2026-12-12 12:54 (Asia/Colombo) · T03.8 · MERGED
+Context: Owner: "Merged #27". master is now 9799cf2 = "Merge pull request #27 from Guna210/task/T03.8-worker-manager" (normal merge).
+Decision: T03.8 is done. T04.1 still waits for T03.9.
+Follow-up: none.
+
+### E-0183 · 2026-12-12 12:54 (Asia/Colombo) · T03.9 · REVIEW-PROMPT + OWNER-ACTION (licensing question)
+Context: T03.9 round-1 handoff (Gemini / Antigravity), PR #28 `task/T03.9-kokoro-g2p-spike` @405fb98.
+ - 3 commits on cdbef8e; 12 files, +12066: kokoro-g2p.md 319 lines, 5 scripts, 5 result JSONs; SPEC.md only ticks the box;
+ - CI green 12/12; no secrets;
+ - after #27 merged it CONFLICTS in SPEC.md (the index tick) → resolve in the decision round.
+Key findings (claimed; to be verified by the Reviewer):
+ - kokoro-onnx 0.6.1 imports phonemizer (GPL-3.0+) and espeakng_loader unconditionally and ctypes-loads libespeak-ng IN-PROCESS even with is_phonemes=True → it violates D10 and cannot be imported in the core. A direct onnxruntime.InferenceSession runner (about 40–60 lines) runs the same ONNX graph with zero GPL.
+ - misaki English WITHOUT a fallback emits "❓" (not in Kokoro's vocabulary) for 1.9% (pg43) and 1.0% (pg46) of tokens, silently dropping names (Utterson, Hyde, Jekyll, Cratchit, Fezziwig) → unacceptable.
+ - (b) the espeak-ng 1.52.0 executable as a subprocess: Linux binary 0.5 MB + 18.4 MB data (7.1 MB .tar.xz); about 9 ms/word (1 ms/word batched); en-us 96/98 and en-gb 106/108 parity; 9/10 non-English. The Windows portable build and latency are unverified.
+ - (c) a permissive en-us fallback: cmu_misaki_us.json + PeterReid's BART ONNX (3 MiB, about 4.7 ms/word), en-us only.
+ - ja/zh: not offered at launch (unidic about 770 MB; zh 86 MiB + 379 MB; sdist-only packages; CC-BY-SA dictionaries).
+ - Recommendation: en-us, en-gb, es, fr, hi, it, pt-br via (b), plus kokoro-v1.0.fp16.onnx (156 MiB) for the T09.1 budget.
+ - Open legal note: misaki depends on num2words 0.5.14 (LGPL-2.1), bundled in-process.
+Orchestrator decisions (proposed; adopted only after the Reviewer confirms the facts):
+ - G-K1 (D2 exception): T04.1 runs Kokoro through a minimal onnxruntime runner that mirrors kokoro-onnx 0.6.1's inference code (MIT; attribute it in the file and in the notices), NOT importing kokoro-onnx. Model files are still kokoro-onnx's release assets. Parity check: record once in a throwaway env that ids → audio match kokoro-onnx (is_phonemes) for a few inputs. Amend the D8 wording accordingly. Why: running the upstream ONNX graph unchanged is not a reimplementation of the model; only the thin wrapper is mirrored, and that is the only way to satisfy D10.
+ - G-K2: misaki is the G2P (not reimplemented). In-process loading of libespeak-ng is forbidden; misaki's espeak backend must not be used. The fallback for OOV words is decided by the owner (G-K3).
+ - G-K3 (OWNER): ship the espeak-ng 1.52.0 EXECUTABLE (GPL-3.0) as a separate program — option (b), the Orchestrator's recommendation. This gives 7 languages on CPU, mirrors misaki's intended fallback (D2) and follows the ffmpeg precedent (D12: separate exe + licence text + the exact source tarball on our deps mirror). The alternative is option (c): en-us only for Kokoro, with the other languages left to GPU/pack models.
+ - G-K4: ja and zh are not offered for Kokoro at launch.
+ - G-K5: num2words (LGPL-2.1) is allowed in-process (D10 forbids only GPL/AGPL; the soundfile precedent). For T09.1, collect num2words as plain .py files outside the PYZ archive so it can be replaced, and ship the LGPL text + a source link. Suggest the owner gets an outside licensing opinion if unsure.
+ - G-K6: the fp16 vs fp32 model choice is left to T04.1 (size plus a listening/WER comparison, per its Do list).
+Decision: send to a fresh Claude Opus Reviewer to VERIFY the facts (re-run key scripts). In parallel, put G-K3 to the owner. After both, a decision round on the Builder side: rebase; record G-K1…G-K6 in Appendix 3 and amend D8 (plus D10 wording); add the T03.8 R1-2 rows.
+Follow-up: owner answers G-K3 and runs the Reviewer.

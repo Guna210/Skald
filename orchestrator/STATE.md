@@ -1,6 +1,6 @@
 # Orchestrator state — snapshot
 
-Last updated: 2026-12-12 12:51 (Asia/Colombo) · last entry: E-0181
+Last updated: 2026-12-12 12:54 (Asia/Colombo) · last entry: E-0183
 Current log file: `CONTEXT3.md` (E-0118 onward). Older: `CONTEXT2.md` (E-0058 … E-0117), `CONTEXT.md` (E-0001 … E-0057).
 
 ## ★ IMPORTANT (owner, E-0066)
@@ -8,19 +8,19 @@ Current log file: `CONTEXT3.md` (E-0118 onward). Older: `CONTEXT2.md` (E-0058 �
 
 ## Where the project is
 - **Phase 0 complete** (T00.1–T00.4; E-0046). **Phase 1 complete** (T01.1–T01.6; E-0096).
-- **Phase 2 complete** (T02.1–T02.8; E-0172). Also merged: T03.1–T03.7 (Phase 3).
-- `master` at `cdbef8e` (PR #26 merge). Default branch `master`. Merge method: **normal merge** (E-0021) — never tell the owner to squash.
-- Open PRs: **#27 T03.8** — APPROVED in round 1 (E-0181), head 3a82a77; waiting for the owner to merge (normal merge). T03.9: handoff not pasted yet → Opus Reviewer plus the Orchestrator's [REVIEW] gate (the owner confirms if espeak-ng is shipped). Both from cdbef8e; the second to merge rebases.
+- **Phase 2 complete** (T02.1–T02.8; E-0172). Also merged: T03.1–T03.8 (Phase 3).
+- `master` at `9799cf2` (PR #27 merge). Default branch `master`. Merge method: **normal merge** (E-0021) — never tell the owner to squash.
+- Open PRs: **#28 T03.9** spike @405fb98 (CI green; SPEC tick conflict to fix in the decision round): in review with a fresh Opus to verify the facts (E-0183). OWNER QUESTION G-K3 pending: ship the espeak-ng executable (GPL, separate program; recommended) vs Kokoro English-only. Proposed decisions G-K1…G-K6 in E-0183 (G-K1 = a D2 exception: a direct onnxruntime runner, because kokoro-onnx loads GPL espeak in-process).
 - CI: ci.yml (core/worker/app on windows-latest + ubuntu-latest), catalog.yml (PRs on catalog/** + weekly), slow.yml (weekly + workflow_dispatch; real CPU smoke-pack install — first run 43719877209 passed on both OSes, E-0117).
 - Releases/tags: `deps-v1` (Pre-release, 8 assets, verified E-0036). Milestones: none yet (M1 after T05.8).
 
 ## Tasks
-- Merged (PR): T00.1 #2, T00.2 #3, T00.3 #4, T00.4 #5, T01.1 #6, T01.2 #7, T02.1 #8, T01.6 #9, T01.4 #10, T03.4 #11, T01.5 #12, T01.3 #13, T02.2 #14, T03.1 #15, T03.5 #16, T02.3 #18, T03.2 #17, T02.4 #19, T02.5 #20, T02.6 #21, T03.3 #22, T02.7 #23, T03.6 #24, T02.8 #25, T03.7 #26.
+- Merged (PR): T00.1 #2, T00.2 #3, T00.3 #4, T00.4 #5, T01.1 #6, T01.2 #7, T02.1 #8, T01.6 #9, T01.4 #10, T03.4 #11, T01.5 #12, T01.3 #13, T02.2 #14, T03.1 #15, T03.5 #16, T02.3 #18, T03.2 #17, T02.4 #19, T02.5 #20, T02.6 #21, T03.3 #22, T02.7 #23, T03.6 #24, T02.8 #25, T03.7 #26, T03.8 #27.
 - **Available, not started** (prompt only when the owner asks; E-0057): T06.1 Electron + React + TS scaffold.
 - Unlock map: T03.6 ← T03.2 + T01.6 + T01.3; T03.8 ← T03.7 + T03.5 + T01.3; T02.4/T02.5 ← T02.3; T06.2 ← T06.1 + T01.3; T04.1 ← T03.7 + T03.9 + T03.6.
 
 ## Waiting on the owner
-1. Merge PR #27 (T03.8); paste the T03.9 handoff (rebase needed after #27).
+1. Answer G-K3 (espeak-ng executable: yes/no) and run the T03.9 Reviewer (Opus).
 2. UI look DECIDED by the owner: Apple-style **Liquid Glass**, with real refraction/lensing, specular edges and chromatic fringing, NOT just blur (E-0165). Before T06.4: get the owner's phone screenshots and run a small glass spike (SVG feDisplacementMap in backdrop-filter, Chromium-only; it refracts only in-app content; desktop see-through only via Windows acrylic/mica, which is blur only; check perf on the owner's laptop; reduce-transparency fallback, A6).
 3. Before any non-Claude agent builds a pack task: add `download-r2.pytorch.org` to that agent's cloud environment (already in the owner's Claude env) (E-0069).
 
@@ -60,7 +60,7 @@ Fresh Claude session per review; Sonnet by default; **Opus** for catalog, packs,
 - **T05.4:** carry the quote state across paragraphs so the closing paragraph of a multi-paragraph speech (a stray closer) isn't flagged (E-0146).
 - **First task touching workers/manager.py (T05.5 or T04.1), carry from T03.8 (E-0181):** R1-1 count spawns in the crash/timeout tests (exactly 2/1/2); R1-3 plant sibling files in the temp-cleanup test; R1-5 cap stderr lines at about 8 KB; R1-6 shutdown during a call → SkaldError; R1-4 optional Ponytail (a _retire helper replacing the 6 copies; drop the unused WorkerLoadInfo fields / unload_idle API).
 - **T03.9 decision round:** also record the T03.8 Builder decisions 1 (unregister after a call), 3 (pack_dir), 4 (OOM in stderr → no retry) and the --worker --check passthrough in Appendix 3 (T03.8 R1-2, E-0181).
-- **T03.8 (done once #27 merges):** add a one-line mention of the worker's stdin protection (dup fd 0 private + devnull onto 0) to the Appendix 3 T03.7 row (E-0177); the worker is strictly sequential, so treat each worker as a single in-flight call and never wait for a reply to anything sent mid-synthesize; after a terminate, delete any .<stem>.*.tmp.wav next to the awaited out_path (E-0175); cancel = terminate the worker process (no worker.cancel; E-0167); add a core-side test that the worker's error kinds are a subset of ErrorKind; fake_mode crash exists for the restart-once test.
+- **T03.8 (done, PR #27):** add a one-line mention of the worker's stdin protection (dup fd 0 private + devnull onto 0) to the Appendix 3 T03.7 row (E-0177); the worker is strictly sequential, so treat each worker as a single in-flight call and never wait for a reply to anything sent mid-synthesize; after a terminate, delete any .<stem>.*.tmp.wav next to the awaited out_path (E-0175); cancel = terminate the worker process (no worker.cancel; E-0167); add a core-side test that the worker's error kinds are a subset of ErrorKind; fake_mode crash exists for the restart-once test.
 - **T05.4 / T03.8:** the fit result carries gpu_index → use it to choose the CUDA device (e.g. CUDA_VISIBLE_DEVICES) for the worker (E-0144).
 - **T08.3:** listen for British ‘…’ dialogue (not detected) and for continued-speech paragraphs (E-0144).
 - **T09.1:** the frozen core needs `catalog/catalog.json` and `worker/skald_worker/adapters/__init__.py` as data files under sys._MEIPASS (T03.2 resource-root helper, E-0119); test fixtures (incl. Gutenberg EPUBs) are never packaged (E-0060); exclude vendor/*/.tmp-*, .old-*, vendor/.downloads, ffplay/doc/man (E-0027).
@@ -71,4 +71,4 @@ Fresh Claude session per review; Sonnet by default; **Opus** for catalog, packs,
 - **Open item:** who creates `core/requirements.lock` (B3)? Decide by T04.1/T09.1 (E-0020).
 
 ## Recommended next step
-Wait for the T03.8 / T03.9 handoffs (then T04.1 Kokoro unlocks). Available on request: T06.1. Prompts only on request (E-0057).
+Wait for the T03.9 review + the owner's G-K3 → the T03.9 decision round → merge → T04.1 Kokoro unlocks. Available on request: T06.1. Prompts only on request (E-0057).
