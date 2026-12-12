@@ -1091,3 +1091,26 @@ T03.9 Kokoro G2P / espeak-ng GPL spike [SPIKE][REVIEW]:
  - Recommendation per language: (a), (b), (c) or not offered for Kokoro at launch. Also the bundle-size impact on the core (T09.1).
  - [REVIEW]: the Orchestrator reviews it, plus an Opus Reviewer. Any recommendation to SHIP the espeak-ng binary (GPL) goes to the owner for confirmation (a licensing consequence; CLAUDE.md). The outcome is recorded in Appendix 3 in a fix round after the decision (like T03.4's G-decisions).
 Follow-up: owner opens two Builder sessions.
+
+### E-0180 · 2026-12-12 11:54 (Asia/Colombo) · T03.8 · REVIEW-PROMPT
+Context: T03.8 round-1 handoff (Antigravity / Gemini), PR #27 `task/T03.8-worker-manager` @3a82a77. Verified by the Orchestrator:
+ - 5 commits on cdbef8e (an ancestor); mergeable and clean; CI green 12/12; no secrets;
+ - 8 files, +2322/−3: workers/manager.py +1128, test_worker_manager.py +1062, __main__.py ±17 (--worker), jobs/manager.py +8 (unregister_subprocess), fake.py +9 (delay_s), worker test_protocol +63, SPEC.md (the T03.7 stdin sentence, 3 T03.8 rows, the tick).
+The Builder reports core 509 passed and worker 37 + contract 10 passed. PR #28 (T03.9) has not appeared yet.
+Builder decisions, all accepted:
+ - unregister_subprocess, so a finished call detaches the warm worker from the job (otherwise a later cancel of that job would kill a shared worker) → necessary;
+ - --worker <name> [--check] via importlib;
+ - an optional WorkerTarget.pack_dir;
+ - OOM found in the crash stderr → out_of_memory WITHOUT the retry (a retry would OOM again) → a sensible refinement of E-0179.
+Decision: send to a fresh Claude Opus Reviewer. FOCUS:
+ - concurrency and lifecycle (the lock, idle unload racing a new call, a model switch, shutdown during a call, thread safety);
+ - the timeout/crash/OOM/cancel state machine vs E-0179 plus decision 4;
+ - the stderr drain (no deadlock; forwarding to the right ctx; the 200-line tail);
+ - cancel via T01.3 register/unregister (no kill of a shared warm worker after the call; no leak of registered processes);
+ - temp-WAV cleanup;
+ - the command resolution, including --worker in frozen mode not changing normal startup;
+ - Windows specifics;
+ - Ponytail: manager.py is 1128 lines;
+ - tests are meaningful and never hang (mutations);
+ - Appendix 3.
+Follow-up: owner runs the Reviewer.
