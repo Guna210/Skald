@@ -200,6 +200,10 @@ class JobContext:
         self._manager._register_subprocess(self._record, popen)
         return popen
 
+    def unregister_subprocess(self, popen: subprocess.Popen[Any]) -> None:
+        """Unregister a subprocess (e.g., a warm worker) when a call finishes."""
+        self._manager._unregister_subprocess(self._record, popen)
+
 
 class JobManager:
     """Thread-pool background job runner with pause, resume, cancel, and throttling."""
@@ -383,6 +387,10 @@ class JobManager:
         if cancelled:
             _kill_process_tree(popen, captured)
             raise JobCancelled(record.job_id)
+
+    def _unregister_subprocess(self, record: _JobRecord, popen: subprocess.Popen[Any]) -> None:
+        with self._lock:
+            record.subprocesses = [(p, c) for p, c in record.subprocesses if p is not popen]
 
     def _emit_log(self, record: _JobRecord, level: str, message: str) -> None:
         payload = JobLog(job_id=record.job_id, level=level, message=message)

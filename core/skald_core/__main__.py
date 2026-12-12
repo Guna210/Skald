@@ -13,7 +13,22 @@ def main(argv: list[str] | None = None) -> int:
     if args == ["--version"]:
         sys.stdout.write(f"{__version__}\n")
         return 0
-    sys.stderr.write("Usage: python -m skald_core [--version]\n")
+    if (
+        len(args) in (2, 3)
+        and args[0] == "--worker"
+        and args[1]
+        and not args[1].startswith("-")
+        and (len(args) == 2 or args[2] == "--check")
+    ):
+        import importlib
+
+        try:
+            worker_mod = importlib.import_module("skald_worker.__main__")
+        except ModuleNotFoundError as exc:
+            sys.stderr.write(f"skald_worker package is not available: {exc}\n")
+            return 1
+        return int(worker_mod.main(["--adapter", args[1], *args[2:]]))
+    sys.stderr.write("Usage: python -m skald_core [--version | --worker <name>]\n")
     return 2
 
 
