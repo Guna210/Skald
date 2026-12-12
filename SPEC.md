@@ -646,7 +646,7 @@ Agents tick `[x]` when a task is done.
 - [x] T03.6 Model file installer, revisions and license acceptance
 - [x] T03.7 Worker protocol, `skald_worker` package, fake adapter, contract suite
 - [x] T03.8 Worker manager in the core
-- [ ] T03.9 Kokoro G2P and GPL spike (espeak-ng) [SPIKE] [REVIEW]
+- [x] T03.9 Kokoro G2P and GPL spike (espeak-ng) [SPIKE] [REVIEW]
 
 **Phase 4 — Adapters and model verification**
 - [ ] T04.1 Kokoro adapter (bundled)
