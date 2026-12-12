@@ -1,6 +1,6 @@
 # Orchestrator state — snapshot
 
-Last updated: 2026-12-12 12:54 (Asia/Colombo) · last entry: E-0183
+Last updated: 2026-12-12 14:25 (Asia/Colombo) · last entry: E-0184
 Current log file: `CONTEXT3.md` (E-0118 onward). Older: `CONTEXT2.md` (E-0058 … E-0117), `CONTEXT.md` (E-0001 … E-0057).
 
 ## ★ IMPORTANT (owner, E-0066)
@@ -10,7 +10,7 @@ Current log file: `CONTEXT3.md` (E-0118 onward). Older: `CONTEXT2.md` (E-0058 �
 - **Phase 0 complete** (T00.1–T00.4; E-0046). **Phase 1 complete** (T01.1–T01.6; E-0096).
 - **Phase 2 complete** (T02.1–T02.8; E-0172). Also merged: T03.1–T03.8 (Phase 3).
 - `master` at `9799cf2` (PR #27 merge). Default branch `master`. Merge method: **normal merge** (E-0021) — never tell the owner to squash.
-- Open PRs: **#28 T03.9** spike @405fb98 (CI green; SPEC tick conflict to fix in the decision round): in review with a fresh Opus to verify the facts (E-0183). OWNER QUESTION G-K3 pending: ship the espeak-ng executable (GPL, separate program; recommended) vs Kokoro English-only. Proposed decisions G-K1…G-K6 in E-0183 (G-K1 = a D2 exception: a direct onnxruntime runner, because kokoro-onnx loads GPL espeak in-process).
+- Open PRs: **#28 T03.9** spike: round 1 CHANGES REQUESTED (doc fixes) + OWNER chose Option A (ship the espeak-ng executable) → decision round (round 2) fix prompt (E-0184): rebase, doc fixes, G-K1…G-K6 + D2/D8/D10 amendments + T03.8 R1-2 rows + the [REVIEW] sign-off row; then the same Opus Reviewer.
 - CI: ci.yml (core/worker/app on windows-latest + ubuntu-latest), catalog.yml (PRs on catalog/** + weekly), slow.yml (weekly + workflow_dispatch; real CPU smoke-pack install — first run 43719877209 passed on both OSes, E-0117).
 - Releases/tags: `deps-v1` (Pre-release, 8 assets, verified E-0036). Milestones: none yet (M1 after T05.8).
 
@@ -20,7 +20,7 @@ Current log file: `CONTEXT3.md` (E-0118 onward). Older: `CONTEXT2.md` (E-0058 �
 - Unlock map: T03.6 ← T03.2 + T01.6 + T01.3; T03.8 ← T03.7 + T03.5 + T01.3; T02.4/T02.5 ← T02.3; T06.2 ← T06.1 + T01.3; T04.1 ← T03.7 + T03.9 + T03.6.
 
 ## Waiting on the owner
-1. Answer G-K3 (espeak-ng executable: yes/no) and run the T03.9 Reviewer (Opus).
+1. Paste the T03.9 decision-round prompt into its Builder session; then the handoff → the round-2 review.
 2. UI look DECIDED by the owner: Apple-style **Liquid Glass**, with real refraction/lensing, specular edges and chromatic fringing, NOT just blur (E-0165). Before T06.4: get the owner's phone screenshots and run a small glass spike (SVG feDisplacementMap in backdrop-filter, Chromium-only; it refracts only in-app content; desktop see-through only via Windows acrylic/mica, which is blur only; check perf on the owner's laptop; reduce-transparency fallback, A6).
 3. Before any non-Claude agent builds a pack task: add `download-r2.pytorch.org` to that agent's cloud environment (already in the owner's Claude env) (E-0069).
 
@@ -38,6 +38,7 @@ Fresh Claude session per review; Sonnet by default; **Opus** for catalog, packs,
 - **T02.7:** EPUB 2 `<guide>` and `role="doc-*"` are not used for suggested skips (E-0099); remote spine item → epub_invalid and pre-anchor sections don't flag the first chapter (ruled, Appendix 3).
 - **T03.2 (done, PR #17; E-0119, E-0124–E-0128 — userData via SKALD_DATA_DIR, new kind catalog_invalid, 5 MiB cap, schema-only validation):** checkpoint/revision ids are unique per parent, not globally (E-0107); add a test that catalog.validate deletes each downloaded file after verification (T03.1 R2-1, E-0109).
 - **T03.3 (done, PR #22; E-0144, E-0150–E-0155):** a driver ≥ the CUDA 12.x minor-version floor (525.60.13 / 528.33) but < the 12.6 toolkit driver (560.28.03 / 560.76) → "may not work" (PTX-JIT caveat), not a clean fit (E-0114); don't promise Pascal (sm_61) until confirmed on a real card; a future cu13 accelerator drops Maxwell/Pascal/Volta (D9) (E-0069).
+- **T04.1 (from T03.9, E-0184):** NO kokoro-onnx import; a minimal onnxruntime runner (mirroring kokoro-onnx 0.6.1, MIT, attributed); plain misaki==0.9.4; OOV + non-English via an espeak-ng 1.52.0 SUBPROCESS (--ipa=3 --tie=^ --stdin) + the copied E2M table (Apache-2.0, attributed) + strip ^; a dependency check rejecting phonemizer, phonemizer-fork, espeakng-loader and kokoro-onnx; languages en-us, en-gb, es, fr, hi, it, pt-br (no ja/zh); Windows espeak-ng from the official MSI (pin SHA 7f673c70…) via msiextract (+ libespeak-ng.dll, data; check the VC runtime and mbrola.dll); Linux from tag 1.52.0; the OWNER creates a new deps-v* release with OUR OWN copy of the source tarball + binaries; fp16 vs fp32 by listening/WER; Skald's own chunker; deterministic_cpu probably False (measure).
 - **T04.1 (carry from T03.7, E-0175):** R1-4 Ponytail cleanup of worker protocol.py (_write_lock; generic register dispatch → a plain dict; the 3-level serialization fallback; the duplicated synth/design tails; _run_check reusing protect); add the torch/gpu markers to the contract suite; map torch OOM → out_of_memory.
 - **T04.1 (carry from T03.6, E-0163):** FIRST R1-1 licence-URL exactness tests (url.upper() and url+"/" rejected in accept_license; install refuses when the catalog URL differs only by case or a trailing /); R1-2 a test that .complete exists inside .part at the moment of the rename; R1-4 tests for DownloadCancelled → JobCancelled and for PermissionError retry exhaustion → model_download_failed; R1-3 a remove renames <rev> → <rev>.removing (or deletes .complete) before rmtree, and the scan skips it; R1-5 a pack counts as in use if any revision on it is in _ACTIVE_REVISION_OPS or has a .part; R1-6 the update no-op ensures the pack (or documents why not) via a shared already-installed helper.
 - **T03.6 (done, PR #24):** models.remove surfaces PackManager's "already in progress" SkaldError (T03.5 R2-3, E-0116); map net.DownloadCancelled → JobCancelled (E-0056).
@@ -63,8 +64,10 @@ Fresh Claude session per review; Sonnet by default; **Opus** for catalog, packs,
 - **T03.8 (done, PR #27):** add a one-line mention of the worker's stdin protection (dup fd 0 private + devnull onto 0) to the Appendix 3 T03.7 row (E-0177); the worker is strictly sequential, so treat each worker as a single in-flight call and never wait for a reply to anything sent mid-synthesize; after a terminate, delete any .<stem>.*.tmp.wav next to the awaited out_path (E-0175); cancel = terminate the worker process (no worker.cancel; E-0167); add a core-side test that the worker's error kinds are a subset of ErrorKind; fake_mode crash exists for the restart-once test.
 - **T05.4 / T03.8:** the fit result carries gpu_index → use it to choose the CUDA device (e.g. CUDA_VISIBLE_DEVICES) for the worker (E-0144).
 - **T08.3:** listen for British ‘…’ dialogue (not detected) and for continued-speech paragraphs (E-0144).
+- **T09.1 (from T03.9):** collect num2words (LGPL-2.1) as plain .py outside the PYZ; ship the espeak-ng executable + data (+ libespeak-ng.dll on Windows) (E-0184).
 - **T09.1:** the frozen core needs `catalog/catalog.json` and `worker/skald_worker/adapters/__init__.py` as data files under sys._MEIPASS (T03.2 resource-root helper, E-0119); test fixtures (incl. Gutenberg EPUBs) are never packaged (E-0060); exclude vendor/*/.tmp-*, .old-*, vendor/.downloads, ffplay/doc/man (E-0027).
 - **T09.2 / T06.1:** Electron app name must be "Skald" so userData matches the core's fallback (%APPDATA%\Skald, ~/.config/Skald; E-0119). CLEANUP.md must list userData paths and the default storage folder (E-0009, E-0070).
+- **T09.4 (from T03.9):** the GPL-3.0 text + source for espeak-ng; LGPL-2.1 for num2words; MIT attribution for kokoro-onnx (the mirrored runner); Apache-2.0 attribution for misaki's E2M table; the CMU notice if cmu dicts are ever bundled (E-0184).
 - **T09.4:** ffmpeg LGPL-3.0-or-later text + source link (E-0024); soundfile/libsndfile LGPL-2.1 (E-0048); NVIDIA terms for GPU packs (G12, E-0070).
 - **Packs/mirror:** never mirror or redistribute pack wheels anywhere (owner, G12); a uv bump needs a new mirror tag deps-v2, Pre-release, verify every asset (E-0027, E-0031, E-0034, E-0036).
 - **When touched next:** T02.8 R1-1 — the test_book_rpc later-chapter cancel test must prove the cancel happens before the loader finishes (record the on_chapter indices plus a loader-returned flag) (E-0170); T03.3 R2-1 — test that _find_nvidia_smi is called once across two probes when nvidia-smi is not found (hardware/, E-0155); slow.yml's `.cache/uv` step is ineffective (E-0117); make_epubs.py unused "font_obfuscation" alias + include_font/font_href fallback (E-0063); fetch_deps.py redundant except classes (E-0031).

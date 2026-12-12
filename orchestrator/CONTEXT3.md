@@ -1164,3 +1164,47 @@ Orchestrator decisions (proposed; adopted only after the Reviewer confirms the f
  - G-K6: the fp16 vs fp32 model choice is left to T04.1 (size plus a listening/WER comparison, per its Do list).
 Decision: send to a fresh Claude Opus Reviewer to VERIFY the facts (re-run key scripts). In parallel, put G-K3 to the owner. After both, a decision round on the Builder side: rebase; record G-K1…G-K6 in Appendix 3 and amend D8 (plus D10 wording); add the T03.8 R1-2 rows.
 Follow-up: owner answers G-K3 and runs the Reviewer.
+
+### E-0184 · 2026-12-12 14:25 (Asia/Colombo) · T03.9 · VERDICT + DECISION (owner) + FIX-PROMPT
+Context: Reviewer (fresh Claude Opus) round 1 on PR #28 @405fb98: CHANGES REQUESTED, doc-only, no blockers.
+ VERIFIED:
+ - claim 1: kokoro_onnx/__init__.py:20 → tokenizer.py:8-10 imports; Kokoro.__init__ → ctypes LoadLibrary (tokenizer.py:37); libespeak-ng in /proc/self/maps after Kokoro(). Licences: kokoro-onnx MIT, phonemizer GPL-3.0+; the espeakng-loader wheel has no licence and bundles the GPL .so;
+ - claim 2: byte-identical re-run; '❓' dropped silently;
+ - claim 3: binary and data sizes, parity, edge cases; GPL-3.0+; source tag 1.52.0 commit 4870adfa…;
+ - claim 4: inference4j and PeterReid Apache-2.0 (misaki silver provenance unclear);
+ - claim 5: sdist-only confirmed;
+ - claim 7: num2words is LGPL, imported unconditionally by misaki.en.
+ NOT verified: the source tarball hash; anything running on Windows; scripts 01/04/05 not re-run; the CC-BY-SA claims; Hindi CPU coverage by other models; legal readings.
+ Findings:
+ - R1-1 [Major] the Windows figures are wrong or unmeasured. MSI data = 441 files / 22.9 MiB. espeak-ng.exe needs libespeak-ng.dll + VCRUNTIME140/UCRT; the DLL imports MSVCP140, VCRUNTIME140_1 and mbrola.dll. There is no official portable zip, but msiextract on Linux reproducibly extracts it. The MSI's ProductVersion says 1.51.0 while the binaries say 1.52.0, so pin by SHA.
+ - R1-2 [Minor] the data file count is 364, not 303.
+ - R1-3 [Minor] the espeakng-loader wheel has no licence metadata/file and bundles GPL without COPYING.
+ - R1-4 [Minor] absolute paths and a machine-account name in results/01 (6 lines).
+ - R1-5 [Minor] "nodded" is OOD only under en-gb.
+ - R1-6 [Minor] the ja sizes are documented, not measured; the sdist count wording.
+ - R1-7 [Nit] the source tarball isn't verified → mirror our own copy.
+ Reviewer's notes adopted:
+ - misaki/espeak.py can't be imported (it imports phonemizer), so the E2M table must be copied (Apache-2.0, with attribution) and the "^" stripped;
+ - the ~40-line runner replaces only Kokoro.create's session call; Skald's own chunker replaces kokoro-onnx's chunker/trim;
+ - pin plain misaki==0.9.4 (never [en], misaki-fork or main), plus a lock check that fails on phonemizer, phonemizer-fork, espeakng-loader and kokoro-onnx;
+ - Kokoro ONNX is not bit-deterministic on CPU.
+Owner: "let's go with option A" → G-K3 = ship the espeak-ng 1.52.0 EXECUTABLE (GPL-3.0) as a separate program.
+FINAL gate decisions (to be recorded in Appendix 3 by the Builder):
+ - G-K1 (amends D2 and D8): Kokoro runs through a minimal onnxruntime runner mirroring kokoro-onnx 0.6.1's inference call (MIT; attribute it). kokoro-onnx is never imported. The model files are the kokoro-onnx release assets.
+ - G-K2: G2P = plain misaki==0.9.4 (its English lexicons; misaki's espeak module is never imported). For OOV words and non-English languages, our own small subprocess call to the espeak-ng executable (--ipa=3 --tie=^ --stdin), with misaki's E2M mapping copied (Apache-2.0, attributed) and the ^ stripped. Never load libespeak-ng in-process. A lock/dependency check rejects phonemizer, phonemizer-fork, espeakng-loader and kokoro-onnx.
+ - G-K3 (owner): ship espeak-ng 1.52.0 as a separate executable.
+   - Linux: built from tag 1.52.0 (commit 4870adfa…).
+   - Windows: extracted from the official espeak-ng.msi (pinned by SHA-256 12,765,862 B 7f673c70…, NOT by ProductVersion) via msiextract — espeak-ng.exe + libespeak-ng.dll + espeak-ng-data. The VC++ runtime DLLs come from the frozen core's own runtime, or are shipped app-local (T04.1/T09.1 to confirm; check whether mbrola.dll is a hard import).
+   - Ship the GPL-3.0 text and mirror OUR OWN copy of the source tarball in a new deps-v* release (the owner creates the release; D12 pattern).
+ - G-K4: Kokoro languages at launch: en-us, en-gb, es, fr, hi, it, pt-br. NOT ja or zh.
+ - G-K5: num2words (LGPL-2.1) allowed in-process (D10 forbids only GPL/AGPL). T09.1 collects it as plain .py outside the PYZ so it is replaceable; T09.4 ships the LGPL text + a source link. An outside licensing opinion is optional.
+ - G-K6: fp16 vs fp32 is decided in T04.1 by size plus a listening/WER check.
+ - Also: amend D10 to note that the spike decided espeak-ng is used as a separate executable.
+Decision: decision round (round 2) on the Builder side:
+ - rebase onto 9799cf2 (the SPEC tick conflict);
+ - fix R1-1…R1-6 in the write-up/JSON (R1-7: note that the mirror uses our own uploaded copy);
+ - record G-K1…G-K6 in Appendix 3 plus the D2/D8/D10 amendments;
+ - add the T03.8 R1-2 rows (E-0181);
+ - add the T03.9 [REVIEW] sign-off row.
+Then the same Reviewer for round 2.
+Follow-up: owner pastes the fix prompt.
