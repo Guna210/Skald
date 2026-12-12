@@ -1,6 +1,6 @@
 # Orchestrator state — snapshot
 
-Last updated: 2026-12-12 14:25 (Asia/Colombo) · last entry: E-0184
+Last updated: 2026-12-12 16:51 (Asia/Colombo) · last entry: E-0186
 Current log file: `CONTEXT3.md` (E-0118 onward). Older: `CONTEXT2.md` (E-0058 … E-0117), `CONTEXT.md` (E-0001 … E-0057).
 
 ## ★ IMPORTANT (owner, E-0066)
@@ -10,7 +10,7 @@ Current log file: `CONTEXT3.md` (E-0118 onward). Older: `CONTEXT2.md` (E-0058 �
 - **Phase 0 complete** (T00.1–T00.4; E-0046). **Phase 1 complete** (T01.1–T01.6; E-0096).
 - **Phase 2 complete** (T02.1–T02.8; E-0172). Also merged: T03.1–T03.8 (Phase 3).
 - `master` at `9799cf2` (PR #27 merge). Default branch `master`. Merge method: **normal merge** (E-0021) — never tell the owner to squash.
-- Open PRs: **#28 T03.9** spike: round 1 CHANGES REQUESTED (doc fixes) + OWNER chose Option A (ship the espeak-ng executable) → decision round (round 2) fix prompt (E-0184): rebase, doc fixes, G-K1…G-K6 + D2/D8/D10 amendments + T03.8 R1-2 rows + the [REVIEW] sign-off row; then the same Opus Reviewer.
+- Open PRs: **#28 T03.9** spike: round 2 @b2edfba (rebased on 9799cf2; doc fixes + G-K1…G-K6 + D2/D8/D10 + T03.8 rows + the sign-off row; CI green 12/12), in round-2 review with the same Opus session (E-0186).
 - CI: ci.yml (core/worker/app on windows-latest + ubuntu-latest), catalog.yml (PRs on catalog/** + weekly), slow.yml (weekly + workflow_dispatch; real CPU smoke-pack install — first run 43719877209 passed on both OSes, E-0117).
 - Releases/tags: `deps-v1` (Pre-release, 8 assets, verified E-0036). Milestones: none yet (M1 after T05.8).
 
@@ -20,7 +20,7 @@ Current log file: `CONTEXT3.md` (E-0118 onward). Older: `CONTEXT2.md` (E-0058 �
 - Unlock map: T03.6 ← T03.2 + T01.6 + T01.3; T03.8 ← T03.7 + T03.5 + T01.3; T02.4/T02.5 ← T02.3; T06.2 ← T06.1 + T01.3; T04.1 ← T03.7 + T03.9 + T03.6.
 
 ## Waiting on the owner
-1. Paste the T03.9 decision-round prompt into its Builder session; then the handoff → the round-2 review.
+1. Paste the T03.9 round-2 review prompt into the SAME Reviewer session; paste the verdict.
 2. UI look DECIDED by the owner: Apple-style **Liquid Glass**, with real refraction/lensing, specular edges and chromatic fringing, NOT just blur (E-0165). Before T06.4: get the owner's phone screenshots and run a small glass spike (SVG feDisplacementMap in backdrop-filter, Chromium-only; it refracts only in-app content; desktop see-through only via Windows acrylic/mica, which is blur only; check perf on the owner's laptop; reduce-transparency fallback, A6).
 3. Before any non-Claude agent builds a pack task: add `download-r2.pytorch.org` to that agent's cloud environment (already in the owner's Claude env) (E-0069).
 

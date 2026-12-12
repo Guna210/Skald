@@ -1208,3 +1208,17 @@ Decision: decision round (round 2) on the Builder side:
  - add the T03.9 [REVIEW] sign-off row.
 Then the same Reviewer for round 2.
 Follow-up: owner pastes the fix prompt.
+
+### E-0186 · 2026-12-12 16:51 (Asia/Colombo) · T03.9 · REVIEW-PROMPT (round 2)
+Context: T03.9 decision-round handoff (Gemini), PR #28 @b2edfba. Verified by the Orchestrator:
+ - rebased on 9799cf2 (an ancestor); mergeable and clean; CI green 12/12 (runs 48967337037 and 48967340862);
+ - the diff still holds no product code (SPEC + docs/spikes only);
+ - grep of the whole diff: no /home/, /root/, /Users/ or account name;
+ - SPEC: the D2, D8 and D10 amendments read correctly (D2 allows mirroring the thin wrapper when an official package violates D10, never the model graph; D8 = the minimal onnxruntime runner mirroring kokoro-onnx 0.6.1; D10 names espeak-ng 1.52.0 as the separate executable);
+ - 4 T03.8 rows, G-K1…G-K6 (G-K3 decided by Owner), and the verbatim [REVIEW] sign-off row.
+Decision: round 2 goes to the same Opus Reviewer session. FOCUS:
+ - R1-1…R1-7 are fixed (the Windows facts are correct, with no Linux numbers in Windows columns; 364; the espeakng-loader wheel note; paths relativised and script 01 fixed; "nodded"; the documented-vs-measured labels; our own tarball copy);
+ - the SPEC rows faithfully match E-0184 (G-K1…G-K6, D2/D8/D10);
+ - nothing else changed.
+After APPROVED: merge #28 → T04.1 (Kokoro) becomes available. The [REVIEW] gate is signed off by the row (Orchestrator), conditional on that approval.
+Follow-up: owner pastes into the Reviewer session.
