@@ -1114,3 +1114,25 @@ Decision: send to a fresh Claude Opus Reviewer. FOCUS:
  - tests are meaningful and never hang (mutations);
  - Appendix 3.
 Follow-up: owner runs the Reviewer.
+
+### E-0181 · 2026-12-12 12:51 (Asia/Colombo) · T03.8 · VERDICT
+Context: Reviewer (fresh Claude Opus) round 1 on PR #27 @3a82a77: APPROVED.
+ - Checks: 509 passed; mypy strict clean; the T01.3 tests are untouched (+8 lines only).
+ - Leak probe (ok → crash → hang → ok → idle unload → synth → shutdown): no leaked threads or children.
+ - Mutations caught 5. Not caught: 3 crash attempts; a retry on timeout; a cleanup broadened to any .<stem>.* file.
+ - Concurrency judged sound: a single _cond lock; a late idle timer re-checks; a switch waits; retiring slots count toward max_workers; shutdown waits, then kills.
+ - The state machine OK (a non-crash JSON error keeps the worker warm; a crash during the retry's load = the second crash; cancel wins).
+Findings:
+ - R1-1 [Minor] the crash and timeout tests don't count spawns (exactly 2 / 1 / 2).
+ - R1-2 [Minor] Appendix 3 lacks Builder decisions 1, 3 and 4 and the --worker --check passthrough.
+ - R1-3 [Minor] the cleanup test plants no sibling files.
+ - R1-4 [Minor] Ponytail: about 250 avoidable lines (the retire sequence ×6, unload_idle/time_fn, _infer_log_level, unused WorkerLoadInfo fields, two public shutdown paths).
+ - R1-5 [Minor] the stderr lines are unbounded in size (cap at about 8 KB); a log line may reach a just-finished ctx (harmless).
+ - R1-6 [Nit] shutdown during a call → a bare RuntimeError instead of a SkaldError.
+ Noted: Windows is covered only by CI; with pack_dir the caller must pass a validated dir.
+Decision: Merge PR #27 (normal merge; mergeable and clean, head 3a82a77, CI green 12/12).
+ - R1-2 → recorded in the T03.9 decision-recording round (the T03.9 PR rebases after #27 and will touch Appendix 3 anyway).
+ - R1-1, R1-3, R1-5 (line cap), R1-6 and R1-4 (the _retire helper; dropping the unused API) → CARRIED to the first task that touches workers/manager.py (likely T05.5 render executor; or T04.1 if it does).
+Why: approved, no blockers or majors; the fixes are test-strength and tidy-ups, cheaper folded into the next owner of the file.
+After merge: T04.1 still needs T03.9. Nothing else unlocks (T05.x needs T04.x).
+Follow-up: owner merges PR #27.
