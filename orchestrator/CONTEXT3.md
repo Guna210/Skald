@@ -1035,3 +1035,19 @@ Decision: round 2 goes to the same Opus Reviewer session. FOCUS:
  - --call-timeout drives both the waits and the per-test limit;
  - no regressions in the round-1 probes.
 Follow-up: owner pastes into the Reviewer session.
+
+### E-0177 · 2026-12-12 11:10 (Asia/Colombo) · T03.7 · VERDICT
+Context: Reviewer (same Opus session) round 2 on PR #26 @a0857e9: APPROVED.
+ - Clean venv with worker[dev]: 36 passed under --strict-markers.
+ - Mutations: a direct write → caught; no dup2 onto fd 0 → caught.
+ - One pipelined session of 11 requests, all answered in order with no temp files.
+ - fd probe: fd 0 → /dev/null; the private fds are non-inheritable.
+ - --worker-python verified through a logging wrapper (9 launches plus both --check runs).
+ - --call-timeout 0.01 fails fast; 30 passes.
+ - --check is still compatible with PackManager.
+Findings: R2-1 [Nit] _run_check doesn't protect stdin (PackManager passes stdin=DEVNULL); R2-2 [Nit] the determinism/noise tests are fake-only (intended). Both dropped.
+Decision: Merge PR #26 (normal merge; mergeable and clean, head a0857e9, CI green 12/12, E-0176).
+ - T03.8 must add a one-line mention of the R1-5 stdin protection to the Appendix 3 T03.7 row (T03.8 touches SPEC anyway).
+ - T04.1 carries R1-4 plus the markers and the OOM mapping (E-0175).
+After merge: T03.8 (worker manager in the core; needs T03.7 + T03.5 + T01.3) becomes available. Announce only (E-0057).
+Follow-up: owner merges PR #26.
