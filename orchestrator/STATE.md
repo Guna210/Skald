@@ -1,6 +1,6 @@
 # Orchestrator state — snapshot
 
-Last updated: 2026-12-12 11:10 (Asia/Colombo) · last entry: E-0177
+Last updated: 2026-12-12 11:26 (Asia/Colombo) · last entry: E-0179
 Current log file: `CONTEXT3.md` (E-0118 onward). Older: `CONTEXT2.md` (E-0058 … E-0117), `CONTEXT.md` (E-0001 … E-0057).
 
 ## ★ IMPORTANT (owner, E-0066)
@@ -8,19 +8,19 @@ Current log file: `CONTEXT3.md` (E-0118 onward). Older: `CONTEXT2.md` (E-0058 �
 
 ## Where the project is
 - **Phase 0 complete** (T00.1–T00.4; E-0046). **Phase 1 complete** (T01.1–T01.6; E-0096).
-- **Phase 2 complete** (T02.1–T02.8; E-0172). Also merged: T03.1–T03.6 (Phase 3).
-- `master` at `c00fbfa` (PR #25 merge). Default branch `master`. Merge method: **normal merge** (E-0021) — never tell the owner to squash.
-- Open PRs: **#26 T03.7** — APPROVED in round 2 (E-0177), head a0857e9; waiting for the owner to merge (normal merge). After the merge, T03.8 becomes available.
+- **Phase 2 complete** (T02.1–T02.8; E-0172). Also merged: T03.1–T03.7 (Phase 3).
+- `master` at `cdbef8e` (PR #26 merge). Default branch `master`. Merge method: **normal merge** (E-0021) — never tell the owner to squash.
+- Open PRs: none yet. **In progress (round 1, prompts E-0179):** T03.8 (`task/T03.8-worker-manager`) and T03.9 (`task/T03.9-kokoro-g2p-spike`), in parallel from cdbef8e; the second to merge rebases. Reviewers: Opus for both. T03.9 [REVIEW]: the Orchestrator decides, and the owner confirms if espeak-ng is shipped.
 - CI: ci.yml (core/worker/app on windows-latest + ubuntu-latest), catalog.yml (PRs on catalog/** + weekly), slow.yml (weekly + workflow_dispatch; real CPU smoke-pack install — first run 43719877209 passed on both OSes, E-0117).
 - Releases/tags: `deps-v1` (Pre-release, 8 assets, verified E-0036). Milestones: none yet (M1 after T05.8).
 
 ## Tasks
-- Merged (PR): T00.1 #2, T00.2 #3, T00.3 #4, T00.4 #5, T01.1 #6, T01.2 #7, T02.1 #8, T01.6 #9, T01.4 #10, T03.4 #11, T01.5 #12, T01.3 #13, T02.2 #14, T03.1 #15, T03.5 #16, T02.3 #18, T03.2 #17, T02.4 #19, T02.5 #20, T02.6 #21, T03.3 #22, T02.7 #23, T03.6 #24, T02.8 #25.
-- **Available, not started** (prompt only when the owner asks; E-0057): T03.9 Kokoro G2P / espeak-ng GPL spike [SPIKE][REVIEW]; T06.1 Electron + React + TS scaffold.
+- Merged (PR): T00.1 #2, T00.2 #3, T00.3 #4, T00.4 #5, T01.1 #6, T01.2 #7, T02.1 #8, T01.6 #9, T01.4 #10, T03.4 #11, T01.5 #12, T01.3 #13, T02.2 #14, T03.1 #15, T03.5 #16, T02.3 #18, T03.2 #17, T02.4 #19, T02.5 #20, T02.6 #21, T03.3 #22, T02.7 #23, T03.6 #24, T02.8 #25, T03.7 #26.
+- **Available, not started** (prompt only when the owner asks; E-0057): T06.1 Electron + React + TS scaffold.
 - Unlock map: T03.6 ← T03.2 + T01.6 + T01.3; T03.8 ← T03.7 + T03.5 + T01.3; T02.4/T02.5 ← T02.3; T06.2 ← T06.1 + T01.3; T04.1 ← T03.7 + T03.9 + T03.6.
 
 ## Waiting on the owner
-1. Merge PR #26 (T03.7); then pick the next task(s).
+1. Run the T03.8 and T03.9 Builder sessions and paste back the handoffs.
 2. UI look DECIDED by the owner: Apple-style **Liquid Glass**, with real refraction/lensing, specular edges and chromatic fringing, NOT just blur (E-0165). Before T06.4: get the owner's phone screenshots and run a small glass spike (SVG feDisplacementMap in backdrop-filter, Chromium-only; it refracts only in-app content; desktop see-through only via Windows acrylic/mica, which is blur only; check perf on the owner's laptop; reduce-transparency fallback, A6).
 3. Before any non-Claude agent builds a pack task: add `download-r2.pytorch.org` to that agent's cloud environment (already in the owner's Claude env) (E-0069).
 
@@ -41,7 +41,7 @@ Fresh Claude session per review; Sonnet by default; **Opus** for catalog, packs,
 - **T04.1 (carry from T03.7, E-0175):** R1-4 Ponytail cleanup of worker protocol.py (_write_lock; generic register dispatch → a plain dict; the 3-level serialization fallback; the duplicated synth/design tails; _run_check reusing protect); add the torch/gpu markers to the contract suite; map torch OOM → out_of_memory.
 - **T04.1 (carry from T03.6, E-0163):** FIRST R1-1 licence-URL exactness tests (url.upper() and url+"/" rejected in accept_license; install refuses when the catalog URL differs only by case or a trailing /); R1-2 a test that .complete exists inside .part at the moment of the rename; R1-4 tests for DownloadCancelled → JobCancelled and for PermissionError retry exhaustion → model_download_failed; R1-3 a remove renames <rev> → <rev>.removing (or deletes .complete) before rmtree, and the scan skips it; R1-5 a pack counts as in use if any revision on it is in _ACTIVE_REVISION_OPS or has a .part; R1-6 the update no-op ensures the pack (or documents why not) via a shared already-installed helper.
 - **T03.6 (done, PR #24):** models.remove surfaces PackManager's "already in progress" SkaldError (T03.5 R2-3, E-0116); map net.DownloadCancelled → JobCancelled (E-0056).
-- **T03.7 (in progress; E-0167):** adapter registry = module-level dict literal `ADAPTER_VERSIONS = {"<family>": "<semver>"}` in worker/skald_worker/adapters/__init__.py, read by T03.1 via ast.literal_eval (E-0097); worker/pyproject.toml must land with ≥1 test or CI pytest exits 5 (E-0041); evaluate an fd-level stdout redirect (os.dup/os.dup2) — model libraries may print from C (E-0052).
+- **T03.7 (done, PR #26):** adapter registry = module-level dict literal `ADAPTER_VERSIONS = {"<family>": "<semver>"}` in worker/skald_worker/adapters/__init__.py, read by T03.1 via ast.literal_eval (E-0097); worker/pyproject.toml must land with ≥1 test or CI pytest exits 5 (E-0041); evaluate an fd-level stdout redirect (os.dup/os.dup2) — model libraries may print from C (E-0052).
 - **T05.x:** ChunkStatus.status/attempts are provisional (E-0076); a JobContext notify callback that raises fails the job (accepted, E-0092).
 - **T06.1:** keep the BrowserWindow options (transparent, backgroundMaterial, frame) easy to change for the Liquid Glass UI (E-0165); setup-node@v7 `package-manager-cache: true` vs the .cache/npm step (E-0044); `npm ci` will run inside the core/worker CI jobs once app/package-lock.json exists (E-0041).
 - **T06.x / T07.1:** a book.import job writes to the project root captured at submit; if the user switches projects mid-import, the old project still receives the book (E-0159).
@@ -69,4 +69,4 @@ Fresh Claude session per review; Sonnet by default; **Opus** for catalog, packs,
 - **Open item:** who creates `core/requirements.lock` (B3)? Decide by T04.1/T09.1 (E-0020).
 
 ## Recommended next step
-Owner merges #26 → T03.8 becomes available. Available on request: T03.9, T06.1. Prompts only on request (E-0057).
+Wait for the T03.8 / T03.9 handoffs (then T04.1 Kokoro unlocks). Available on request: T06.1. Prompts only on request (E-0057).

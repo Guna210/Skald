@@ -1051,3 +1051,43 @@ Decision: Merge PR #26 (normal merge; mergeable and clean, head a0857e9, CI gree
  - T04.1 carries R1-4 plus the markers and the OOM mapping (E-0175).
 After merge: T03.8 (worker manager in the core; needs T03.7 + T03.5 + T01.3) becomes available. Announce only (E-0057).
 Follow-up: owner merges PR #26.
+
+### E-0178 · 2026-12-12 11:26 (Asia/Colombo) · T03.7 · MERGED
+Context: Owner: "Merged #26". master is now cdbef8e = "Merge pull request #26 from Guna210/task/T03.7-worker-protocol" (normal merge). The T02.8 sign-off row is now on master.
+Decision: T03.7 is done. T03.8 is now available; T03.9 was already available.
+Follow-up: none.
+
+### E-0179 · 2026-12-12 11:26 (Asia/Colombo) · T03.8, T03.9 · TASK-ASSIGNED
+Context: Owner asked for the T03.8 and T03.9 prompts. Both from master cdbef8e, in parallel (core/workers vs docs/spikes; both append Appendix 3 → the second to merge rebases). Together they unblock T04.1 (Kokoro).
+Decisions (the Builders record them in Appendix 3):
+T03.8 worker manager (core/skald_core/workers/manager.py; no RPC methods in this task):
+ - Command:
+   - pack families → <pack venv python> -m skald_worker --adapter <family> (Scripts/python.exe on Windows, bin/python on Linux; env from PackManager's build_python_env);
+   - Kokoro → in dev the core interpreter -m skald_worker --adapter kokoro; frozen, the core executable with --worker kokoro. T03.8 adds a minimal --worker <name> flag to skald_core.__main__ that hands off to skald_worker's main (it imports skald_worker ONLY in that mode); T09.1 bundles it.
+   - Tests use --adapter fake.
+ - Spawn: stdin/stdout/stderr pipes, CREATE_NO_WINDOW on Windows. A stdout reader thread feeds a queue (for read timeouts); a stderr DRAIN thread prevents a pipe deadlock, forwards lines to ctx.log during a call (otherwise to the core log) and keeps the last 200 lines for crash details.
+ - Strictly ONE in-flight call per worker (a lock); never send a request mid-call (E-0175).
+ - Lifecycle: hello → load {checkpoint_id, files_dir, device} → keep warm → idle unload after 5 min (configurable) → one model worker at a time (configurable max_workers=1); a request for a different model shuts down the current one first. Device = "cuda:<gpu_index>" from the T03.3 fit, otherwise "cpu".
+ - Timeouts (configurable): load 900 s, synthesize/design 300 s, others 30 s. On a timeout → kill the process tree → SkaldError kind timeout, with NO automatic retry (a hang repeats); the next call respawns.
+ - Crash (the process exits or the pipe closes mid-call) → respawn + hello + load, then retry the SAME call once; a second crash → worker_crashed (details: exit code, the stderr tail).
+ - CUDA OOM: a worker error kind out_of_memory passes through; "CUDA out of memory"/"OutOfMemoryError" text in a crash's stderr tail → out_of_memory with the hint "Try a smaller checkpoint or CPU".
+ - Cancel: the worker process is registered with the job ctx (T01.3 register_subprocess) for the duration of a call, so job.cancel kills the tree via T01.3; afterwards the manager deletes any .<stem>.*.tmp.wav next to out_path and the job ends cancelled; the next call respawns lazily.
+ - Fake adapter: add a small param delay_s (sleep, then succeed), so tests can kill the worker mid-call and check that restart-and-retry SUCCEEDS.
+ - A core-side test (ast-parsed, no import) that the worker's error-kind Literal is a subset of ErrorKind.
+ - Carry: a one-line mention of the worker's stdin protection in the Appendix 3 T03.7 row (E-0177).
+ - Tests (fake): success; kill mid-call → restart once and succeed; crash twice → worker_crashed; hang → timeout kill; cancel kills and leaves no temp WAV; idle unload; model switch; a stderr flood doesn't deadlock.
+ - Reviewer: Opus (Builder must not be Opus).
+T03.9 Kokoro G2P / espeak-ng GPL spike [SPIKE][REVIEW]:
+ - Deliverables:
+   - docs/spikes/kokoro-g2p.md;
+   - reproducible throwaway scripts in docs/spikes/kokoro-g2p/ with their outputs, in a throwaway venv (.cache/ or a temp dir), never installed globally on the owner's laptop;
+   - pinned versions of kokoro-onnx, misaki and extras, plus the model files (kokoro-onnx model-files-v1.1).
+ - Questions:
+   - per Kokoro language (en-us, en-gb, es, fr, hi, it, ja, pt-br, zh): the G2P path, and whether espeak-ng is used AND HOW. Note: loading libespeak-ng IN-PROCESS (phonemizer / espeakng_loader / ctypes) violates D10;
+   - the extras' licences and on-disk sizes (e.g. misaki[ja] pyopenjtalk/fugashi/unidic; misaki[zh] jieba/pypinyin etc.);
+   - (a) English without the espeak fallback: count the out-of-dictionary words on the two public-domain books and what misaki outputs for them, with examples;
+   - (b) an espeak-ng EXECUTABLE subprocess on Windows and Linux: availability, size, licence, the source-offer obligations, a mirror like deps-v1 (D12);
+   - (c) any permissive fallback with clear provenance, including the licences of its weights and data.
+ - Recommendation per language: (a), (b), (c) or not offered for Kokoro at launch. Also the bundle-size impact on the core (T09.1).
+ - [REVIEW]: the Orchestrator reviews it, plus an Opus Reviewer. Any recommendation to SHIP the espeak-ng binary (GPL) goes to the owner for confirmation (a licensing consequence; CLAUDE.md). The outcome is recorded in Appendix 3 in a fix round after the decision (like T03.4's G-decisions).
+Follow-up: owner opens two Builder sessions.
