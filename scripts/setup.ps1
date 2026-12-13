@@ -156,20 +156,24 @@ if (Test-Path -LiteralPath $WorkerPyproject) {
     }
 }
 
-# 7. If app/package-lock.json exists, npm ci in app/
+# 7. If app/package-lock.json exists, npm ci in app/ (unless skipped in CI core/worker jobs)
 $AppLock = Join-Path $RepoRoot "app\package-lock.json"
 if (Test-Path -LiteralPath $AppLock) {
-    Write-Host "Running npm ci in app/..."
-    $AppDir = Join-Path $RepoRoot "app"
-    Push-Location $AppDir
-    try {
-        & npm ci
-        if ($LASTEXITCODE -ne 0) {
-            Write-Error "npm ci failed"
-            exit $LASTEXITCODE
+    if ($env:SKALD_SKIP_APP -eq "1") {
+        Write-Host "Skipping npm ci in app/ (SKALD_SKIP_APP=1)."
+    } else {
+        Write-Host "Running npm ci in app/..."
+        $AppDir = Join-Path $RepoRoot "app"
+        Push-Location $AppDir
+        try {
+            & npm ci
+            if ($LASTEXITCODE -ne 0) {
+                Write-Error "npm ci failed"
+                exit $LASTEXITCODE
+            }
+        } finally {
+            Pop-Location
         }
-    } finally {
-        Pop-Location
     }
 }
 
