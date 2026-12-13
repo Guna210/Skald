@@ -1245,3 +1245,19 @@ Findings:
  - R2-6 [Nit] keep the sign-off row once R2-1 is fixed.
 Decision: round 3 — the LAST before CLAUDE.md's rethink rule. The fix prompt gives EXACT replacement text for each spot to minimise the risk. The Orchestrator will check the diff itself before sending it to the Reviewer (pre-review, as in T02.4).
 Follow-up: owner pastes the fix prompt.
+
+### E-0189 · 2026-12-13 12:09 (Asia/Colombo) · T03.9 · REVIEW-PROMPT (round 3)
+Context: The session moved to a new container; the orchestrator worktree was recreated from origin/orchestrator (50586b4, intact). T03.9 round-3 handoff (Gemini), PR #28 @c6cf218: one commit on b2edfba (no force-push); SPEC.md ±11 lines plus 1 doc line; CI green 12/12 (runs 49075375624 and 49075378682); mergeable and clean.
+Orchestrator pre-check of the diff — every replacement matches the E-0188 prompt verbatim:
+ - D2 is permissive-only;
+ - the diagram line "ORT + misaki/espeak  " keeps the width (the Builder measured 72 columns, borders aligned);
+ - the core deps row;
+ - T04.1 Read + Do (no kokoro-onnx import; plain misaki; the espeak subprocess; the dependency ban; deps.lock + mirror; fp16/fp32 by listening + WER);
+ - T09.1 Read + Do (num2words outside the PYZ with a smoke-test check; espeak-ng + DLLs + VC runtime next to the exe; never kokoro-onnx);
+ - T09.4 Read + Do (the GPL/LGPL/MIT/Apache notices);
+ - G-K3 (the VC runtime next to the exe; the MSI ↔ tag note; both SHAs; our repack);
+ - G-K5 (not a legal opinion);
+ - §5.1 (the repack sentence).
+ The 12 remaining kokoro-onnx hits are all in allowed places.
+Decision: round 3 goes to the same Opus Reviewer session. If APPROVED → merge #28 → T04.1 is available.
+Follow-up: owner pastes into the Reviewer session.
