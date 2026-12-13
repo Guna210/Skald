@@ -1,0 +1,403 @@
+{
+  "artifacts": {
+    "cmu_misaki_us": {
+      "file": "cmu_misaki_us.json",
+      "url": "https://huggingface.co/inference4j/g2p-en-us/resolve/d37c4eab8017666e63bb417350544fa6b4193af4/cmu_misaki_us.json",
+      "size_bytes": 3418388,
+      "sha256": "ae564e1a76df3501058a5ec99d135d016759c9475042fb6c3811374daee1ef04"
+    },
+    "inference4j_g2p_en_us_onnx": [
+      {
+        "file": "config.json",
+        "url": "https://huggingface.co/inference4j/g2p-en-us/resolve/d37c4eab8017666e63bb417350544fa6b4193af4/config.json",
+        "size_bytes": 1184,
+        "sha256": "0d45e48586e9956ab3358f2b0b65a6216c6bb12e8a903d5c45d16f7d2744c93c"
+      },
+      {
+        "file": "encoder_model.onnx",
+        "url": "https://huggingface.co/inference4j/g2p-en-us/resolve/d37c4eab8017666e63bb417350544fa6b4193af4/encoder_model.onnx",
+        "size_bytes": 1406255,
+        "sha256": "b3d5dda90c8120ef30f21301e6a4d1bddbdb4a4e91258e0e1e4bc3958f570b6b"
+      },
+      {
+        "file": "decoder_model.onnx",
+        "url": "https://huggingface.co/inference4j/g2p-en-us/resolve/d37c4eab8017666e63bb417350544fa6b4193af4/decoder_model.onnx",
+        "size_bytes": 1742794,
+        "sha256": "8f96b0e643b8151546870add013a71872890a60ff42ca485986e8ed7505feef8"
+      },
+      {
+        "file": "decoder_with_past_model.onnx",
+        "url": "https://huggingface.co/inference4j/g2p-en-us/resolve/d37c4eab8017666e63bb417350544fa6b4193af4/decoder_with_past_model.onnx",
+        "size_bytes": 1606698,
+        "sha256": "fd294be9743b3bd25d438e78a623c03fd87d3555bc07964e5b10650f813d105c"
+      }
+    ],
+    "peterreid_upstream_safetensors": {
+      "en_us": {
+        "url": "https://huggingface.co/PeterReid/graphemes_to_phonemes_en_us/resolve/a5631b285d18d59483c32c0c3379cb9fac924f4b/model.safetensors",
+        "content_length": 3011692
+      },
+      "en_gb": {
+        "url": "https://huggingface.co/PeterReid/graphemes_to_phonemes_en_gb/resolve/d8357d5067fa26a5c34134d6bbcf4bbf000c0ac8/model.safetensors",
+        "content_length": 3011692
+      }
+    }
+  },
+  "cmu_misaki_us_eval": {
+    "dict_entries": 124915,
+    "unique_ood_tested": 140,
+    "unique_hits_exact": 20,
+    "unique_hits_lower_or_exact": 39,
+    "unique_hit_pct": 27.86,
+    "occurrence_hits_lower_or_exact": 460,
+    "occurrence_total": 855,
+    "occurrence_hit_pct": 53.8,
+    "rescued_examples": [
+      "Gutenberg",
+      "Hyde",
+      "Jekyll",
+      "Lanyon",
+      "Marley",
+      "Enfield",
+      "Martha",
+      "ay",
+      "Ebenezer",
+      "Bradshaw",
+      "copied",
+      "specified",
+      "Ay",
+      "Belinda",
+      "Carew",
+      "Crusoe",
+      "denied",
+      "Stevenson",
+      "undergone",
+      "Widger"
+    ],
+    "still_missed_top20": [
+      "Utterson",
+      "Cratchit",
+      "Gutenberg™",
+      "Fezziwig",
+      "Marley’s",
+      "Cratchits",
+      "Jekyll’s",
+      "www.gutenberg.org",
+      "Cratchit’s",
+      "Dilber",
+      "an’t",
+      "Fezziwig’s",
+      "Lanyon’s",
+      "www.gutenberg.org/donate",
+      "ebook",
+      "Thank’ee",
+      "Utterson’s",
+      "\nMost",
+      "501(c)(3",
+      "[eBook"
+    ]
+  },
+  "peterreid_bart_onnx_eval": {
+    "total_onnx_bytes": 4755747,
+    "decoder_without_past_plus_encoder_bytes": 3149049,
+    "words_tested": 140,
+    "valid_kokoro_vocab_count": 140,
+    "valid_kokoro_vocab_pct": 100.0,
+    "exact_match_espeak_count": 32,
+    "exact_match_espeak_pct": 22.86,
+    "mean_seq_similarity_vs_espeak": 0.772,
+    "latency_mean_ms": 6.247,
+    "latency_median_ms": 4.718,
+    "latency_p95_ms": 12.443
+  },
+  "ttstokenizer_eval": {
+    "offline_nltk_find_returncode": 1,
+    "offline_note": "import ttstokenizer calls nltk.download() at import time if taggers/cmudict are missing.",
+    "venv_site_packages_bytes": 161337175,
+    "nltk_data_bytes": 20628995,
+    "words_tested": 140,
+    "valid_kokoro_vocab_count": 140,
+    "valid_kokoro_vocab_pct": 100.0,
+    "non_kokoro_vocab_chars": [],
+    "latency_mean_ms": 54.973,
+    "latency_median_ms": 54.78,
+    "latency_p95_ms": 60.769
+  },
+  "top_30_side_by_side": [
+    {
+      "word": "Gutenberg",
+      "count": 137,
+      "espeak_ref": "ɡjˈutənbˌɜɹɡ",
+      "cmu_misaki_us": "ɡˈutənbəɹɡ",
+      "peterreid_bart_onnx": "ɡˈɛtnbˌɜɹɡ",
+      "ttstokenizer_ipa": "ɡˈuːtənbɚɡ"
+    },
+    {
+      "word": "Utterson",
+      "count": 127,
+      "espeak_ref": "ˈʌTəɹsən",
+      "cmu_misaki_us": null,
+      "peterreid_bart_onnx": "ˈʌTəɹsᵊn",
+      "ttstokenizer_ipa": "ˈʌtɚsən"
+    },
+    {
+      "word": "Hyde",
+      "count": 99,
+      "espeak_ref": "hˈId",
+      "cmu_misaki_us": "hˈId",
+      "peterreid_bart_onnx": "hˈId",
+      "ttstokenizer_ipa": "hˈaɪd"
+    },
+    {
+      "word": "Jekyll",
+      "count": 84,
+      "espeak_ref": "ʤˈɛkɪl",
+      "cmu_misaki_us": "ʤˈɛkᵊl",
+      "peterreid_bart_onnx": "ʤˈɛkɪl",
+      "ttstokenizer_ipa": "dʒˈɛkəl"
+    },
+    {
+      "word": "Cratchit",
+      "count": 34,
+      "espeak_ref": "kɹˈæʧɪt",
+      "cmu_misaki_us": null,
+      "peterreid_bart_onnx": "kɹˈæʧɪt",
+      "ttstokenizer_ipa": "kɹˈætʃət"
+    },
+    {
+      "word": "Gutenberg™",
+      "count": 30,
+      "espeak_ref": "ɡjˈutənbˌɜɹɡ tɹˈAd mˈɑɹk",
+      "cmu_misaki_us": null,
+      "peterreid_bart_onnx": "ɡˈɛtnbˌɜɹɡ",
+      "ttstokenizer_ipa": "ɡjˈuːtnˌɑɹtɚ"
+    },
+    {
+      "word": "Lanyon",
+      "count": 25,
+      "espeak_ref": "lˈæniən",
+      "cmu_misaki_us": "lˈænjən",
+      "peterreid_bart_onnx": "lˈænjən",
+      "ttstokenizer_ipa": "lˈænjən"
+    },
+    {
+      "word": "Marley",
+      "count": 20,
+      "espeak_ref": "mˈɑɹli",
+      "cmu_misaki_us": "mˈɑɹli",
+      "peterreid_bart_onnx": "mˈɑɹli",
+      "ttstokenizer_ipa": "mˈɑːɹli"
+    },
+    {
+      "word": "Enfield",
+      "count": 18,
+      "espeak_ref": "ˈɛnfild",
+      "cmu_misaki_us": "ˈɛnfild",
+      "peterreid_bart_onnx": "ˈɛnfild",
+      "ttstokenizer_ipa": "ˈɛnfild"
+    },
+    {
+      "word": "Fezziwig",
+      "count": 18,
+      "espeak_ref": "fˈɛzɪwˌɪɡ",
+      "cmu_misaki_us": null,
+      "peterreid_bart_onnx": "fˈɛziwˌɪɡ",
+      "ttstokenizer_ipa": "fˈɛzɪbwiz"
+    },
+    {
+      "word": "Marley’s",
+      "count": 17,
+      "espeak_ref": "mˈɑɹliz",
+      "cmu_misaki_us": null,
+      "peterreid_bart_onnx": "mˈɑɹlAz",
+      "ttstokenizer_ipa": "mˈɑːɹliz"
+    },
+    {
+      "word": "Cratchits",
+      "count": 14,
+      "espeak_ref": "kɹˈæʧɪts",
+      "cmu_misaki_us": null,
+      "peterreid_bart_onnx": "kɹˈæʧɪts",
+      "ttstokenizer_ipa": "kɹˈætʃɪzt"
+    },
+    {
+      "word": "Jekyll’s",
+      "count": 14,
+      "espeak_ref": "ʤˈɛkɪlz",
+      "cmu_misaki_us": null,
+      "peterreid_bart_onnx": "ʤˈɛkɪlz",
+      "ttstokenizer_ipa": "dʒˈɛkəlz"
+    },
+    {
+      "word": "Martha",
+      "count": 10,
+      "espeak_ref": "mˈɑɹθə",
+      "cmu_misaki_us": "mˈɑɹθə",
+      "peterreid_bart_onnx": "mˈɑɹθə",
+      "ttstokenizer_ipa": "mˈɑːɹθə"
+    },
+    {
+      "word": "www.gutenberg.org",
+      "count": 10,
+      "espeak_ref": "dˌʌbᵊljˌudˌʌbᵊljˌudˈʌbᵊljˌu.ɡjˈutənbˌɜɹɡ.ˈɔɹɡ",
+      "cmu_misaki_us": null,
+      "peterreid_bart_onnx": "wˈWɡɪtnbˌɜɹɡəɹɡˌɑɹɡ",
+      "ttstokenizer_ipa": "wˈuːɡtˌaʊntɚɡɚ"
+    },
+    {
+      "word": "ay",
+      "count": 7,
+      "espeak_ref": "ˈI",
+      "cmu_misaki_us": "ˈA",
+      "peterreid_bart_onnx": "ˈA",
+      "ttstokenizer_ipa": "ˈeɪ"
+    },
+    {
+      "word": "Ebenezer",
+      "count": 7,
+      "espeak_ref": "ˈɛbənˌɛzəɹ",
+      "cmu_misaki_us": "ˌɛbənˈizəɹ",
+      "peterreid_bart_onnx": "əbənˈizəɹ",
+      "ttstokenizer_ipa": "ˌɛbɪnˈiːzɚ"
+    },
+    {
+      "word": "Cratchit’s",
+      "count": 5,
+      "espeak_ref": "kɹˈæʧɪts",
+      "cmu_misaki_us": null,
+      "peterreid_bart_onnx": "kɹˈæʧɪts",
+      "ttstokenizer_ipa": "kɹˈætʃɪts"
+    },
+    {
+      "word": "Dilber",
+      "count": 5,
+      "espeak_ref": "dˈɪlbəɹ",
+      "cmu_misaki_us": null,
+      "peterreid_bart_onnx": "dˈɪlbəɹ",
+      "ttstokenizer_ipa": "dˈɪlbɚ"
+    },
+    {
+      "word": "an’t",
+      "count": 4,
+      "espeak_ref": "ˈænt",
+      "cmu_misaki_us": null,
+      "peterreid_bart_onnx": "ˈænt",
+      "ttstokenizer_ipa": "ˈænt"
+    },
+    {
+      "word": "Bradshaw",
+      "count": 4,
+      "espeak_ref": "bɹˈædʃɔ",
+      "cmu_misaki_us": "bɹˈædʃˌɔ",
+      "peterreid_bart_onnx": "bɹˈædʃˌɔ",
+      "ttstokenizer_ipa": "bɹˈædʃˌɔ"
+    },
+    {
+      "word": "copied",
+      "count": 4,
+      "espeak_ref": "kˈɑpɪd",
+      "cmu_misaki_us": "kˈɑpid",
+      "peterreid_bart_onnx": "kˈOpid",
+      "ttstokenizer_ipa": "kˈɑːpid"
+    },
+    {
+      "word": "Fezziwig’s",
+      "count": 4,
+      "espeak_ref": "fˈɛzɪwˌɪɡz",
+      "cmu_misaki_us": null,
+      "peterreid_bart_onnx": "fˈɛziwˌɪɡz",
+      "ttstokenizer_ipa": "fˈɛzɪbwiz"
+    },
+    {
+      "word": "Lanyon’s",
+      "count": 4,
+      "espeak_ref": "lˈæniənz",
+      "cmu_misaki_us": null,
+      "peterreid_bart_onnx": "lˈænjənz",
+      "ttstokenizer_ipa": "lˈeɪnjənz"
+    },
+    {
+      "word": "specified",
+      "count": 4,
+      "espeak_ref": "spˈɛsᵻfˌId",
+      "cmu_misaki_us": "spˈɛsəfˌId",
+      "peterreid_bart_onnx": "spˈɛsəfˌId",
+      "ttstokenizer_ipa": "spˈɛsəfˌaɪd"
+    },
+    {
+      "word": "www.gutenberg.org/donate",
+      "count": 4,
+      "espeak_ref": "dˌʌbᵊljˌudˌʌbᵊljˌudˈʌbᵊljˌu.ɡjˈutənbˌɜɹɡ.ˈɔɹɡ slˈæʃ dOnˈAt",
+      "cmu_misaki_us": null,
+      "peterreid_bart_onnx": "wˈWɡətmˌɛnəɹɡˌɑɹʤɑɹdˌɑnəwˈɛnbəntəɡzəɡtəwˌɑɹTənˈiəɹtəɡəɡəwˌʌɡəwˌ",
+      "ttstokenizer_ipa": "wˈuːtɡəɡɹˌaʊntˌɔɹt"
+    },
+    {
+      "word": "Ay",
+      "count": 3,
+      "espeak_ref": "ˈI",
+      "cmu_misaki_us": "ˈA",
+      "peterreid_bart_onnx": "ˈA",
+      "ttstokenizer_ipa": "ˈeɪ"
+    },
+    {
+      "word": "Belinda",
+      "count": 3,
+      "espeak_ref": "bᵻlˈɪndə",
+      "cmu_misaki_us": "bəlˈɪndə",
+      "peterreid_bart_onnx": "bəlˈɪndə",
+      "ttstokenizer_ipa": "bəlˈɪndə"
+    },
+    {
+      "word": "Carew",
+      "count": 3,
+      "espeak_ref": "kˈɛɹw",
+      "cmu_misaki_us": "kˈɛɹu",
+      "peterreid_bart_onnx": "kˈɛɹu",
+      "ttstokenizer_ipa": "kˈæɹu"
+    },
+    {
+      "word": "Crusoe",
+      "count": 3,
+      "espeak_ref": "kɹˈusO",
+      "cmu_misaki_us": "kɹˈusO",
+      "peterreid_bart_onnx": "kɹusˈO",
+      "ttstokenizer_ipa": "kɹˈuːsoʊ"
+    }
+  ],
+  "other_candidates_audited": {
+    "g2p_en": {
+      "version": "2.1.0",
+      "package_license": "Apache Software License",
+      "disqualifier": "Runtime dependency distance==0.1.3 is GPL (classifiers: ['GNU General Public License (GPL)'])."
+    },
+    "cmudict_pypi": {
+      "version": "1.1.3",
+      "package_license": "GPL-3.0-or-later",
+      "disqualifier": "PyPI wrapper package is GPL-3.0-or-later even though upstream CMUdict data is BSD-2-Clause."
+    },
+    "gruut": {
+      "version": "2.4.0",
+      "package_license": [
+        "MIT License"
+      ],
+      "disqualifier": "sdist-only on PyPI (no wheels), depends on LGPL num2words + Babel/dateparser/networkx, Wiktionary CC-BY-SA / CMUdict data, and IPA does not match Misaki tokens."
+    },
+    "openphonemizer_and_deep_phonemizer": {
+      "versions": [
+        "0.1.2",
+        "0.0.19"
+      ],
+      "licenses": [
+        "BSD-3-Clause-Clear",
+        "MIT"
+      ],
+      "disqualifier": "Requires PyTorch at runtime (conflicts with D6 PyTorch-free core); deep-phonemizer is sdist-only."
+    },
+    "epitran": {
+      "version": "1.36.0",
+      "package_license": "MIT-Modern-Variant",
+      "disqualifier": "No English lexical stress marks and standard IPA diverges from Kokoro/Misaki US/GB conventions."
+    }
+  }
+}
