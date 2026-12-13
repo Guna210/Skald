@@ -1,78 +1,134 @@
 # Orchestrator state — snapshot
 
-Last updated: 2026-12-13 12:20 (Asia/Colombo) · last entry: E-0190
-Current log file: `CONTEXT3.md` (E-0118 onward). Older: `CONTEXT2.md` (E-0058 … E-0117), `CONTEXT.md` (E-0001 … E-0057).
+Last updated: 2026-12-13 12:26 (Asia/Colombo) · last entry: E-0191
+Current log file: `CONTEXT4.md` (E-0191 onward). Older: `CONTEXT3.md` (E-0118 … E-0190), `CONTEXT2.md` (E-0058 … E-0117), `CONTEXT.md` (E-0001 … E-0057). Grep the older files for history.
 
 ## ★ IMPORTANT (owner, E-0066)
-**T03.4 was the task marked IMPORTANT** (engine-pack spike). If the owner asks "what was the task marked important?" → answer **T03.4**, and say it is done: merged as PR #11 on 2026-11-14 (E-0073), [REVIEW] gate signed off (E-0072); its findings became T03.5, merged as PR #16, and the first real Windows pack install passed (E-0117).
+**T03.4 was the task marked IMPORTANT** (engine-pack spike). If the owner asks "what was the task marked important?" → answer **T03.4**, and say it is done: merged as PR #11 (E-0073), [REVIEW] gate signed off (E-0072); its findings became T03.5 (PR #16); the first real Windows pack install passed (E-0117).
 
 ## Where the project is
-- **Phase 0 complete** (T00.1–T00.4; E-0046). **Phase 1 complete** (T01.1–T01.6; E-0096).
-- **Phase 2 complete** (T02.1–T02.8; E-0172). Also merged: T03.1–T03.8 (Phase 3).
-- `master` at `9799cf2` (PR #27 merge). Default branch `master`. Merge method: **normal merge** (E-0021) — never tell the owner to squash.
-- Open PRs: **#28 T03.9** — APPROVED in round 3 + [REVIEW] gate signed off (E-0190), head c6cf218; waiting for the owner to merge (normal merge). After the merge, T04.1 Kokoro becomes available.
-- CI: ci.yml (core/worker/app on windows-latest + ubuntu-latest), catalog.yml (PRs on catalog/** + weekly), slow.yml (weekly + workflow_dispatch; real CPU smoke-pack install — first run 43719877209 passed on both OSes, E-0117).
-- Releases/tags: `deps-v1` (Pre-release, 8 assets, verified E-0036). Milestones: none yet (M1 after T05.8).
+- **Phases 0–3 complete:** T00.1–T00.4 (E-0046), T01.1–T01.6 (E-0096), T02.1–T02.8 (E-0172), T03.1–T03.9 (E-0191).
+- `master` at `7078e49` (PR #28 merge). Default branch `master`. Merge method: **normal merge** (E-0021) — never tell the owner to squash.
+- Open PRs: none. Nothing in progress.
+- CI: ci.yml (core/worker/app on windows-latest + ubuntu-latest), catalog.yml (PRs on catalog/** + weekly), slow.yml (weekly + workflow_dispatch; real CPU smoke-pack install).
+- Releases/tags: `deps-v1` (Pre-release, 8 assets, verified E-0036). **deps-v2 is reserved for the espeak-ng assets (T04.1)**; a future uv bump uses the next free tag. Milestones: none yet (M1 after T05.8).
+- Merged PRs: T00.1 #2 · T00.2 #3 · T00.3 #4 · T00.4 #5 · T01.1 #6 · T01.2 #7 · T02.1 #8 · T01.6 #9 · T01.4 #10 · T03.4 #11 · T01.5 #12 · T01.3 #13 · T02.2 #14 · T03.1 #15 · T03.5 #16 · T03.2 #17 · T02.3 #18 · T02.4 #19 · T02.5 #20 · T02.6 #21 · T03.3 #22 · T02.7 #23 · T03.6 #24 · T02.8 #25 · T03.7 #26 · T03.8 #27 · T03.9 #28.
 
-## Tasks
-- Merged (PR): T00.1 #2, T00.2 #3, T00.3 #4, T00.4 #5, T01.1 #6, T01.2 #7, T02.1 #8, T01.6 #9, T01.4 #10, T03.4 #11, T01.5 #12, T01.3 #13, T02.2 #14, T03.1 #15, T03.5 #16, T02.3 #18, T03.2 #17, T02.4 #19, T02.5 #20, T02.6 #21, T03.3 #22, T02.7 #23, T03.6 #24, T02.8 #25, T03.7 #26, T03.8 #27.
-- **Available, not started** (prompt only when the owner asks; E-0057): T06.1 Electron + React + TS scaffold.
-- Unlock map: T03.6 ← T03.2 + T01.6 + T01.3; T03.8 ← T03.7 + T03.5 + T01.3; T02.4/T02.5 ← T02.3; T06.2 ← T06.1 + T01.3; T04.1 ← T03.7 + T03.9 + T03.6.
+## Available, not started (prompt only when the owner asks; E-0057)
+- **T04.1 Kokoro adapter (bundled)** — unlocks T04.2+ and the render path. Notes below.
+- **T06.1 Electron + React + TS scaffold.**
+- Next unlocks: T04.2 ← T04.1; T06.2 ← T06.1 + T01.3; T05.x needs T04.x.
 
 ## Waiting on the owner
-1. Merge PR #28 (T03.9); then ask for T04.1 (or T06.1) when ready.
-2. UI look DECIDED by the owner: Apple-style **Liquid Glass**, with real refraction/lensing, specular edges and chromatic fringing, NOT just blur (E-0165). Before T06.4: get the owner's phone screenshots and run a small glass spike (SVG feDisplacementMap in backdrop-filter, Chromium-only; it refracts only in-app content; desktop see-through only via Windows acrylic/mica, which is blur only; check perf on the owner's laptop; reduce-transparency fallback, A6).
-3. Before any non-Claude agent builds a pack task: add `download-r2.pytorch.org` to that agent's cloud environment (already in the owner's Claude env) (E-0069).
+1. Pick the next task(s).
+2. **UI look DECIDED (owner, E-0165): Apple-style Liquid Glass** — real refraction/lensing, specular edges, chromatic fringing, NOT just blur. Before T06.4: get the owner's phone screenshots and run a small glass spike (SVG feDisplacementMap in backdrop-filter, Chromium-only; it refracts only in-app content; desktop see-through only via Windows acrylic/mica = blur; check perf on the owner's laptop; reduce-transparency fallback, A6).
+3. During T04.1: the owner creates the **deps-v2** Pre-release from the espeak-ng workflow artifacts; the Orchestrator verifies every SHA-256 (E-0190).
+4. Before any non-Claude agent builds a pack task: add `download-r2.pytorch.org` to that agent's cloud environment (E-0069).
 
 ## Pending GPU runs / open questions
-None.
+None. Open item: who creates `core/requirements.lock` (B3)? Decide by T04.1/T09.1 (E-0020).
 
-## Reviewer model policy (as practised)
-Fresh Claude session per review; Sonnet by default; **Opus** for catalog, packs, licences, defaults, parsers of untrusted input, concurrency; always a different model from the Builder's. Rebase-only prompt first when a PR conflicts with master; review once on the rebased branch. Same Reviewer session for later rounds. Round 3 CHANGES REQUESTED → rethink (CLAUDE.md).
+## Process (as practised)
+- Reviewer: a fresh Claude session per task; Sonnet by default; **Opus** for catalog, packs, licences, defaults, untrusted-input parsers, concurrency/processes; never the Builder's model. Same Reviewer session for later rounds.
+- A PR that conflicts with master gets a rebase-only prompt first. CI red or an obvious gap → an Orchestrator pre-review fix (O-n), which isn't a Reviewer round.
+- Round 3 CHANGES REQUESTED → rethink (CLAUDE.md). For a third round: give EXACT replacement text, and pre-check the diff and smoke-test the Reviewer's exact failing inputs before re-review (E-0135, E-0188).
+- Approved minors are usually carried to the next task touching the same file (listed below), not fixed in a new round.
 
 ## Standing notes for prompts (by task)
-- **All Builder prompts:** owner authorizes pushing to `task/<ID>-<slug>` and opening the PR even from a `claude/…` session branch (E-0004); source `scripts/dev-env.*` first, venv Python (`core/.venv`), no `.npmrc` (E-0016); fetch_deps.py via the venv Python (E-0027); every subprocess passes stdout explicitly, never inherits it (E-0052); one -32602 mechanism = `SkaldError(kind, …, code=INVALID_PARAMS)` (E-0086); RPC methods are registered in `rpc/methods.py:register_all` (E-0090); spec "YAML" fixture defs = TOML via tomllib (E-0049); pysbd SyntaxWarning needs a scoped ignore under `filterwarnings = error` (E-0048).
-- **Reviewer prompts:** read-only, no pushes or PR comments; verify handoffs against the PR (E-0009, E-0030).
-- **T02.4 (done, PR #19; E-0130–E-0137) / T02.5 (in progress; decisions E-0130):** build on load_epub_book's Book; paragraph ids are p_ + 16 hex of sha256(chapter_id\0index\0text) (E-0119).
-- **T02.3 (done, PR #18; history E-0119–E-0122):** reuse T02.2's `resolve_body_slices`/`walk_body_slice` unchanged (slices in document order, paired `anchor`, dangling slices empty; pre-anchor text in the first chapter; comments/PIs skipped) (E-0099, E-0101, E-0103); acceptance check "paragraph text count = D2 count (± boundary spaces)"; carry T02.2 R3-1 (pin a dangling entry's position: nav a, gone, c, b) and T00.1 R1-1 (docs/defaults.md C1.1 item 5: alt text / note bodies skipped "by default") (E-0011); Paragraph.is_heading is provisional (E-0076); D1–D4 in Appendix 3 apply.
-- **T02.7:** EPUB 2 `<guide>` and `role="doc-*"` are not used for suggested skips (E-0099); remote spine item → epub_invalid and pre-anchor sections don't flag the first chapter (ruled, Appendix 3).
-- **T03.2 (done, PR #17; E-0119, E-0124–E-0128 — userData via SKALD_DATA_DIR, new kind catalog_invalid, 5 MiB cap, schema-only validation):** checkpoint/revision ids are unique per parent, not globally (E-0107); add a test that catalog.validate deletes each downloaded file after verification (T03.1 R2-1, E-0109).
-- **T03.3 (done, PR #22; E-0144, E-0150–E-0155):** a driver ≥ the CUDA 12.x minor-version floor (525.60.13 / 528.33) but < the 12.6 toolkit driver (560.28.03 / 560.76) → "may not work" (PTX-JIT caveat), not a clean fit (E-0114); don't promise Pascal (sm_61) until confirmed on a real card; a future cu13 accelerator drops Maxwell/Pascal/Volta (D9) (E-0069).
-- **T04.1 (from the T03.9 review, E-0190):** R3-1 name spacy==3.8.21 + en_core_web_sm 3.8.0 (spike §8.3) in A5/T04.1 with a licence check; R3-3 append "(superseded by G-K1/G-K2)" to the T01.1 line; R3-4 drop the duplicate "G2P per the spike"; R3-6 G-K3's question → "with the GPL-3.0 text and source mirror". R3-2: add a workflow_dispatch workflow (contents: read) building the espeak-ng assets on ubuntu (linux64 tar.xz from source; win64 zip repacked from the SHA-pinned MSI via msiextract; our copy of the source tarball) as ARTIFACTS → the OWNER creates the deps-v2 Pre-release and attaches them → the Orchestrator verifies the SHAs vs deps.lock.json. T04.1 can't merge before deps-v2 exists (CI needs the binary).
-- **T04.1 (from T03.9, E-0184):** NO kokoro-onnx import; a minimal onnxruntime runner (mirroring kokoro-onnx 0.6.1, MIT, attributed); plain misaki==0.9.4; OOV + non-English via an espeak-ng 1.52.0 SUBPROCESS (--ipa=3 --tie=^ --stdin) + the copied E2M table (Apache-2.0, attributed) + strip ^; a dependency check rejecting phonemizer, phonemizer-fork, espeakng-loader and kokoro-onnx; languages en-us, en-gb, es, fr, hi, it, pt-br (no ja/zh); Windows espeak-ng from the official MSI (pin SHA 7f673c70…) via msiextract (+ libespeak-ng.dll, data; check the VC runtime and mbrola.dll); Linux from tag 1.52.0; the OWNER creates a new deps-v* release with OUR OWN copy of the source tarball + binaries; fp16 vs fp32 by listening/WER; Skald's own chunker; deterministic_cpu probably False (measure).
-- **T04.1 (carry from T03.7, E-0175):** R1-4 Ponytail cleanup of worker protocol.py (_write_lock; generic register dispatch → a plain dict; the 3-level serialization fallback; the duplicated synth/design tails; _run_check reusing protect); add the torch/gpu markers to the contract suite; map torch OOM → out_of_memory.
-- **T04.1 (carry from T03.6, E-0163):** FIRST R1-1 licence-URL exactness tests (url.upper() and url+"/" rejected in accept_license; install refuses when the catalog URL differs only by case or a trailing /); R1-2 a test that .complete exists inside .part at the moment of the rename; R1-4 tests for DownloadCancelled → JobCancelled and for PermissionError retry exhaustion → model_download_failed; R1-3 a remove renames <rev> → <rev>.removing (or deletes .complete) before rmtree, and the scan skips it; R1-5 a pack counts as in use if any revision on it is in _ACTIVE_REVISION_OPS or has a .part; R1-6 the update no-op ensures the pack (or documents why not) via a shared already-installed helper.
-- **T03.6 (done, PR #24):** models.remove surfaces PackManager's "already in progress" SkaldError (T03.5 R2-3, E-0116); map net.DownloadCancelled → JobCancelled (E-0056).
-- **T03.7 (done, PR #26):** adapter registry = module-level dict literal `ADAPTER_VERSIONS = {"<family>": "<semver>"}` in worker/skald_worker/adapters/__init__.py, read by T03.1 via ast.literal_eval (E-0097); worker/pyproject.toml must land with ≥1 test or CI pytest exits 5 (E-0041); evaluate an fd-level stdout redirect (os.dup/os.dup2) — model libraries may print from C (E-0052).
-- **T05.x:** ChunkStatus.status/attempts are provisional (E-0076); a JobContext notify callback that raises fails the job (accepted, E-0092).
-- **T06.1:** keep the BrowserWindow options (transparent, backgroundMaterial, frame) easy to change for the Liquid Glass UI (E-0165); setup-node@v7 `package-manager-cache: true` vs the .cache/npm step (E-0044); `npm ci` will run inside the core/worker CI jobs once app/package-lock.json exists (E-0041).
-- **T06.x / T07.1:** a book.import job writes to the project root captured at submit; if the user switches projects mid-import, the old project still receives the book (E-0159).
-- **T06.2:** core.ts passes SKALD_STORAGE_DIR only when the user chose a storage folder (F1, E-0071).
-- **T06.3:** ProjectManifest allows extra keys (TS index signature); the UI ignores unknown keys and never sends them back modified (E-0088).
-- **T07.2:** when a GPU exists but is blocked (old driver, too little VRAM) and the cpu tier is used, consider showing the GPU blocker as a hint; fit.py may need to expose it (E-0152).
-- **T07.1:** recent.json must be a JSON array of objects with at least "path" (absolute project folder); the core reads it for model pins (E-0157).
-- **T05.x (render):** write <project>/models.lock.json = {schema_version: 1, models: [PinnedModelRecord]} (E-0157).
-- **T07.10:** storage-folder move per G11 incl. python/ (E-0070, E-0072); default storage %LOCALAPPDATA%\Skald / ~/.local/share/Skald (G3); "Free up space" retries cleans remove() skipped while other ops ran + a test for that branch; consider a storage-wide lock while pruning (T03.5 R2-1/R2-2, E-0116).
-- **T02.6 (done, PR #21; E-0144–E-0148):** carry T02.5 R1-1 (make _ci_key consistent with re for İ: casefold "i̇" → "i"; drop the pragma; tests for İstanbul and for rules i/İ on İ → rule 1), R1-2 (a casefold-fallback test: σίσυφος vs ΣΊΣΥΦΟΣ) and R1-3 (defaults.md: U+2028/2029 → space, \r\n → \n) (E-0142); chunk the SYNTHESIS text (lexicon(normalize(display))); a paragraph may contain "\n" (from <br> or a markdown hardbreak) (E-0130).
-- **T02.7:** add T02.4 R3-1 tests (BE-side 29%/30% cadence pair; a decoded-text \x0b/\f case) (E-0137); job.log a warning when TextImport.guessed is true; sync docs/defaults.md "C1.1 Import (TXT and Markdown)" item 1 to the final Appendix 3 encoding row (5% + ≥ 8 C0-byte gate; dominant-parity cadence) (E-0136); chapters with zero paragraphs can exist (dangling EPUB anchors, an image-only Markdown h1); book.get and the UI must handle them (E-0134).
-- **T07.7:** lexicon rules for CJK need whole_word off (whole-word never matches inside CJK runs) (E-0130).
-- **T02.8 [REVIEW] sign-off:** the row is in PR #26 (T03.7), so it lands on master when #26 merges (E-0174).
-- **T02.8 (done once #25 merges):** carry T02.7 R1-1 (a test for cleanup when the cover or book.json write fails), R1-2 (no book → lexicon counts 0), R1-3 (cancel at a later chapter and at the pre-save checkpoint) and R1-6 (Appendix 3 row: load_epub_import, not load_epub_book) (E-0159); fix T02.3 R1-1 (heading_depth from start_el's h1–h6 ancestors when an anchor sits inside a heading, plus a test) and decide R1-2 (<pre> keeps its line breaks like <br>?) (E-0122); decide whether figure captions (figcaption, Gutenberg div.fig) are skipped by default; Gutenberg header/licence chapters and untagged Contents/ILLUSTRATIONS tables go into the text-review skim (E-0121).
-- **T05.4:** add T02.6 R2-1 guard tests ("abcd\u200cefgh" and "abcd\U0001f3fdefgh" at max_chars 4); split_paragraph must return (role, sentences, SOURCE separators) so re-packing stays exact (E-0148); record the T02.6 accepted limits in Appendix 3 — a hard split may fall after a virama (splitting an Indic conjunct), and a grapheme longer than max_chars is cut (only for single words/graphemes over max_chars) (E-0147); split sentences ONCE and cache them; re-pack per checkpoint max_chars (packing is under 2% of the cost, pysbd about 95%). Add split → [(role, [sentences])] and pack_spans(spans, max_chars) entry points, with chunk_paragraph composing them. Sentence has no role → store the role per span or re-derive it with the dialogue pass (0.17 s/10k) (E-0146).
-- **T05.4:** carry the quote state across paragraphs so the closing paragraph of a multi-paragraph speech (a stray closer) isn't flagged (E-0146).
-- **First task touching workers/manager.py (T05.5 or T04.1), carry from T03.8 (E-0181):** R1-1 count spawns in the crash/timeout tests (exactly 2/1/2); R1-3 plant sibling files in the temp-cleanup test; R1-5 cap stderr lines at about 8 KB; R1-6 shutdown during a call → SkaldError; R1-4 optional Ponytail (a _retire helper replacing the 6 copies; drop the unused WorkerLoadInfo fields / unload_idle API).
-- **T03.9 decision round (DONE in PR #28):** also record the T03.8 Builder decisions 1 (unregister after a call), 3 (pack_dir), 4 (OOM in stderr → no retry) and the --worker --check passthrough in Appendix 3 (T03.8 R1-2, E-0181).
-- **T03.8 (done, PR #27):** add a one-line mention of the worker's stdin protection (dup fd 0 private + devnull onto 0) to the Appendix 3 T03.7 row (E-0177); the worker is strictly sequential, so treat each worker as a single in-flight call and never wait for a reply to anything sent mid-synthesize; after a terminate, delete any .<stem>.*.tmp.wav next to the awaited out_path (E-0175); cancel = terminate the worker process (no worker.cancel; E-0167); add a core-side test that the worker's error kinds are a subset of ErrorKind; fake_mode crash exists for the restart-once test.
-- **T05.4 / T03.8:** the fit result carries gpu_index → use it to choose the CUDA device (e.g. CUDA_VISIBLE_DEVICES) for the worker (E-0144).
-- **T08.3:** listen for British ‘…’ dialogue (not detected) and for continued-speech paragraphs (E-0144).
-- **T09.1 (from T03.9):** collect num2words (LGPL-2.1) as plain .py outside the PYZ; ship the espeak-ng executable + data (+ libespeak-ng.dll on Windows) (E-0184).
-- **T09.1:** the frozen core needs `catalog/catalog.json` and `worker/skald_worker/adapters/__init__.py` as data files under sys._MEIPASS (T03.2 resource-root helper, E-0119); test fixtures (incl. Gutenberg EPUBs) are never packaged (E-0060); exclude vendor/*/.tmp-*, .old-*, vendor/.downloads, ffplay/doc/man (E-0027).
-- **T09.2 / T06.1:** Electron app name must be "Skald" so userData matches the core's fallback (%APPDATA%\Skald, ~/.config/Skald; E-0119). CLEANUP.md must list userData paths and the default storage folder (E-0009, E-0070).
-- **T09.4 (from T03.9):** the GPL-3.0 text + source for espeak-ng; LGPL-2.1 for num2words; MIT attribution for kokoro-onnx (the mirrored runner); Apache-2.0 attribution for misaki's E2M table; the CMU notice if cmu dicts are ever bundled (E-0184).
-- **T09.4:** ffmpeg LGPL-3.0-or-later text + source link (E-0024); soundfile/libsndfile LGPL-2.1 (E-0048); NVIDIA terms for GPU packs (G12, E-0070).
-- **Packs/mirror:** never mirror or redistribute pack wheels anywhere (owner, G12); a uv bump needs a new mirror tag deps-v2, Pre-release, verify every asset (E-0027, E-0031, E-0034, E-0036).
-- **When touched next:** T02.8 R1-1 — the test_book_rpc later-chapter cancel test must prove the cancel happens before the loader finishes (record the on_chapter indices plus a loader-returned flag) (E-0170); T03.3 R2-1 — test that _find_nvidia_smi is called once across two probes when nvidia-smi is not found (hardware/, E-0155); slow.yml's `.cache/uv` step is ineffective (E-0117); make_epubs.py unused "font_obfuscation" alias + include_font/font_href fallback (E-0063); fetch_deps.py redundant except classes (E-0031).
-- **Open item:** who creates `core/requirements.lock` (B3)? Decide by T04.1/T09.1 (E-0020).
+- **All Builder prompts:**
+  - the owner authorizes pushing to `task/<ID>-<slug>` and opening the PR even from a `claude/…` session branch (E-0004);
+  - source `scripts/dev-env.*` first; use the venv Python (`core/.venv`); no `.npmrc` (E-0016);
+  - every subprocess passes stdout explicitly (E-0052);
+  - the single -32602 mechanism is `SkaldError(kind, …, code=INVALID_PARAMS)` (E-0086);
+  - RPC methods go in `rpc/methods.py:register_all`;
+  - fixture defs are TOML (E-0049); pysbd needs a scoped SyntaxWarning ignore (E-0048);
+  - when a fix cites a Reviewer's failing input, test with that EXACT input (E-0137).
+- **Reviewer prompts:** read-only, no pushes or PR comments; verify handoffs against the PR.
+- **T04.1 Kokoro (E-0184, E-0190 + carries):**
+  - Design, per SPEC G-K1…G-K6:
+    - NO kokoro-onnx import; a minimal onnxruntime runner mirroring kokoro-onnx 0.6.1 (MIT, attributed; model-files-v1.1);
+    - plain misaki==0.9.4 (never [en]);
+    - out-of-dictionary English and es/fr/hi/it/pt-br via an espeak-ng 1.52.0 SUBPROCESS (--ipa=3 --tie=^ --stdin), with the copied E2M table (Apache-2.0, attributed) and ^ stripped;
+    - a dependency check rejecting phonemizer, phonemizer-fork, espeakng-loader and kokoro-onnx;
+    - languages en-us, en-gb, es, fr, hi, it, pt-br (no ja/zh);
+    - fp16 vs fp32 by listening + WER;
+    - Skald's own chunker;
+    - deterministic_cpu probably False (measure).
+  - espeak-ng assets:
+    - a workflow_dispatch workflow (contents: read) builds them on ubuntu as ARTIFACTS: the linux64 tar.xz from tag 1.52.0 (commit 4870adfa…); the win64 zip repacked from the SHA-pinned MSI (12,765,862 B, 7f673c70…) via msiextract, with libespeak-ng.dll and the VC++ runtime DLLs next to the exe (confirm the set and mbrola.dll); our own copy of the source tarball;
+    - add them to deps.lock.json (the MSI SHA and our source SHA);
+    - the owner creates deps-v2;
+    - the PR can't merge before deps-v2 exists (CI needs the binary).
+  - SPEC fixes from the T03.9 review:
+    - R3-1: name spacy==3.8.21 + en_core_web_sm 3.8.0 in A5/T04.1, with a licence check;
+    - R3-3: append "(superseded by G-K1/G-K2)" to the T01.1 line;
+    - R3-4: drop the duplicate "G2P per the spike";
+    - R3-6: G-K3's question → "with the GPL-3.0 text and source mirror".
+  - Carry from T03.6 (models/installer.py, E-0163):
+    - FIRST: licence-URL exactness tests (url.upper()/url+"/" rejected; install refused when the catalog URL differs only by case or a trailing /);
+    - a test that .complete exists inside .part at rename time;
+    - tests for DownloadCancelled → JobCancelled and for PermissionError exhaustion → model_download_failed;
+    - remove renames <rev> → <rev>.removing before rmtree, and the scan skips it;
+    - a pack is in use while any revision on it is active or has a .part;
+    - the update no-op ensures the pack via a shared helper.
+  - Carry from T03.7 (worker protocol.py, E-0175):
+    - Ponytail cleanup (_write_lock; register → a plain dict; the serialization fallback chain; the duplicated synth/design tails; _run_check reusing protect);
+    - torch/gpu markers in the contract suite;
+    - torch OOM → out_of_memory.
+- **First task touching workers/manager.py (T05.5 or T04.1), carry from T03.8 (E-0181):**
+  - count spawns in the crash/timeout tests (exactly 2/1/2);
+  - plant sibling files in the temp-cleanup test;
+  - cap stderr lines at about 8 KB;
+  - shutdown during a call → SkaldError;
+  - optional: a _retire helper replacing the 6 copies; drop the unused WorkerLoadInfo fields / unload_idle.
+- **Callers of WorkerManager (T05.x, voices.preview):**
+  - one in-flight call per worker;
+  - cancel = terminate the process, and the manager deletes .<stem>.*.tmp.wav;
+  - device = cuda:<gpu_index> from the fit (E-0144, E-0175).
+- **T05.4:**
+  - split sentences ONCE and cache them; re-pack per checkpoint max_chars (pysbd is about 95% of the cost);
+  - add split → [(role, sentences, SOURCE separators)] and pack_spans(spans, max_chars), with chunk_paragraph composing them; Sentence has no role (E-0146, E-0148);
+  - T02.6 R2-1 guard tests ("abcd\u200cefgh", "abcd\U0001f3fdefgh" at max_chars 4);
+  - record the T02.6 accepted limits (a split after a virama; a grapheme longer than max_chars is cut) (E-0147);
+  - carry the quote state across paragraphs so the closing paragraph of a multi-paragraph speech isn't flagged (E-0146).
+- **T05.x:**
+  - ChunkStatus.status/attempts are provisional (E-0076);
+  - a JobContext notify callback that raises fails the job (E-0092);
+  - render writes <project>/models.lock.json = {schema_version: 1, models: [PinnedModelRecord]} (E-0157).
+- **T06.1:**
+  - keep the BrowserWindow options (transparent, backgroundMaterial, frame) easy to change for Liquid Glass (E-0165);
+  - setup-node@v7 package-manager-cache vs the .cache/npm step (E-0044);
+  - `npm ci` will run inside the core/worker CI jobs once app/package-lock.json exists (E-0041).
+- **T06.2:** core.ts passes SKALD_STORAGE_DIR only when the user chose a storage folder (F1, E-0071); it passes SKALD_DATA_DIR (userData) (E-0119).
+- **T06.3:** ProjectManifest allows extra keys; the UI ignores unknown keys and never sends them back modified (E-0088).
+- **T06.x / T07.1:** a book.import job writes to the project root captured at submit; switching projects mid-import still lands the book in the old project (E-0159).
+- **T07.1:** recent.json must be a JSON array of objects with at least "path" (an absolute project folder); the core reads it for model pins (E-0157).
+- **T07.2:** when a GPU exists but is blocked and the cpu tier is used, consider showing the GPU blocker as a hint (E-0152).
+- **T07.7:** CJK lexicon rules need whole_word off (E-0130).
+- **T07.10:**
+  - the storage-folder move per G11, including python/ (E-0070, E-0072);
+  - the default storage is %LOCALAPPDATA%\Skald / ~/.local/share/Skald;
+  - "Free up space" retries the cleans that remove() skipped, plus a test; consider a storage-wide lock while pruning (E-0116).
+- **T08.3:** listen for British ‘…’ dialogue (not detected), continued-speech paragraphs, and straight-quote ambiguity (E-0144, E-0146).
+- **T09.1:**
+  - the frozen core needs catalog/catalog.json and worker/skald_worker/adapters/__init__.py as data files (E-0119);
+  - num2words as plain .py outside the PYZ, with a smoke check (G-K5);
+  - the espeak-ng exe + data (+ libespeak-ng.dll + the VC runtime next to the exe on Windows) (G-K3);
+  - never package test fixtures (E-0060);
+  - exclude vendor/*/.tmp-*, .old-*, vendor/.downloads, ffplay/doc/man (E-0027).
+- **T09.2 / T06.1:** the Electron app name must be "Skald", so userData matches the core's fallback (%APPDATA%\Skald, ~/.config/Skald; E-0119). CLEANUP.md must list the userData paths and the default storage folder (E-0009, E-0070).
+- **T09.4:**
+  - ffmpeg LGPL-3.0+ text + source link (E-0024);
+  - soundfile/libsndfile LGPL-2.1 (E-0048);
+  - NVIDIA terms for GPU packs (G12);
+  - espeak-ng GPL-3.0 text + our source tarball link; num2words LGPL-2.1; the kokoro-onnx MIT notice; the misaki Apache-2.0 notice (G-K3, G-K5).
+- **Packs/mirror:** never mirror or redistribute pack wheels (owner, G12); every new mirror tag is a Pre-release with every asset verified (E-0036).
+- **When touched next:**
+  - T02.8 R1-1 — the later-chapter cancel test must prove the cancel lands before the loader finishes (E-0170);
+  - T03.3 R2-1 — a test that _find_nvidia_smi is called once when it isn't found (E-0155);
+  - slow.yml's .cache/uv step is ineffective (E-0117);
+  - make_epubs.py's unused alias (E-0063);
+  - fetch_deps.py's redundant except classes (E-0031).
 
 ## Recommended next step
-Owner merges #28 → T04.1 (Kokoro) is available; its prompt must carry the T04.1 notes below, including the espeak-ng asset workflow + the owner's deps-v2 upload (E-0190). Available on request: T06.1. Prompts only on request (E-0057).
+Owner picks. Suggest **T04.1 (Kokoro)**, the first real voice and the unlock for the render path. T06.1 can run in parallel (no design work; Liquid Glass comes at T06.4). Prompts only on request (E-0057).
