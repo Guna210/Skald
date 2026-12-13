@@ -1,10 +1,7 @@
 # Orchestrator state — snapshot
 
-Last updated: 2026-12-13 12:26 (Asia/Colombo) · last entry: E-0191
+Last updated: 2026-12-13 12:45 (Asia/Colombo) · last entry: E-0192
 Current log file: `CONTEXT4.md` (E-0191 onward). Older: `CONTEXT3.md` (E-0118 … E-0190), `CONTEXT2.md` (E-0058 … E-0117), `CONTEXT.md` (E-0001 … E-0057). Grep the older files for history.
-
-## ★ IMPORTANT (owner, E-0066)
-**T03.4 was the task marked IMPORTANT** (engine-pack spike). If the owner asks "what was the task marked important?" → answer **T03.4**, and say it is done: merged as PR #11 (E-0073), [REVIEW] gate signed off (E-0072); its findings became T03.5 (PR #16); the first real Windows pack install passed (E-0117).
 
 ## Where the project is
 - **Phases 0–3 complete:** T00.1–T00.4 (E-0046), T01.1–T01.6 (E-0096), T02.1–T02.8 (E-0172), T03.1–T03.9 (E-0191).

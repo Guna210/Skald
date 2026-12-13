@@ -21,3 +21,8 @@ Decision:
    - noted that deps-v2 is now reserved for the espeak-ng assets, so a future uv bump uses the next free tag.
  - A new or compacted session reads STATE.md + CONTEXT4.md and greps the older files when it needs history.
 Follow-up: none.
+
+### E-0192 · 2026-12-13 12:45 (Asia/Colombo) · — · DECISION
+Context: Owner: the "Important task: T03.4, which is done" reminder can be removed since it is done.
+Decision: Removed the "★ IMPORTANT" block from STATE.md. The owner's E-0066 instruction (remember T03.4 as the task marked important) is retired. The history stays in CONTEXT2/CONTEXT3 (E-0066, E-0072, E-0073, E-0117) if it is ever asked about.
+Follow-up: none.
