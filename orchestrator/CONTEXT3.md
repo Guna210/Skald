@@ -1261,3 +1261,22 @@ Orchestrator pre-check of the diff — every replacement matches the E-0188 prom
  The 12 remaining kokoro-onnx hits are all in allowed places.
 Decision: round 3 goes to the same Opus Reviewer session. If APPROVED → merge #28 → T04.1 is available.
 Follow-up: owner pastes into the Reviewer session.
+
+### E-0190 · 2026-12-13 12:20 (Asia/Colombo) · T03.9 · VERDICT + REVIEW-GATE
+Context: Reviewer (same Opus session) round 3 on PR #28 @c6cf218: APPROVED. R2-1…R2-5 fixed; the diagram is 72 columns throughout; D2/D8/D10, A5, T04.1, T09.1, T09.4 and G-K1…G-K6 read consistently; every remaining kokoro-onnx hit is a ban, an attribution, the model-file source or history.
+Findings (none blocking):
+ - R3-1 [Minor] spaCy 3.8.21 + en_core_web_sm 3.8.0 (needed by misaki.en, pinned in spike §8.3) aren't named in A5/T04.1.
+ - R3-2 [Minor] T04.1 can't upload to the deps-v* mirror itself (an owner step); its CI needs espeak-ng.
+ - R3-3 [Minor] the T01.1 history line → append "(superseded by G-K1/G-K2)".
+ - R3-4 [Nit] "G2P per the spike" is duplicated in T04.1.
+ - R3-5 [Nit] the spike still says "VC++ if app-local" (the spike is findings; G-K3 governs) → dropped.
+ - R3-6 [Nit] G-K3's question wording "with GPL-3.0 compliance" → "with the GPL-3.0 text and source mirror".
+[REVIEW] GATE: SIGNED OFF by the Orchestrator. The spike's facts were verified by the Reviewer over 3 rounds; decisions G-K1…G-K6 were adopted (G-K3 by the owner, E-0184); the sign-off row is already in the PR's Appendix 3 (dated 2026-12-12). Still unverified and carried to T04.1: Windows runtime/latency, mbrola.dll, the VC runtime set.
+Decision: Merge PR #28 (normal merge; mergeable and clean, head c6cf218, CI green 12/12, E-0189). R3-1, R3-3, R3-4 and R3-6 → carried into the T04.1 prompt (T04.1 edits SPEC anyway).
+R3-2 plan for the T04.1 prompt:
+ - T04.1 adds a workflow_dispatch workflow (contents: read) that builds the espeak-ng assets reproducibly on ubuntu: the linux64 .tar.xz from the 1.52.0 source; the win64 .zip repacked from the SHA-pinned upstream MSI via msiextract; our copy of the source tarball. The workflow uploads them as workflow ARTIFACTS.
+ - The owner downloads the artifacts and creates a new Pre-release, deps-v2, attaching them; the Orchestrator verifies every SHA-256 against deps.lock.json (the T00.3 pattern).
+ - fetch_deps uses the mirror first; until the release exists the lock entry is marked pending.
+ - The T04.1 PR can't merge until deps-v2 exists, because CI's contract suite needs the binary.
+After merge: T04.1 (Kokoro adapter) is AVAILABLE (T03.6, T03.7 and T03.9 merged). Announce only (E-0057).
+Follow-up: owner merges PR #28.

@@ -1,6 +1,6 @@
 # Orchestrator state — snapshot
 
-Last updated: 2026-12-13 12:09 (Asia/Colombo) · last entry: E-0189
+Last updated: 2026-12-13 12:20 (Asia/Colombo) · last entry: E-0190
 Current log file: `CONTEXT3.md` (E-0118 onward). Older: `CONTEXT2.md` (E-0058 … E-0117), `CONTEXT.md` (E-0001 … E-0057).
 
 ## ★ IMPORTANT (owner, E-0066)
@@ -10,7 +10,7 @@ Current log file: `CONTEXT3.md` (E-0118 onward). Older: `CONTEXT2.md` (E-0058 �
 - **Phase 0 complete** (T00.1–T00.4; E-0046). **Phase 1 complete** (T01.1–T01.6; E-0096).
 - **Phase 2 complete** (T02.1–T02.8; E-0172). Also merged: T03.1–T03.8 (Phase 3).
 - `master` at `9799cf2` (PR #27 merge). Default branch `master`. Merge method: **normal merge** (E-0021) — never tell the owner to squash.
-- Open PRs: **#28 T03.9** spike: round 3 @c6cf218 (the stale task text fixed with exact wording; Orchestrator pre-check OK; CI green 12/12), in round-3 review with the same Opus session (E-0189).
+- Open PRs: **#28 T03.9** — APPROVED in round 3 + [REVIEW] gate signed off (E-0190), head c6cf218; waiting for the owner to merge (normal merge). After the merge, T04.1 Kokoro becomes available.
 - CI: ci.yml (core/worker/app on windows-latest + ubuntu-latest), catalog.yml (PRs on catalog/** + weekly), slow.yml (weekly + workflow_dispatch; real CPU smoke-pack install — first run 43719877209 passed on both OSes, E-0117).
 - Releases/tags: `deps-v1` (Pre-release, 8 assets, verified E-0036). Milestones: none yet (M1 after T05.8).
 
@@ -20,7 +20,7 @@ Current log file: `CONTEXT3.md` (E-0118 onward). Older: `CONTEXT2.md` (E-0058 �
 - Unlock map: T03.6 ← T03.2 + T01.6 + T01.3; T03.8 ← T03.7 + T03.5 + T01.3; T02.4/T02.5 ← T02.3; T06.2 ← T06.1 + T01.3; T04.1 ← T03.7 + T03.9 + T03.6.
 
 ## Waiting on the owner
-1. Paste the T03.9 round-3 review prompt into the SAME Reviewer session; paste the verdict.
+1. Merge PR #28 (T03.9); then ask for T04.1 (or T06.1) when ready.
 2. UI look DECIDED by the owner: Apple-style **Liquid Glass**, with real refraction/lensing, specular edges and chromatic fringing, NOT just blur (E-0165). Before T06.4: get the owner's phone screenshots and run a small glass spike (SVG feDisplacementMap in backdrop-filter, Chromium-only; it refracts only in-app content; desktop see-through only via Windows acrylic/mica, which is blur only; check perf on the owner's laptop; reduce-transparency fallback, A6).
 3. Before any non-Claude agent builds a pack task: add `download-r2.pytorch.org` to that agent's cloud environment (already in the owner's Claude env) (E-0069).
 
@@ -38,6 +38,7 @@ Fresh Claude session per review; Sonnet by default; **Opus** for catalog, packs,
 - **T02.7:** EPUB 2 `<guide>` and `role="doc-*"` are not used for suggested skips (E-0099); remote spine item → epub_invalid and pre-anchor sections don't flag the first chapter (ruled, Appendix 3).
 - **T03.2 (done, PR #17; E-0119, E-0124–E-0128 — userData via SKALD_DATA_DIR, new kind catalog_invalid, 5 MiB cap, schema-only validation):** checkpoint/revision ids are unique per parent, not globally (E-0107); add a test that catalog.validate deletes each downloaded file after verification (T03.1 R2-1, E-0109).
 - **T03.3 (done, PR #22; E-0144, E-0150–E-0155):** a driver ≥ the CUDA 12.x minor-version floor (525.60.13 / 528.33) but < the 12.6 toolkit driver (560.28.03 / 560.76) → "may not work" (PTX-JIT caveat), not a clean fit (E-0114); don't promise Pascal (sm_61) until confirmed on a real card; a future cu13 accelerator drops Maxwell/Pascal/Volta (D9) (E-0069).
+- **T04.1 (from the T03.9 review, E-0190):** R3-1 name spacy==3.8.21 + en_core_web_sm 3.8.0 (spike §8.3) in A5/T04.1 with a licence check; R3-3 append "(superseded by G-K1/G-K2)" to the T01.1 line; R3-4 drop the duplicate "G2P per the spike"; R3-6 G-K3's question → "with the GPL-3.0 text and source mirror". R3-2: add a workflow_dispatch workflow (contents: read) building the espeak-ng assets on ubuntu (linux64 tar.xz from source; win64 zip repacked from the SHA-pinned MSI via msiextract; our copy of the source tarball) as ARTIFACTS → the OWNER creates the deps-v2 Pre-release and attaches them → the Orchestrator verifies the SHAs vs deps.lock.json. T04.1 can't merge before deps-v2 exists (CI needs the binary).
 - **T04.1 (from T03.9, E-0184):** NO kokoro-onnx import; a minimal onnxruntime runner (mirroring kokoro-onnx 0.6.1, MIT, attributed); plain misaki==0.9.4; OOV + non-English via an espeak-ng 1.52.0 SUBPROCESS (--ipa=3 --tie=^ --stdin) + the copied E2M table (Apache-2.0, attributed) + strip ^; a dependency check rejecting phonemizer, phonemizer-fork, espeakng-loader and kokoro-onnx; languages en-us, en-gb, es, fr, hi, it, pt-br (no ja/zh); Windows espeak-ng from the official MSI (pin SHA 7f673c70…) via msiextract (+ libespeak-ng.dll, data; check the VC runtime and mbrola.dll); Linux from tag 1.52.0; the OWNER creates a new deps-v* release with OUR OWN copy of the source tarball + binaries; fp16 vs fp32 by listening/WER; Skald's own chunker; deterministic_cpu probably False (measure).
 - **T04.1 (carry from T03.7, E-0175):** R1-4 Ponytail cleanup of worker protocol.py (_write_lock; generic register dispatch → a plain dict; the 3-level serialization fallback; the duplicated synth/design tails; _run_check reusing protect); add the torch/gpu markers to the contract suite; map torch OOM → out_of_memory.
 - **T04.1 (carry from T03.6, E-0163):** FIRST R1-1 licence-URL exactness tests (url.upper() and url+"/" rejected in accept_license; install refuses when the catalog URL differs only by case or a trailing /); R1-2 a test that .complete exists inside .part at the moment of the rename; R1-4 tests for DownloadCancelled → JobCancelled and for PermissionError retry exhaustion → model_download_failed; R1-3 a remove renames <rev> → <rev>.removing (or deletes .complete) before rmtree, and the scan skips it; R1-5 a pack counts as in use if any revision on it is in _ACTIVE_REVISION_OPS or has a .part; R1-6 the update no-op ensures the pack (or documents why not) via a shared already-installed helper.
@@ -60,7 +61,7 @@ Fresh Claude session per review; Sonnet by default; **Opus** for catalog, packs,
 - **T05.4:** add T02.6 R2-1 guard tests ("abcd\u200cefgh" and "abcd\U0001f3fdefgh" at max_chars 4); split_paragraph must return (role, sentences, SOURCE separators) so re-packing stays exact (E-0148); record the T02.6 accepted limits in Appendix 3 — a hard split may fall after a virama (splitting an Indic conjunct), and a grapheme longer than max_chars is cut (only for single words/graphemes over max_chars) (E-0147); split sentences ONCE and cache them; re-pack per checkpoint max_chars (packing is under 2% of the cost, pysbd about 95%). Add split → [(role, [sentences])] and pack_spans(spans, max_chars) entry points, with chunk_paragraph composing them. Sentence has no role → store the role per span or re-derive it with the dialogue pass (0.17 s/10k) (E-0146).
 - **T05.4:** carry the quote state across paragraphs so the closing paragraph of a multi-paragraph speech (a stray closer) isn't flagged (E-0146).
 - **First task touching workers/manager.py (T05.5 or T04.1), carry from T03.8 (E-0181):** R1-1 count spawns in the crash/timeout tests (exactly 2/1/2); R1-3 plant sibling files in the temp-cleanup test; R1-5 cap stderr lines at about 8 KB; R1-6 shutdown during a call → SkaldError; R1-4 optional Ponytail (a _retire helper replacing the 6 copies; drop the unused WorkerLoadInfo fields / unload_idle API).
-- **T03.9 decision round:** also record the T03.8 Builder decisions 1 (unregister after a call), 3 (pack_dir), 4 (OOM in stderr → no retry) and the --worker --check passthrough in Appendix 3 (T03.8 R1-2, E-0181).
+- **T03.9 decision round (DONE in PR #28):** also record the T03.8 Builder decisions 1 (unregister after a call), 3 (pack_dir), 4 (OOM in stderr → no retry) and the --worker --check passthrough in Appendix 3 (T03.8 R1-2, E-0181).
 - **T03.8 (done, PR #27):** add a one-line mention of the worker's stdin protection (dup fd 0 private + devnull onto 0) to the Appendix 3 T03.7 row (E-0177); the worker is strictly sequential, so treat each worker as a single in-flight call and never wait for a reply to anything sent mid-synthesize; after a terminate, delete any .<stem>.*.tmp.wav next to the awaited out_path (E-0175); cancel = terminate the worker process (no worker.cancel; E-0167); add a core-side test that the worker's error kinds are a subset of ErrorKind; fake_mode crash exists for the restart-once test.
 - **T05.4 / T03.8:** the fit result carries gpu_index → use it to choose the CUDA device (e.g. CUDA_VISIBLE_DEVICES) for the worker (E-0144).
 - **T08.3:** listen for British ‘…’ dialogue (not detected) and for continued-speech paragraphs (E-0144).
@@ -74,4 +75,4 @@ Fresh Claude session per review; Sonnet by default; **Opus** for catalog, packs,
 - **Open item:** who creates `core/requirements.lock` (B3)? Decide by T04.1/T09.1 (E-0020).
 
 ## Recommended next step
-Wait for the T03.9 review + the owner's G-K3 → the T03.9 decision round → merge → T04.1 Kokoro unlocks. Available on request: T06.1. Prompts only on request (E-0057).
+Owner merges #28 → T04.1 (Kokoro) is available; its prompt must carry the T04.1 notes below, including the espeak-ng asset workflow + the owner's deps-v2 upload (E-0190). Available on request: T06.1. Prompts only on request (E-0057).
