@@ -229,7 +229,10 @@ def _find_vc_redist_dirs() -> list[tuple[str, Path]]:
                 if crt_dir.is_dir() and (ver_dir.name, crt_dir) not in found:
                     found.append((ver_dir.name, crt_dir))
 
-    found.sort(key=lambda item: _parse_ver_key(item[0]), reverse=True)
+    found.sort(
+        key=lambda item: (item[1].name.lower() == "microsoft.vc143.crt", _parse_ver_key(item[0])),
+        reverse=True,
+    )
     return found
 
 
@@ -388,7 +391,10 @@ def build_win64(out_dir: Path) -> Path:
                 ver, src_dll = hit
                 dest_dll = stage_dir / src_dll.name
                 shutil.copy2(src_dll, dest_dll)
-                staged_dll_sources[dll_key] = (dest_dll, f"VS VC143 CRT {ver} ({src_dll.parent})")
+                staged_dll_sources[dll_key] = (
+                    dest_dll,
+                    f"VS {src_dll.parent.name} {ver} ({src_dll.parent})",
+                )
                 if ver not in vc_versions_used:
                     vc_versions_used.append(ver)
 
@@ -439,9 +445,15 @@ def build_win64(out_dir: Path) -> Path:
         clean_env.pop("ESPEAK_DATA_PATH", None)
 
         print("--- Smoke test from extracted win64 archive (path with spaces) ---")
-        ver_res = _run([str(exe_extracted), "--version"], env=clean_env, check=True)
+        # espeak-ng 1.52.0 PrintVersion() passes path=NULL and hits an uninitialized HKEY RegKey bug
+        # on Windows if ESPEAK_DATA_PATH and the registry key are both absent.
+        ver_env = dict(clean_env)
+        ver_env["ESPEAK_DATA_PATH"] = str(extracted)
+        ver_res = _run([str(exe_extracted), "--version"], env=ver_env, check=True)
         ver_out = ver_res.stdout.strip()
         print(f"espeak-ng --version: {ver_out}")
+        if ver_res.stderr.strip():
+            print(f"espeak-ng --version stderr: {ver_res.stderr.strip()}")
         if ESPEAK_VERSION not in ver_out:
             raise RuntimeError(f"Expected {ESPEAK_VERSION!r} in --version output: {ver_out!r}")
 
