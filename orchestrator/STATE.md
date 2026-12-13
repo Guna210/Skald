@@ -1,29 +1,28 @@
 # Orchestrator state — snapshot
 
-Last updated: 2026-12-13 12:45 (Asia/Colombo) · last entry: E-0192
+Last updated: 2026-12-13 13:10 (Asia/Colombo) · last entry: E-0193
 Current log file: `CONTEXT4.md` (E-0191 onward). Older: `CONTEXT3.md` (E-0118 … E-0190), `CONTEXT2.md` (E-0058 … E-0117), `CONTEXT.md` (E-0001 … E-0057). Grep the older files for history.
 
 ## Where the project is
 - **Phases 0–3 complete:** T00.1–T00.4 (E-0046), T01.1–T01.6 (E-0096), T02.1–T02.8 (E-0172), T03.1–T03.9 (E-0191).
 - `master` at `7078e49` (PR #28 merge). Default branch `master`. Merge method: **normal merge** (E-0021) — never tell the owner to squash.
-- Open PRs: none. Nothing in progress.
+- Open PRs: none yet. **In progress (E-0193): T04.1 and T06.1, round 1, prompts issued; Builders Claude Sonnet (cloud); Reviewers will be Opus.**
 - CI: ci.yml (core/worker/app on windows-latest + ubuntu-latest), catalog.yml (PRs on catalog/** + weekly), slow.yml (weekly + workflow_dispatch; real CPU smoke-pack install).
 - Releases/tags: `deps-v1` (Pre-release, 8 assets, verified E-0036). **deps-v2 is reserved for the espeak-ng assets (T04.1)**; a future uv bump uses the next free tag. Milestones: none yet (M1 after T05.8).
 - Merged PRs: T00.1 #2 · T00.2 #3 · T00.3 #4 · T00.4 #5 · T01.1 #6 · T01.2 #7 · T02.1 #8 · T01.6 #9 · T01.4 #10 · T03.4 #11 · T01.5 #12 · T01.3 #13 · T02.2 #14 · T03.1 #15 · T03.5 #16 · T03.2 #17 · T02.3 #18 · T02.4 #19 · T02.5 #20 · T02.6 #21 · T03.3 #22 · T02.7 #23 · T03.6 #24 · T02.8 #25 · T03.7 #26 · T03.8 #27 · T03.9 #28.
 
 ## Available, not started (prompt only when the owner asks; E-0057)
-- **T04.1 Kokoro adapter (bundled)** — unlocks T04.2+ and the render path. Notes below.
-- **T06.1 Electron + React + TS scaffold.**
+- None besides the two in progress.
 - Next unlocks: T04.2 ← T04.1; T06.2 ← T06.1 + T01.3; T05.x needs T04.x.
 
 ## Waiting on the owner
 1. Pick the next task(s).
 2. **UI look DECIDED (owner, E-0165): Apple-style Liquid Glass** — real refraction/lensing, specular edges, chromatic fringing, NOT just blur. Before T06.4: get the owner's phone screenshots and run a small glass spike (SVG feDisplacementMap in backdrop-filter, Chromium-only; it refracts only in-app content; desktop see-through only via Windows acrylic/mica = blur; check perf on the owner's laptop; reduce-transparency fallback, A6).
-3. During T04.1: the owner creates the **deps-v2** Pre-release from the espeak-ng workflow artifacts; the Orchestrator verifies every SHA-256 (E-0190).
+3. During T04.1: the Builder stops after the espeak-ng workflow runs on its draft PR (pull_request trigger, E-0193); the owner creates the **deps-v2** Pre-release from those artifacts; the Orchestrator verifies every SHA-256 against the run log, then tells the Builder to continue (E-0190, E-0193).
 4. Before any non-Claude agent builds a pack task: add `download-r2.pytorch.org` to that agent's cloud environment (E-0069).
 
 ## Pending GPU runs / open questions
-None. Open item: who creates `core/requirements.lock` (B3)? Decide by T04.1/T09.1 (E-0020).
+None. `core/requirements.lock` (B3) → owned by T09.1 (E-0193).
 
 ## Process (as practised)
 - Reviewer: a fresh Claude session per task; Sonnet by default; **Opus** for catalog, packs, licences, defaults, untrusted-input parsers, concurrency/processes; never the Builder's model. Same Reviewer session for later rounds.
@@ -128,4 +127,4 @@ None. Open item: who creates `core/requirements.lock` (B3)? Decide by T04.1/T09.
   - fetch_deps.py's redundant except classes (E-0031).
 
 ## Recommended next step
-Owner picks. Suggest **T04.1 (Kokoro)**, the first real voice and the unlock for the render path. T06.1 can run in parallel (no design work; Liquid Glass comes at T06.4). Prompts only on request (E-0057).
+Wait for the Builders. T04.1's first stop is the espeak-ng artifact report → give the owner deps-v2 steps and verify SHAs. Whichever of T04.1/T06.1 merges second gets a rebase-only prompt (Appendix 3, ci.yml).
