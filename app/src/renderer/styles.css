@@ -1,0 +1,33 @@
+:root {
+  color-scheme: light dark;
+  font-family:
+    system-ui,
+    -apple-system,
+    BlinkMacSystemFont,
+    'Segoe UI',
+    sans-serif;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  background-color: Canvas;
+  color: CanvasText;
+}
+
+.skald-shell {
+  text-align: center;
+}
+
+.skald-title {
+  margin: 0 0 0.5rem;
+  font-size: 2rem;
+  font-weight: 600;
+}
+
+.skald-version {
+  margin: 0;
+  opacity: 0.75;
+}
