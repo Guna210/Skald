@@ -1,0 +1,77 @@
+name: Build espeak-ng assets
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - ".github/workflows/espeak-ng-assets.yml"
+      - "scripts/build_espeak_ng.sh"
+      - "scripts/build_espeak_ng_win.py"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
+
+jobs:
+  linux64:
+    name: espeak-ng linux64 + source
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Build and smoke-test Linux espeak-ng 1.52.0
+        shell: bash
+        run: bash scripts/build_espeak_ng.sh dist/espeak-ng
+
+      - name: Upload espeak-ng-1.52.0-linux64.tar.xz
+        uses: actions/upload-artifact@v7
+        with:
+          path: dist/espeak-ng/espeak-ng-1.52.0-linux64.tar.xz
+          archive: false
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload espeak-ng-1.52.0.tar.gz
+        uses: actions/upload-artifact@v7
+        with:
+          path: dist/espeak-ng/espeak-ng-1.52.0.tar.gz
+          archive: false
+          if-no-files-found: error
+          retention-days: 30
+
+  win64:
+    name: espeak-ng win64
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Repack and smoke-test Windows espeak-ng 1.52.0
+        shell: powershell
+        env:
+          PYTHONUTF8: "1"
+        run: |
+          python scripts\build_espeak_ng_win.py --out-dir dist\espeak-ng
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Upload espeak-ng-1.52.0-win64.zip
+        uses: actions/upload-artifact@v7
+        with:
+          path: dist/espeak-ng/espeak-ng-1.52.0-win64.zip
+          archive: false
+          if-no-files-found: error
+          retention-days: 30
