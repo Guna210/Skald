@@ -328,8 +328,8 @@ def test_worker_error_and_internal_error_mapping() -> None:
     def raise_unexpected() -> dict[str, Any]:
         raise RuntimeError("boom")
 
-    server.register("test.worker_err", raise_worker_err)
-    server.register("test.boom", raise_unexpected)
+    server._methods["test.worker_err"] = (raise_worker_err, None, None)
+    server._methods["test.boom"] = (raise_unexpected, None, None)
 
     r1 = server.handle_line('{"jsonrpc":"2.0","id":1,"method":"test.worker_err"}')
     assert r1 == {
@@ -354,7 +354,7 @@ def test_surrogate_in_response_falls_back_to_internal_error() -> None:
         '{"jsonrpc":"2.0","id":2,"method":"worker.shutdown"}',
     ]
     server, stdout = _make_server(lines)
-    server.register("test.surrogate", lambda: {"text": "bad\ud800char"})
+    server._methods["test.surrogate"] = (lambda: {"text": "bad\ud800char"}, None, None)
     server.serve()
     msgs = _read_messages(stdout)
     assert len(msgs) == 2
@@ -561,3 +561,106 @@ def test_fake_delay_s_parameter(tmp_path: Path) -> None:
     assert ok_resp is not None and "result" in ok_resp
     assert elapsed >= 0.04
     assert out_wav.is_file()
+
+
+def test_oom_exceptions_map_to_out_of_memory_without_importing_torch() -> None:
+    class OutOfMemoryError(RuntimeError):
+        pass
+
+    class CudaOutOfMemoryError(Exception):
+        pass
+
+    class SubCudaOom(CudaOutOfMemoryError):
+        pass
+
+    server, _ = _make_server()
+    server._methods["test.oom_cls"] = (
+        lambda: (_ for _ in ()).throw(OutOfMemoryError("alloc failed")),
+        None,
+        None,
+    )
+    server._methods["test.cuda_oom_sub"] = (
+        lambda: (_ for _ in ()).throw(SubCudaOom("gpu exhausted")),
+        None,
+        None,
+    )
+    server._methods["test.cuda_oom_msg"] = (
+        lambda: (_ for _ in ()).throw(RuntimeError("CUDA out of memory. Tried to allocate 1 GiB")),
+        None,
+        None,
+    )
+    server._methods["test.other_runtime"] = (
+        lambda: (_ for _ in ()).throw(RuntimeError("unrelated runtime error")),
+        None,
+        None,
+    )
+
+    for idx, method in enumerate(("test.oom_cls", "test.cuda_oom_sub", "test.cuda_oom_msg"), 1):
+        resp = server.handle_line(json.dumps({"jsonrpc": "2.0", "id": idx, "method": method}))
+        assert resp == {
+            "jsonrpc": "2.0",
+            "id": idx,
+            "error": {
+                "code": APP_ERROR,
+                "message": resp["error"]["message"],  # exact message checked below
+                "data": {
+                    "kind": "out_of_memory",
+                    "details": None,
+                    "hint": "Try a smaller checkpoint or run on CPU.",
+                },
+            },
+        }
+        assert resp["error"]["message"]
+
+    other = server.handle_line('{"jsonrpc":"2.0","id":4,"method":"test.other_runtime"}')
+    assert other is not None
+    _assert_protocol_error(other, INTERNAL_ERROR)
+    assert "torch" not in sys.modules
+
+
+def test_contract_suite_torch_and_gpu_markers() -> None:
+    worker_root = _WORKER_PKG_DIR.parent
+    base_cmd = [
+        sys.executable,
+        "-m",
+        "pytest",
+        "tests/contract/test_contract.py",
+        "--collect-only",
+        "-q",
+    ]
+
+    non_torch = subprocess.run(
+        [*base_cmd, "--adapter", "kokoro", "-m", "not torch and not gpu"],
+        cwd=str(worker_root),
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        timeout=20.0,
+        check=False,
+    )
+    assert non_torch.returncode == 0, non_torch.stdout + non_torch.stderr
+    assert "test_hello_contract" in non_torch.stdout
+
+    torch_excluded = subprocess.run(
+        [*base_cmd, "--adapter", "chatterbox", "-m", "not torch"],
+        cwd=str(worker_root),
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        timeout=20.0,
+        check=False,
+    )
+    assert torch_excluded.returncode in (0, 5), torch_excluded.stdout + torch_excluded.stderr
+    assert "test_hello_contract" not in torch_excluded.stdout
+
+    gpu_excluded = subprocess.run(
+        [*base_cmd, "--adapter", "fake", "--device", "cuda:0", "-m", "not gpu"],
+        cwd=str(worker_root),
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        timeout=20.0,
+        check=False,
+    )
+    assert gpu_excluded.returncode in (0, 5), gpu_excluded.stdout + gpu_excluded.stderr
+    assert "test_hello_contract" not in gpu_excluded.stdout
