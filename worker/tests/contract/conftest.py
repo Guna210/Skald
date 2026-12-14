@@ -58,12 +58,22 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
     call_timeout = float(config.getoption("--call-timeout"))
     if call_timeout <= 0:
         raise pytest.UsageError("--call-timeout must be greater than 0.")
+    adapter = str(config.getoption("--adapter")).strip().lower()
+    raw_device = config.getoption("--device")
+    device = "" if raw_device is None else str(raw_device).strip().lower()
+    needs_torch = adapter not in {"fake", "kokoro"}
+    needs_gpu = device.startswith("cuda")
+
     per_test_timeout = max(1.0, call_timeout * 4.0)
     contract_dir = Path(__file__).resolve().parent
     for item in items:
         if Path(str(item.path)).resolve().is_relative_to(contract_dir):
             if item.get_closest_marker("timeout") is None:
                 item.add_marker(pytest.mark.timeout(per_test_timeout))
+            if (needs_torch or needs_gpu) and item.get_closest_marker("torch") is None:
+                item.add_marker(pytest.mark.torch)
+            if needs_gpu and item.get_closest_marker("gpu") is None:
+                item.add_marker(pytest.mark.gpu)
 
 
 class WorkerClient:

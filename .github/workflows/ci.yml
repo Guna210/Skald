@@ -48,6 +48,7 @@ jobs:
             vendor/ffmpeg
             vendor/uv
             vendor/python
+            vendor/espeak-ng
           key: ${{ runner.os }}-vendor-${{ hashFiles('scripts/deps.lock.json') }}
 
       - name: Cache uv
@@ -168,6 +169,7 @@ jobs:
             vendor/ffmpeg
             vendor/uv
             vendor/python
+            vendor/espeak-ng
           key: ${{ runner.os }}-vendor-${{ hashFiles('scripts/deps.lock.json') }}
 
       - name: Cache uv
@@ -190,6 +192,24 @@ jobs:
           .\scripts\setup.ps1
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      - name: Cache Kokoro bundled model files
+        uses: actions/cache@v6
+        with:
+          path: .cache/kokoro-models
+          key: kokoro-models-f3a290d384fb-bca610b8308e
+
+      - name: Fetch and SHA-verify Kokoro bundled files (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: core/.venv/bin/python -m skald_core.models.bundled --model kokoro --dest .cache/kokoro-models
+
+      - name: Fetch and SHA-verify Kokoro bundled files (Windows)
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          & .\core\.venv\Scripts\python.exe -m skald_core.models.bundled --model kokoro --dest .cache\kokoro-models
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Run worker checks (Linux)
         if: runner.os == 'Linux'
         shell: bash
@@ -198,12 +218,14 @@ jobs:
             echo "worker/pyproject.toml not found, skipping worker checks"
             exit 0
           fi
-          VENV_PY="$PWD/core/.venv/bin/python"
+          REPO_ROOT="$PWD"
+          VENV_PY="$REPO_ROOT/core/.venv/bin/python"
           cd worker
           "$VENV_PY" -m ruff check .
           "$VENV_PY" -m ruff format --check .
           "$VENV_PY" -m mypy skald_worker
           "$VENV_PY" -m pytest -m "not network and not slow and not torch and not gpu"
+          SKALD_VENDOR="$REPO_ROOT/vendor" "$VENV_PY" -m pytest tests/contract --adapter kokoro --worker-python "$VENV_PY" --checkpoint-dir "$REPO_ROOT/.cache/kokoro-models" --checkpoint-id v1.0 --device cpu --call-timeout 60 -v
 
       - name: Run worker checks (Windows)
         if: runner.os == 'Windows'
@@ -213,7 +235,10 @@ jobs:
             Write-Host "worker/pyproject.toml not found, skipping worker checks"
             exit 0
           }
-          $VenvPy = Join-Path $PWD "core\.venv\Scripts\python.exe"
+          $RepoRoot = (Get-Location).Path
+          $VenvPy = Join-Path $RepoRoot "core\.venv\Scripts\python.exe"
+          $VendorDir = Join-Path $RepoRoot "vendor"
+          $KokoroDir = Join-Path $RepoRoot ".cache\kokoro-models"
           Push-Location worker
           try {
             & $VenvPy -m ruff check .
@@ -223,6 +248,9 @@ jobs:
             & $VenvPy -m mypy skald_worker
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
             & $VenvPy -m pytest -m "not network and not slow and not torch and not gpu"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            $env:SKALD_VENDOR = $VendorDir
+            & $VenvPy -m pytest tests/contract --adapter kokoro --worker-python $VenvPy --checkpoint-dir $KokoroDir --checkpoint-id v1.0 --device cpu --call-timeout 60 -v
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           } finally {
             Pop-Location

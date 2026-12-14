@@ -24,8 +24,7 @@ def _configure_logging() -> None:
 
 def _run_check(adapter_name: str) -> int:
     # Ensure nothing printed during adapter import or dependency checks leaks to stdout.
-    os.dup2(2, 1)
-    sys.stdout = sys.stderr
+    os.close(protect_stdout())
 
     try:
         adapter = load_adapter(adapter_name)

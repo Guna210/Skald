@@ -79,7 +79,7 @@ def download_with_fallback(
     dest: Path,
     expected_sha: str,
 ) -> str:
-    if mirror_url:
+    if mirror_url and mirror_url != source_url:
         try:
             download_file(mirror_url, dest)
             _verify_download(dest, expected_sha, dest.name)
@@ -253,12 +253,28 @@ def ensure_tool(name: str, tool: dict[str, Any], target_platform: str, vendor_di
     return bin_path
 
 
-def verify_binary(name: str, bin_path: Path, version_args: list[str]) -> str:
+def verify_binary(
+    name: str,
+    bin_path: Path,
+    version_args: list[str],
+    *,
+    dest_dir: Path | None = None,
+    version_env: dict[str, str] | None = None,
+) -> str:
+    env: dict[str, str] | None = None
+    if version_env:
+        base_dir = dest_dir if dest_dir is not None else bin_path.parent
+        env = dict(os.environ)
+        for key, rel_val in version_env.items():
+            env[key] = str((base_dir / rel_val).resolve())
     res = subprocess.run(
         [str(bin_path), *version_args],
         check=True,
-        capture_output=True,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
         text=True,
+        env=env,
     )
     output = (res.stdout or res.stderr).strip()
     print(f"--- {name} {' '.join(version_args)} ---")
@@ -295,12 +311,32 @@ def main(argv: list[str] | None = None) -> int:
     try:
         target_platform = detect_platform()
         lock_data = json.loads(args.lockfile.read_text(encoding="utf-8"))
-        installed: list[tuple[str, Path, list[str]]] = []
+        installed: list[tuple[str, Path, list[str], Path, dict[str, str] | None]] = []
         for name, tool in lock_data.items():
             bin_path = ensure_tool(name, tool, target_platform, args.vendor_dir)
-            installed.append((name, bin_path, list(tool.get("version_args", ["--version"]))))
-        for name, bin_path, version_args in installed:
-            verify_binary(name, bin_path, version_args)
+            raw_env = tool.get("version_env")
+            version_env = (
+                {str(k): str(v) for k, v in raw_env.items()}
+                if isinstance(raw_env, dict)
+                else None
+            )
+            installed.append(
+                (
+                    name,
+                    bin_path,
+                    list(tool.get("version_args", ["--version"])),
+                    args.vendor_dir / name / target_platform,
+                    version_env,
+                )
+            )
+        for name, bin_path, version_args, dest_dir, version_env in installed:
+            verify_binary(
+                name,
+                bin_path,
+                version_args,
+                dest_dir=dest_dir,
+                version_env=version_env,
+            )
     except (
         ChecksumError,
         RuntimeError,

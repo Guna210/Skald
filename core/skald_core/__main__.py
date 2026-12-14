@@ -1,12 +1,69 @@
 """Entry point for `python -m skald_core`."""
 
+from __future__ import annotations
+
+import importlib.metadata
+import importlib.util
+import re
 import sys
 
 from skald_core import __version__
 from skald_core.rpc.server import run_stdio_server
 
+FORBIDDEN_PACKAGES: frozenset[str] = frozenset(
+    {
+        "kokoro-onnx",
+        "phonemizer",
+        "phonemizer-fork",
+        "espeakng-loader",
+    }
+)
+FORBIDDEN_MODULES: tuple[str, ...] = (
+    "kokoro_onnx",
+    "phonemizer",
+    "espeakng_loader",
+)
+_PEP503_RE = re.compile(r"[-_.]+")
+
+
+def _normalize_dist_name(name: str) -> str:
+    return _PEP503_RE.sub("-", name).lower()
+
+
+def check_forbidden_packages() -> None:
+    """Fail if any forbidden GPL/in-process-espeak package or module is installed."""
+    found: list[str] = []
+    for dist in importlib.metadata.distributions():
+        raw_name = dist.metadata.get("Name")
+        if raw_name is None:
+            continue
+        norm = _normalize_dist_name(raw_name)
+        if norm in FORBIDDEN_PACKAGES:
+            found.append(raw_name)
+
+    for mod_name in FORBIDDEN_MODULES:
+        try:
+            spec = importlib.util.find_spec(mod_name)
+        except ValueError:
+            spec = None
+        if spec is not None and mod_name not in found:
+            found.append(mod_name)
+
+    if found:
+        joined = ", ".join(sorted(set(found)))
+        raise RuntimeError(
+            f"Forbidden package(s) installed in core environment: {joined}. "
+            "Remove kokoro-onnx, phonemizer, phonemizer-fork, and espeakng-loader."
+        )
+
 
 def main(argv: list[str] | None = None) -> int:
+    try:
+        check_forbidden_packages()
+    except RuntimeError as exc:
+        sys.stderr.write(f"Startup check failed: {exc}\n")
+        return 1
+
     args = sys.argv[1:] if argv is None else argv
     if not args:
         return run_stdio_server()

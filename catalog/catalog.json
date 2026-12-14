@@ -1,6 +1,81 @@
 {
   "schema_version": 1,
   "min_app_version": "0.1.0",
-  "updated_at": "2026-11-14",
-  "models": []
+  "updated_at": "2026-12-14",
+  "models": [
+    {
+      "id": "kokoro",
+      "name": "Kokoro-82M",
+      "status": "active",
+      "family_adapter": "kokoro",
+      "pack": null,
+      "summary": "Fast 82M-parameter multi-speaker neural TTS bundled for offline CPU synthesis across 7 languages.",
+      "license": {
+        "name": "Apache-2.0",
+        "url": "https://github.com/hexgrad/kokoro/blob/main/LICENSE",
+        "commercial": true,
+        "acknowledgement": null
+      },
+      "languages": [
+        "en-us",
+        "en-gb",
+        "es",
+        "fr",
+        "hi",
+        "it",
+        "pt-br"
+      ],
+      "capabilities": [
+        "presets",
+        "blend",
+        "speed"
+      ],
+      "hardware": {
+        "cpu": {
+          "min_ram_gb": 4.0,
+          "rtf_reference": 0.7
+        },
+        "cuda": null
+      },
+      "notes": {
+        "watermark": null
+      },
+      "checkpoints": [
+        {
+          "id": "v1.0",
+          "max_chars": 350,
+          "default_revision": "model-files-v1.1",
+          "revisions": [
+            {
+              "id": "model-files-v1.1",
+              "bundled": true,
+              "min_adapter_version": "0.1.0",
+              "source": {
+                "host": "github-release",
+                "repo": "thewh1teagle/kokoro-onnx",
+                "ref": "model-files-v1.1"
+              },
+              "files": [
+                {
+                  "path": "kokoro-v1.0.fp16.onnx",
+                  "format": "onnx",
+                  "size": 163527961,
+                  "sha256": "f3a290d384fbb27966d462905c71a46cef9e5fd00516b40df32a0b4afe77ac96",
+                  "approved_exception": null
+                },
+                {
+                  "path": "voices-v1.0.bin",
+                  "format": "npz",
+                  "size": 28214398,
+                  "sha256": "bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d",
+                  "approved_exception": null
+                }
+              ],
+              "changelog": "Initial bundled Kokoro-82M v1.0 release (fp16 ONNX model + v1.0 voices archive)."
+            }
+          ]
+        }
+      ]
+    }
+  ]
 }

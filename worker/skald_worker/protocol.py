@@ -8,7 +8,6 @@ import os
 import platform
 import secrets
 import sys
-import threading
 import time
 from abc import ABC, abstractmethod
 from collections.abc import Callable
@@ -389,15 +388,17 @@ def _serialize_json_bytes(payload: dict[str, Any]) -> bytes:
     ).encode("utf-8")
 
 
-@dataclass(frozen=True)
-class _MethodEntry:
-    handler: HandlerFn
-    params_model: type[BaseModel] | None
-    result_model: type[BaseModel] | None
+def _is_oom_exception(exc: BaseException) -> bool:
+    """Return True if exc matches a torch/CUDA OOM exception without importing torch."""
+    if any(
+        cls.__name__ in {"OutOfMemoryError", "CudaOutOfMemoryError"} for cls in type(exc).__mro__
+    ):
+        return True
+    return isinstance(exc, RuntimeError) and "cuda out of memory" in str(exc).lower()
 
 
 class WorkerRpcServer:
-    """Thread-safe newline-delimited JSON-RPC 2.0 server for worker processes."""
+    """Newline-delimited JSON-RPC 2.0 stdio server for worker processes."""
 
     def __init__(
         self,
@@ -408,42 +409,25 @@ class WorkerRpcServer:
         self._adapter = adapter
         self._stdin = stdin
         self._stdout = stdout
-        self._write_lock = threading.Lock()
-        self._shutdown_event = threading.Event()
+        self._shutdown = False
         self._loaded = False
-        self._methods: dict[str, _MethodEntry] = {}
-
-        self.register("worker.hello", self._handle_hello, result_model=HelloResult)
-        self.register("worker.load", self._handle_load, LoadParams, LoadResponse)
-        self.register("worker.voices", self._handle_voices, result_model=VoicesResponse)
-        self.register(
-            "worker.synthesize",
-            self._handle_synthesize,
-            SynthesizeParams,
-            AudioMetricsResponse,
-        )
+        self._methods: dict[
+            str,
+            tuple[HandlerFn, type[BaseModel] | None, type[BaseModel] | None],
+        ] = {
+            "worker.hello": (self._handle_hello, None, HelloResult),
+            "worker.load": (self._handle_load, LoadParams, LoadResponse),
+            "worker.voices": (self._handle_voices, None, VoicesResponse),
+            "worker.synthesize": (self._handle_synthesize, SynthesizeParams, AudioMetricsResponse),
+            "worker.unload": (self._handle_unload, None, None),
+            "worker.shutdown": (self._handle_shutdown, None, None),
+        }
         if "design" in adapter.capabilities:
-            self.register(
-                "worker.design_sample",
+            self._methods["worker.design_sample"] = (
                 self._handle_design_sample,
                 DesignSampleParams,
                 AudioMetricsResponse,
             )
-        self.register("worker.unload", self._handle_unload)
-        self.register("worker.shutdown", self._handle_shutdown)
-
-    def register(
-        self,
-        method_name: str,
-        handler: HandlerFn,
-        params_model: type[BaseModel] | None = None,
-        result_model: type[BaseModel] | None = None,
-    ) -> None:
-        self._methods[method_name] = _MethodEntry(
-            handler=handler,
-            params_model=params_model,
-            result_model=result_model,
-        )
 
     def _require_loaded(self) -> None:
         if not self._loaded:
@@ -452,6 +436,35 @@ class WorkerRpcServer:
                 "No checkpoint is loaded; call worker.load first.",
                 hint="Load a checkpoint before calling this method.",
             )
+
+    def _check_max_chars(self, text: str, field: str) -> None:
+        if len(text) > self._adapter.max_chars:
+            raise WorkerError(
+                "internal",
+                "Invalid params",
+                details=[
+                    {
+                        "loc": [field],
+                        "msg": (
+                            f"{field} length ({len(text)}) exceeds max_chars "
+                            f"({self._adapter.max_chars})."
+                        ),
+                        "type": "value_error",
+                    }
+                ],
+                code=INVALID_PARAMS,
+            )
+
+    def _finish_audio(self, out_path: str, audio: AudioResult, t0: float) -> AudioMetricsResponse:
+        duration_s = write_wav_atomic(Path(out_path), audio.samples, audio.sample_rate)
+        elapsed_s = time.perf_counter() - t0
+        rtf = elapsed_s / duration_s if duration_s > 0 else 0.0
+        return AudioMetricsResponse(
+            sample_rate=audio.sample_rate,
+            duration_s=duration_s,
+            rtf=rtf,
+            peak_vram_mb=audio.peak_vram_mb,
+        )
 
     def _handle_hello(self) -> HelloResult:
         return HelloResult(
@@ -507,23 +520,7 @@ class WorkerRpcServer:
 
     def _handle_synthesize(self, params: SynthesizeParams) -> AudioMetricsResponse:
         self._require_loaded()
-
-        if len(params.text) > self._adapter.max_chars:
-            raise WorkerError(
-                "internal",
-                "Invalid params",
-                details=[
-                    {
-                        "loc": ["text"],
-                        "msg": (
-                            f"Text length ({len(params.text)}) exceeds max_chars "
-                            f"({self._adapter.max_chars})."
-                        ),
-                        "type": "value_error",
-                    }
-                ],
-                code=INVALID_PARAMS,
-            )
+        self._check_max_chars(params.text, "text")
 
         required_cap_by_kind: dict[str, Capability] = {
             "preset": "presets",
@@ -561,35 +558,11 @@ class WorkerRpcServer:
             params=validated_adapter_params,
             seed=params.seed,
         )
-        duration_s = write_wav_atomic(Path(params.out_path), audio.samples, audio.sample_rate)
-        elapsed_s = time.perf_counter() - t0
-        rtf = elapsed_s / duration_s if duration_s > 0 else 0.0
-        return AudioMetricsResponse(
-            sample_rate=audio.sample_rate,
-            duration_s=duration_s,
-            rtf=rtf,
-            peak_vram_mb=audio.peak_vram_mb,
-        )
+        return self._finish_audio(params.out_path, audio, t0)
 
     def _handle_design_sample(self, params: DesignSampleParams) -> AudioMetricsResponse:
         self._require_loaded()
-
-        if len(params.sample_text) > self._adapter.max_chars:
-            raise WorkerError(
-                "internal",
-                "Invalid params",
-                details=[
-                    {
-                        "loc": ["sample_text"],
-                        "msg": (
-                            f"sample_text length ({len(params.sample_text)}) exceeds max_chars "
-                            f"({self._adapter.max_chars})."
-                        ),
-                        "type": "value_error",
-                    }
-                ],
-                code=INVALID_PARAMS,
-            )
+        self._check_max_chars(params.sample_text, "sample_text")
 
         t0 = time.perf_counter()
         audio = self._adapter.design_sample(
@@ -598,15 +571,7 @@ class WorkerRpcServer:
             language=params.language,
             seed=params.seed,
         )
-        duration_s = write_wav_atomic(Path(params.out_path), audio.samples, audio.sample_rate)
-        elapsed_s = time.perf_counter() - t0
-        rtf = elapsed_s / duration_s if duration_s > 0 else 0.0
-        return AudioMetricsResponse(
-            sample_rate=audio.sample_rate,
-            duration_s=duration_s,
-            rtf=rtf,
-            peak_vram_mb=audio.peak_vram_mb,
-        )
+        return self._finish_audio(params.out_path, audio, t0)
 
     def _handle_unload(self) -> dict[str, bool]:
         if self._loaded:
@@ -616,39 +581,25 @@ class WorkerRpcServer:
 
     def _handle_shutdown(self) -> dict[str, bool]:
         self._handle_unload()
-        self._shutdown_event.set()
+        self._shutdown = True
         return {"ok": True}
 
     def _write_bytes(self, data: bytes) -> None:
-        with self._write_lock:
-            self._stdout.write(data + b"\n")
-            self._stdout.flush()
+        self._stdout.write(data + b"\n")
+        self._stdout.flush()
 
     def _write_message(self, payload: dict[str, Any]) -> None:
         try:
             encoded = _serialize_json_bytes(payload)
         except (TypeError, ValueError) as exc:
             logger.exception("Failed to serialize JSON-RPC payload")
-            if "id" in payload:
-                fallback = _error_response(
-                    payload["id"],
-                    INTERNAL_ERROR,
-                    "Internal error",
-                    details=str(exc),
-                )
-                try:
-                    encoded = _serialize_json_bytes(fallback)
-                except (TypeError, ValueError):
-                    safe_fallback = _error_response(
-                        None,
-                        INTERNAL_ERROR,
-                        "Internal error",
-                        details="Unserializable response payload",
-                    )
-                    encoded = _serialize_json_bytes(safe_fallback)
-                self._write_bytes(encoded)
-                return
-            raise
+            if "id" not in payload:
+                raise
+            safe_id = payload["id"] if _is_valid_id(payload["id"]) else None
+            safe_details = str(exc).encode("utf-8", "replace").decode("utf-8")
+            encoded = _serialize_json_bytes(
+                _error_response(safe_id, INTERNAL_ERROR, "Internal error", details=safe_details)
+            )
         self._write_bytes(encoded)
 
     def handle_line(self, raw_line: str) -> dict[str, Any] | None:
@@ -685,13 +636,14 @@ class WorkerRpcServer:
                 return None
             return _error_response(req_id, METHOD_NOT_FOUND, f"Method not found: {method}")
 
+        handler, params_model, result_model = entry
         raw_params = msg.get("params")
         validated_params: BaseModel | None = None
 
-        if entry.params_model is not None:
+        if params_model is not None:
             candidate = {} if raw_params is None else raw_params
             try:
-                validated_params = entry.params_model.model_validate(candidate)
+                validated_params = params_model.model_validate(candidate)
             except ValidationError as exc:
                 if not has_id:
                     logger.warning("Ignoring notification %r with invalid params", method)
@@ -710,16 +662,23 @@ class WorkerRpcServer:
             )
 
         try:
-            if entry.params_model is not None:
-                result = entry.handler(validated_params)
-            else:
-                result = entry.handler()
+            result = handler(validated_params) if params_model is not None else handler()
         except WorkerError as exc:
             logger.warning("Worker error in %s (%s): %s", method, exc.kind, exc.message)
             if not has_id:
                 return None
             return {"jsonrpc": "2.0", "id": req_id, "error": exc.to_error_dict()}
         except Exception as exc:
+            if _is_oom_exception(exc):
+                logger.warning("Out-of-memory error in worker method %s: %s", method, exc)
+                if not has_id:
+                    return None
+                oom_err = WorkerError(
+                    "out_of_memory",
+                    str(exc) or "Out of memory.",
+                    hint="Try a smaller checkpoint or run on CPU.",
+                )
+                return {"jsonrpc": "2.0", "id": req_id, "error": oom_err.to_error_dict()}
             logger.exception("Unhandled error in worker method %s", method)
             if not has_id:
                 return None
@@ -729,11 +688,11 @@ class WorkerRpcServer:
             return None
 
         try:
-            if entry.result_model is not None:
-                if isinstance(result, entry.result_model):
+            if result_model is not None:
+                if isinstance(result, result_model):
                     serialized: Any = result.model_dump(mode="json")
                 else:
-                    serialized = entry.result_model.model_validate(result).model_dump(mode="json")
+                    serialized = result_model.model_validate(result).model_dump(mode="json")
             elif isinstance(result, BaseModel):
                 serialized = result.model_dump(mode="json")
             else:
@@ -753,7 +712,7 @@ class WorkerRpcServer:
     def serve(self) -> None:
         """Read JSON-RPC requests from stdin until EOF or `worker.shutdown`."""
         try:
-            while not self._shutdown_event.is_set():
+            while not self._shutdown:
                 try:
                     line = self._read_line()
                 except UnicodeDecodeError:

@@ -528,6 +528,37 @@ def _validate_install_preconditions(
             )
 
 
+def _finalize_already_installed(
+    ctx: JobContext,
+    model: AnnotatedCatalogModel,
+    cp: AnnotatedCatalogCheckpoint,
+    rev: AnnotatedCatalogRevision,
+    rev_dir: Path,
+    existing_marker: dict[str, Any],
+    *,
+    storage: Path,
+    pack_manager: PackManager | None,
+    progress_message: str,
+) -> ModelInstallResult:
+    pack_dir_str = _ensure_pack_if_needed(ctx, model, storage=storage, pack_manager=pack_manager)
+    raw_files = existing_marker.get("files")
+    files_map = (
+        dict(raw_files) if isinstance(raw_files, dict) else {f.path: f.sha256 for f in rev.files}
+    )
+    installed_at = existing_marker.get("installed_at")
+    ctx.progress(1.0, progress_message, "finalize")
+    return ModelInstallResult(
+        model_id=model.id,
+        checkpoint_id=cp.id,
+        revision_id=rev.id,
+        path=str(rev_dir),
+        files=files_map,
+        installed_at=installed_at if isinstance(installed_at, str) else _utc_now_iso(),
+        pack_dir=pack_dir_str,
+        already_installed=True,
+    )
+
+
 def install_model(
     ctx: JobContext,
     model_id: str,
@@ -577,26 +608,16 @@ def install_model(
         ctx.checkpoint()
         existing_marker = _read_complete_marker(rev_dir)
         if existing_marker is not None:
-            pack_dir_str = _ensure_pack_if_needed(
-                ctx, model, storage=storage, pack_manager=pack_manager
-            )
-            raw_files = existing_marker.get("files")
-            files_map = (
-                dict(raw_files)
-                if isinstance(raw_files, dict)
-                else {f.path: f.sha256 for f in rev.files}
-            )
-            installed_at = existing_marker.get("installed_at")
-            ctx.progress(1.0, f"Model {model.id}/{cp.id}/{rev.id} already installed", "finalize")
-            return ModelInstallResult(
-                model_id=model.id,
-                checkpoint_id=cp.id,
-                revision_id=rev.id,
-                path=str(rev_dir),
-                files=files_map,
-                installed_at=installed_at if isinstance(installed_at, str) else _utc_now_iso(),
-                pack_dir=pack_dir_str,
-                already_installed=True,
+            return _finalize_already_installed(
+                ctx,
+                model,
+                cp,
+                rev,
+                rev_dir,
+                existing_marker,
+                storage=storage,
+                pack_manager=pack_manager,
+                progress_message=f"Model {model.id}/{cp.id}/{rev.id} already installed",
             )
 
         required_bytes = _remaining_download_bytes(part_dir, rev.files)
@@ -753,26 +774,27 @@ def update_model(
     )
     model, cp, rev = _lookup_catalog_target(view.models, model_id, checkpoint_id, None)
     rev_dir = models_root / model.id / cp.id / rev.id
-    existing_marker = _read_complete_marker(rev_dir)
-    if existing_marker is not None:
-        raw_files = existing_marker.get("files")
-        files_map = (
-            dict(raw_files)
-            if isinstance(raw_files, dict)
-            else {f.path: f.sha256 for f in rev.files}
-        )
-        installed_at = existing_marker.get("installed_at")
-        ctx.progress(1.0, f"{model.id}/{cp.id} is already on {rev.id}", "finalize")
-        return ModelInstallResult(
-            model_id=model.id,
-            checkpoint_id=cp.id,
-            revision_id=rev.id,
-            path=str(rev_dir),
-            files=files_map,
-            installed_at=installed_at if isinstance(installed_at, str) else _utc_now_iso(),
-            pack_dir=None,
-            already_installed=True,
-        )
+    with _revision_op_lock(
+        models_root,
+        model.id,
+        cp.id,
+        rev.id,
+        error_kind="model_download_failed",
+    ):
+        ctx.checkpoint()
+        existing_marker = _read_complete_marker(rev_dir)
+        if existing_marker is not None:
+            return _finalize_already_installed(
+                ctx,
+                model,
+                cp,
+                rev,
+                rev_dir,
+                existing_marker,
+                storage=storage,
+                pack_manager=pack_manager,
+                progress_message=f"{model.id}/{cp.id} is already on {rev.id}",
+            )
 
     return install_model(
         ctx,
@@ -818,13 +840,48 @@ def _scan_installed_revisions(models_root: Path) -> list[tuple[str, str, str, Pa
             for rev_entry in sorted(cp_entry.iterdir()):
                 if (
                     not rev_entry.is_dir()
-                    or rev_entry.name.endswith(".part")
+                    or rev_entry.name.endswith((".part", ".removing"))
                     or not _is_safe_id_segment(rev_entry.name)
                 ):
                     continue
                 if (rev_entry / COMPLETE_MARKER_FILENAME).is_file():
                     found.append((model_entry.name, cp_entry.name, rev_entry.name, rev_entry))
     return found
+
+
+def _pack_is_in_use(
+    models_root: Path,
+    target_pack: str,
+    packs_by_model: dict[str, str | None],
+    *,
+    excluding: tuple[str, str, str],
+) -> bool:
+    for m_id, _, _, _ in _scan_installed_revisions(models_root):
+        if packs_by_model.get(m_id) == target_pack:
+            return True
+
+    if models_root.is_dir():
+        for model_entry in models_root.iterdir():
+            if not model_entry.is_dir() or packs_by_model.get(model_entry.name) != target_pack:
+                continue
+            for cp_entry in model_entry.iterdir():
+                if not cp_entry.is_dir():
+                    continue
+                for rev_entry in cp_entry.iterdir():
+                    if rev_entry.is_dir() and rev_entry.name.endswith(".part"):
+                        return True
+
+    norm_root = os.path.normcase(os.path.abspath(models_root))
+    with _REVISION_OPS_LOCK:
+        for active_root, m_id, cp_id, rev_id in _ACTIVE_REVISION_OPS:
+            if (
+                active_root == norm_root
+                and (m_id, cp_id, rev_id) != excluding
+                and packs_by_model.get(m_id) == target_pack
+            ):
+                return True
+
+    return False
 
 
 def _prune_empty_ancestors(checkpoint_dir: Path, model_dir: Path) -> None:
@@ -862,6 +919,7 @@ def remove_model(
     models_root = models_dir(storage)
     rev_dir = models_root / model_id / checkpoint_id / revision_id
     part_dir = models_root / model_id / checkpoint_id / f"{revision_id}.part"
+    removing_dir = models_root / model_id / checkpoint_id / f"{revision_id}.removing"
 
     with _revision_op_lock(
         models_root,
@@ -892,9 +950,12 @@ def remove_model(
                 )
 
         ctx.progress(0.3, f"Removing {model_id}/{checkpoint_id}/{revision_id}", "remove")
-        was_present = rev_dir.exists() or part_dir.exists()
+        was_present = rev_dir.exists() or part_dir.exists() or removing_dir.exists()
         if rev_dir.exists():
-            _rmtree(rev_dir)
+            _replace_dir_with_retry(rev_dir, removing_dir)
+            _rmtree(removing_dir)
+        elif removing_dir.exists():
+            _rmtree(removing_dir)
         if part_dir.exists():
             _rmtree(part_dir)
         _prune_empty_ancestors(models_root / model_id / checkpoint_id, models_root / model_id)
@@ -911,12 +972,12 @@ def remove_model(
         packs_by_model = {m.id: m.pack for m in view.models}
         target_pack = packs_by_model.get(model_id)
         if target_pack is not None:
-            still_used_packs = {
-                packs_by_model.get(m_id)
-                for m_id, _, _, _ in _scan_installed_revisions(models_root)
-                if packs_by_model.get(m_id) is not None
-            }
-            if target_pack not in still_used_packs:
+            if not _pack_is_in_use(
+                models_root,
+                target_pack,
+                packs_by_model,
+                excluding=(model_id, checkpoint_id, revision_id),
+            ):
                 ctx.progress(0.7, f"Removing unused pack {target_pack}", "pack")
                 pm = PackManager(storage_dir=storage) if pack_manager is None else pack_manager
                 pack_res = pm.remove(target_pack, storage_dir=storage)
