@@ -91,3 +91,20 @@ Findings and decisions (all DEFERRED to T04.2, the next Kokoro/catalog task; non
 Decision: told the owner to merge PR #29 (normal merge; CI green on 3ae59f3).
 CORRECTION to E-0191 / STATE "Available": T05.1 (Depends on T03.8, T01.5, T00.3) was already available by its Depends-on field; STATE's "T05.x needs T04.x" was my gloss, not the spec. After this merge the available tasks are T04.2 and T05.1 (T06.2 after T06.1).
 Also seen: PR #30 (T06.1) is open at 7f69b33; its handoff has not been pasted yet. After #29 merges, #30 will likely need a rebase-only prompt (Appendix 3, ci.yml).
+
+### E-0198 · 2026-12-14 (Asia/Colombo) · T04.1 + T06.1 · MERGED + FIX-PROMPT (rebase)
+Context: Owner: "Merged #29." master is now b96dcac = "Merge pull request #29 from Guna210/task/T04.1-kokoro-adapter" (normal merge). T04.1 DONE. Available: T04.2 and T05.1 (E-0197).
+T06.1 Builder handoff, round 1. AGENT: Antigravity/Gemini (not Claude, so an Opus Reviewer is fine).
+ - PR #30 (Guna210/Skald) at head 7f69b33: 3 commits, 40 files (+5470/−24), CI green on both OSes.
+ - Stack: Electron 45.7.0, React 19.3.1, TS 6.0.3 strict, electron-vite 6.0.0, Vite 8.4.2, Vitest 5.1.2; 26 tests; 297 lockfile entries, none GPL/AGPL.
+ - Decisions:
+   - "postinstall": "install-electron" plus electron_config_cache in dev-env, because Electron 45 dropped its built-in postinstall and reads electron_config_cache, not ELECTRON_CACHE;
+   - the production meta CSP is injected only at build;
+   - the xvfb launch wrote only to SKALD_DEV_DATA.
+ - The Windows `npm run dev` check needs the owner.
+Check: PR #30 is now behind master and CONFLICTS in SPEC.md only: the Part D ticks (master ticked T04.1; T06.1 ticks T06.1) and the Appendix 3 rows appended by both. ci.yml auto-merges.
+Decision: rebase-only prompt to the T06.1 Builder:
+ - rebase onto b96dcac and keep both sides (both ticks; master's T04.1 rows, then T06.1's rows);
+ - force-with-lease push, with no other changes;
+ - report the new head and the CI result, confirming the Kokoro contract step still runs in the worker jobs and that the core and worker jobs set SKALD_SKIP_APP (after the ci.yml auto-merge).
+After that comes the Reviewer prompt (fresh Opus) and the owner's Windows check, in parallel.
