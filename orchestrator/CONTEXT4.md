@@ -39,3 +39,17 @@ Decisions in the prompts (the Builders record them in Appendix 3):
  - T06.1: setup.sh/.ps1 skip the app step when SKALD_SKIP_APP=1, and the core and worker CI jobs set it (so they don't download Electron); setup-node `package-manager-cache: false` (we cache .cache/npm ourselves, E-0044); the app job also caches .cache/electron; productName "Skald" (E-0119); in dev (not packaged, SKALD_DEV_DATA set) userData → SKALD_DEV_DATA so dev runs write nothing to %APPDATA%; window options in one object, no glass work (E-0165); exact npm pins plus a committed lockfile; no Tailwind/Radix/Zustand yet (T06.4+); the owner runs `npm run dev` on Windows before merge.
  - Both PRs append to Appendix 3 and may touch ci.yml: whichever merges second gets a rebase-only prompt.
 Follow-up: the owner creates deps-v2 when the T04.1 Builder reports the artifacts.
+
+### E-0194 · 2026-12-14 (Asia/Colombo) · T04.1 · OWNER-ACTION + DECISION
+Context: T04.1 Builder stop A.5 (OWNER ACTION NEEDED deps-v2). Draft PR #29 (Guna210/Skald), head 6c3ece8, 3 files only (espeak-ng-assets.yml, scripts/build_espeak_ng.sh, scripts/build_espeak_ng_win.py). Run 49084031597 (event pull_request, head 6c3ece8): success.
+Verified (GitHub artifacts API; archive:false, so the digest is the file's own SHA-256) — all match the Builder's report:
+ - espeak-ng-1.52.0-linux64.tar.xz · 7,059,488 B · 3b08ae0f916c3f92256701560a93c0c444f3c03670596a51e38461fd605985dd
+ - espeak-ng-1.52.0-win64.zip · 12,747,341 B · 6cbaf4eb2e5b37af3a253c7c3575c8b60a92d98f0a899ff7705d1718a00f8c38
+ - espeak-ng-1.52.0.tar.gz (source, git archive of 4870adfa…) · 17,551,727 B · 20e5576be2eb5872bec0d42053b5bed89c61b4d81d64b0dc00f3eb6bcd912b46
+ - Workflow: permissions contents: read; triggers workflow_dispatch + pull_request on its own paths; MSI URL/size/SHA and the source commit are pinned in the scripts.
+Builder findings: Linux binary static (libm/libc/ld only; max GLIBC_2.34). The MSI ships no CRT DLLs, so msvcp140, vcruntime140 and vcruntime140_1 come from the runner's VS Microsoft.VC143.CRT 14.44.35112. mbrola.dll is not a hard or delay import. Upstream bug: espeak-ng.exe --version crashes (0xC0000005) when neither ESPEAK_DATA_PATH nor the registry key is set (PrintVersion ignores --path).
+Decision:
+ - Accept the asset set. The owner creates Pre-release deps-v2 ("Pinned build dependencies (v2)", target master) with exactly these 3 files and a GPL/source note (text given to the owner).
+ - For the --version crash: every espeak-ng invocation (fetch_deps verify_binary AND the adapter's subprocess) sets ESPEAK_DATA_PATH to the bundled data dir in the child env, in addition to --path. deps.lock.json gets a per-tool env/args field for verify_binary rather than a special case in code.
+ - T09.4 notices list the three VC143 CRT DLLs (Microsoft redistributable terms).
+Follow-up: after the owner publishes, the Orchestrator verifies the release assets' sizes and SHAs, then sends the Builder "continue with A.6–E".
