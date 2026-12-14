@@ -59,3 +59,16 @@ Context: Owner: "deps-v2 published".
 Verified via the releases API: tag deps-v2 → commit 7078e49 (master); Pre-release, not draft, not latest; name "Pinned build dependencies (v2)"; published 2026-12-14T18:31:07Z; notes = the GPL/source text from E-0194. Exactly 3 assets, all state "uploaded", sizes and SHA-256 digests identical to run 49084031597's artifacts (E-0194): linux64 tar.xz 7,059,488 B 3b08ae0f…; win64 zip 12,747,341 B 6cbaf4eb…; source tar.gz 17,551,727 B 20e5576b….
 Decision: Sent the T04.1 Builder "continue with A.6–E", including the E-0194 ESPEAK_DATA_PATH rule (set on every espeak-ng child env, plus --path; verify_binary via a per-tool env/args field in deps.lock.json).
 Follow-up: wait for the T04.1 handoff (PR #29 ready for review).
+
+### E-0196 · 2026-12-14 (Asia/Colombo) · T04.1 · REVIEW-PROMPT
+Context: T04.1 Builder handoff, round 1. AGENT: Antigravity (not Claude, so the Opus Reviewer is fine). PR #29 (Guna210/Skald), ready for review, head 3ae59f3, 9 commits, 28 files (+3716/−211); contains master 7078e49; mergeable clean. CI on 3ae59f3 is all green: core and worker on ubuntu and windows (the worker jobs include the real Kokoro CPU contract run, 7 passed / 3 skipped), app ×2, validate catalog, espeak-ng linux64/win64.
+Builder results: fp16 chosen (155.95 MiB vs 310.43; WER parity on Whisper base; RTF 0.703 vs 0.730; peak RSS 533.8 MiB); max_chars 350 (400 chars reached 518 tokens > 510); deterministic_cpu False (max_abs_diff 0.063–0.108); blend and speed (0.5–2.0) kept; espeak batches use sentinel framing; bundled files are always SHA-verified (models/bundled.py); deps.lock version_env; SPEC R3-1/3/4/6 applied; T04.1 ticked; manager.py untouched (T03.8 carries stay pending).
+Orchestrator pre-check notes for the Reviewer's FOCUS:
+ - The catalog licence URL is https://github.com/hexgrad/kokoro/blob/main/LICENSE: an unpinned branch, and the code repo rather than the weights' model card (hexgrad/Kokoro-82M, Apache-2.0). The Reviewer judges which is right and whether it must be pinned.
+ - The voices file is format "npz": confirm D13 / the schema allow it and that it is loaded with allow_pickle=False everywhere.
+ - Unusual transitive packages httpx2/httpcore2 (and docopt as an sdist): find which dependency pulls them and confirm they are legitimate.
+ - Sentinel framing of espeak batches: 1:1 alignment, injection-safe for book text, no deadlock on large input.
+ - The forbidden-package startup check must be cheap and must not break the frozen build.
+Decision on the listening part of G-K6: the WAV pairs are in the Builder's private agent folder, so the owner can't reach them. fp16 is accepted on size + WER parity; listening is covered by T08.3, and switching to fp32 later is a catalog-only change. Not a blocker.
+Carry to T04.2: faster-whisper 1.2.1 + av 19.1.0 decode_audio TypeError (metadata_errors) → pass a pre-decoded 16 kHz mono float32 array or pin a compatible av.
+Reviewer: fresh Claude Opus.
