@@ -649,7 +649,7 @@ Agents tick `[x]` when a task is done.
 - [x] T03.9 Kokoro G2P and GPL spike (espeak-ng) [SPIKE] [REVIEW]
 
 **Phase 4 — Adapters and model verification**
-- [ ] T04.1 Kokoro adapter (bundled)
+- [x] T04.1 Kokoro adapter (bundled)
 - [ ] T04.2 Intelligibility harness and thresholds [REVIEW]
 - [ ] T04.3 Self-test command and GPU notebook
 - [ ] T04.4 Chatterbox adapter [GPU]
@@ -1567,6 +1567,9 @@ Answers from the Orchestrator (or owner) that clarify or change this spec are re
 | 2026-12-12 | T03.9 | G-K5: Is `num2words` (LGPL-2.1) allowed in-process and how is it bundled? | `num2words` (LGPL-2.1, imported unconditionally by `misaki.en`) is allowed in-process; D10 forbids only GPL and AGPL. T09.1 collects it as plain `.py` files outside the PYZ archive so it stays replaceable, and T09.4 ships the LGPL text plus a source link. This is the Orchestrator's reading (precedent: libsndfile, Appendix 3 T01.1), not a legal opinion. | Orchestrator |
 | 2026-12-12 | T03.9 | G-K6: When is `kokoro-v1.0.fp16.onnx` vs `fp32` chosen? | The choice between `kokoro-v1.0.fp16.onnx` (155.95 MiB) and `fp32` is made in T04.1, by size plus a listening/WER comparison. | Orchestrator |
 | 2026-12-12 | T03.9 | [REVIEW] sign-off | Spike recommendation reviewed (Reviewer verified the key facts; corrections applied in round 2) and adopted as G-K1…G-K6; espeak-ng executable confirmed by the owner. | Orchestrator |
+| 2026-12-14 | T04.1 | Does T04.1 create `core/requirements.lock` after adding core dependencies? | No: `core/requirements.lock` is not created in T04.1; T09.1 owns it. | Orchestrator |
+| 2026-12-14 | T04.1 | How do `fetch_deps.py` and the Kokoro adapter prevent Windows `espeak-ng --version` uninitialized-registry crashes, and which CRT DLLs ship? | Every `espeak-ng` invocation sets `ESPEAK_DATA_PATH=<bundled espeak-ng-data dir>` in the child environment alongside `--path`; `deps.lock.json` adds a generic `version_env` field resolved against the extract dir. `objdump -p` confirmed `mbrola.dll` is not imported; Windows bundles Visual Studio VC143 CRT `14.44.35112` (`msvcp140.dll`, `vcruntime140.dll`, `vcruntime140_1.dll`). | Orchestrator / Builder |
+| 2026-12-14 | T04.1 | G-K6 (`fp16` vs `fp32`), `max_chars`, CPU determinism, `blend`, G2P batching, and `bundled: true` SHA policy | Use `kokoro-v1.0.fp16.onnx` (155.95 MiB vs 310.43 MiB `fp32`, saves 154.48 MiB for A6, mean CPU RTF `0.703` vs `0.730`, equal Whisper WER on `en-us`/`es`/`fr`/`blend`). Set `max_chars = 350`, `deterministic_cpu = False` (observed `max_abs_diff` `0.063`–`0.108`), keep `blend`, frame `--stdin` `espeak-ng` batches with 6-phoneme sentinels so long/punctuated inputs stay 1:1 aligned, and strictly verify SHA-256 checksums for `bundled: true` revisions instead of trusting `.complete`. | Builder (T04.1) |
 
 ## Appendix 4 — Claude Code cloud environment
 

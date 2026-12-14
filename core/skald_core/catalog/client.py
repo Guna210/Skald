@@ -12,7 +12,7 @@ from pathlib import Path
 from pydantic import ValidationError
 
 from skald_core import __version__, net
-from skald_core.catalog.schema import Catalog, parse_semver
+from skald_core.catalog.schema import Catalog, CatalogRevision, parse_semver
 from skald_core.catalog.validate import _REPO_ROOT, load_adapter_versions
 from skald_core.hardware import probe_hardware, rate_model_fit
 from skald_core.jobs.manager import JobContext, JobManager
@@ -142,14 +142,40 @@ def _is_revision_installed(
     model_id: str,
     checkpoint_id: str,
     revision_id: str,
+    rev: CatalogRevision | None = None,
 ) -> bool:
-    # Provisional marker check: T03.6 writes `.complete`; T04.1 may refine bundled revisions.
     if not (
         _is_safe_id_segment(model_id)
         and _is_safe_id_segment(checkpoint_id)
         and _is_safe_id_segment(revision_id)
     ):
         return False
+
+    if rev is not None and rev.bundled:
+        # Bundled revisions never skip SHA-256 verification.
+        from skald_core.models.bundled import resolve_bundled_revision_dir, verify_revision_files
+
+        for candidate in (
+            resolve_bundled_revision_dir(model_id, checkpoint_id, revision_id),
+            models_root / model_id / checkpoint_id / revision_id,
+        ):
+            if not candidate.is_dir():
+                continue
+            try:
+                verify_revision_files(rev, candidate)
+                return True
+            except SkaldError as exc:
+                logger.warning(
+                    "Bundled revision %s/%s/%s at %s failed SHA-256 verification (%s): %s",
+                    model_id,
+                    checkpoint_id,
+                    revision_id,
+                    candidate,
+                    exc.kind,
+                    exc.message,
+                )
+        return False
+
     return (models_root / model_id / checkpoint_id / revision_id / ".complete").is_file()
 
 
@@ -215,6 +241,7 @@ def annotate_catalog(
                     model.id,
                     cp.id,
                     rev.id,
+                    rev=rev,
                 )
                 state = (compat, reason, rev_installed)
                 rev_states.append(state)

@@ -51,6 +51,7 @@ jobs:
             vendor/ffmpeg
             vendor/uv
             vendor/python
+            vendor/espeak-ng
           key: ${{ runner.os }}-vendor-${{ hashFiles('scripts/deps.lock.json') }}
 
       - name: Run setup
