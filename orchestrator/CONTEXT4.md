@@ -72,3 +72,22 @@ Orchestrator pre-check notes for the Reviewer's FOCUS:
 Decision on the listening part of G-K6: the WAV pairs are in the Builder's private agent folder, so the owner can't reach them. fp16 is accepted on size + WER parity; listening is covered by T08.3, and switching to fp32 later is a catalog-only change. Not a blocker.
 Carry to T04.2: faster-whisper 1.2.1 + av 19.1.0 decode_audio TypeError (metadata_errors) → pass a pre-decoded 16 kHz mono float32 array or pin a compatible av.
 Reviewer: fresh Claude Opus.
+
+### E-0197 · 2026-12-14 (Asia/Colombo) · T04.1 · VERDICT + CORRECTION
+Context: Reviewer (fresh Claude Opus) round 1 on PR #29 @3ae59f3: APPROVED, with 4 Minor + 4 Nit, no blockers or majors.
+Checks the Reviewer ran: core 517 passed; worker 45 passed, 1 skipped; scripts 18 passed; Kokoro contract 7 passed, 3 skipped (the skips are fake-adapter-only tests); validator valid; --worker kokoro --check gives 0 bytes of stdout; model files re-hashed against the catalog; deps-v2 assets re-verified; no espeak in /proc/self/maps; no forbidden modules loaded; the E2M tables are dict-identical to misaki 0.9.4; all 73 distributions are non-GPL (httpx2/httpcore2 come from weasel ← spaCy, BSD-3; docopt from num2words, MIT); communicate() with a 30 s timeout, so no deadlock; a mutation check on the installer carries makes 2 tests fail.
+Findings and decisions (all DEFERRED to T04.2, the next Kokoro/catalog task; none blocks the merge):
+ - R1-1 [Minor] the max_chars=350 headroom claim fails on number-heavy text (908 and 1383 tokens measured; it is split internally at punctuation or spaces, so nothing fails). Fix the card wording, and add a test that a 350-character number-heavy chunk gives ≤510 tokens per ORT call. T08.3 listens for seams.
+ - R1-2 [Minor] licence.url points at hexgrad/kokoro blob/main (unpinned, and the code repo) → use https://huggingface.co/hexgrad/Kokoro-82M (the B4.2 example) in the catalog and the card, plus a CHANGELOG line.
+ - R1-3 [Minor] a NUL in an item stops espeak-ng reading stdin, so the batch alignment errors → replace \x00 with a space in the escape step, plus a test.
+ - R1-4 [Minor] the forbidden-package guard crashes the core (even --version) on a dist-info with non-UTF-8 METADATA → wrap the per-distribution read in try/except (UnicodeDecodeError, OSError) and skip it; the same in the worker copy.
+ - R1-5 [Nit] the forbidden list is duplicated in core and worker → add a test asserting both lists are equal.
+ - R1-6 [Nit] the CI cache key hardcodes SHA prefixes → key on hashFiles('catalog/catalog.json').
+ - R1-7 [Nit] min_ram_gb 4.0 is a policy figure, not a measurement → label it so in the card.
+ - R1-8 [Nit] an absurd blend weight overflows → DROPPED (not reachable; the core validates).
+ - NOTE: add "creates core/requirements.lock" to the T09.1 Do list (the Appendix 3 row points there) → T04.2 PR, SPEC text.
+ - NOTE: docs/defaults.md has no Kokoro lines (max_chars 350, speed 1.0) → T04.2 adds them with the rationale.
+ - NOTE: the non-English G2P punctuation splitting is our own re-implementation of phonemizer's preserve_punctuation; T04.2's hi/it/pt-br WER thresholds are the real gate.
+Decision: told the owner to merge PR #29 (normal merge; CI green on 3ae59f3).
+CORRECTION to E-0191 / STATE "Available": T05.1 (Depends on T03.8, T01.5, T00.3) was already available by its Depends-on field; STATE's "T05.x needs T04.x" was my gloss, not the spec. After this merge the available tasks are T04.2 and T05.1 (T06.2 after T06.1).
+Also seen: PR #30 (T06.1) is open at 7f69b33; its handoff has not been pasted yet. After #29 merges, #30 will likely need a rebase-only prompt (Appendix 3, ci.yml).
