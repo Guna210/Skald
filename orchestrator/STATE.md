@@ -13,7 +13,7 @@ Current log file: `CONTEXT4.md` (E-0191 onward). Older: `CONTEXT3.md` (E-0118 �
 
 ## Available, not started (prompt only when the owner asks; E-0057)
 - After #29 merges: **T04.2** (intelligibility harness; carries T04.1 R1-1…R1-7 + notes, see below) and **T05.1** (voice library; deps T03.8/T01.5/T00.3 already met — CORRECTION E-0197). T06.2 after T06.1.
-- Next unlocks: T04.2 ← T04.1; T06.2 ← T06.1 + T01.3; T05.x needs T04.x.
+- Next unlocks: T04.3 ← T04.2 (+T03.8, T03.6, T03.5); T04.4–T04.7 ← T04.3; T05.2/T05.3 ← T05.1; T06.2 ← T06.1 + T01.3; T05.8 needs T04.1.
 
 ## Waiting on the owner
 1. Pick the next task(s).
