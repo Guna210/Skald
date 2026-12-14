@@ -125,7 +125,7 @@ def test_skald_worker_never_imports_skald_core() -> None:
                 )
 
 
-def test_adapter_registry_literal_is_empty() -> None:
+def test_adapter_registry_literal() -> None:
     init_file = _WORKER_PKG_DIR / "adapters" / "__init__.py"
     tree = ast.parse(init_file.read_text(encoding="utf-8"), filename=str(init_file))
     found = None
@@ -137,8 +137,9 @@ def test_adapter_registry_literal_is_empty() -> None:
             for target in node.targets:
                 if isinstance(target, ast.Name) and target.id == "ADAPTER_VERSIONS":
                     found = ast.literal_eval(node.value)
-    assert found == {}
-    assert ADAPTER_VERSIONS == {}
+    assert found == {"kokoro": "0.1.0"}
+    assert ADAPTER_VERSIONS == {"kokoro": "0.1.0"}
+    assert "fake" not in ADAPTER_VERSIONS
 
 
 def test_worker_error_kind_subset() -> None:
