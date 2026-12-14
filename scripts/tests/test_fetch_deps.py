@@ -527,6 +527,98 @@ class TestFetchDeps(unittest.TestCase):
             self.assertEqual((dest_zip / "uv.exe").read_bytes(), b"uv-win")
             self.assertEqual((dest_zip / "uvx.exe").read_bytes(), b"uvx-win")
 
+    def test_verify_binary_passes_resolved_version_env(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            dest_dir = root / "vendor" / "espeak-ng" / "win64"
+            dest_dir.mkdir(parents=True)
+            bin_path = dest_dir / "espeak-ng.exe"
+            bin_path.write_bytes(b"exe")
+            seen_calls: list[dict[str, object]] = []
+
+            def fake_run(cmd: list[str], **kwargs: object) -> mock.Mock:
+                seen_calls.append({"cmd": cmd, **kwargs})
+                return mock.Mock(stdout="eSpeak NG 1.52.0\n", stderr="")
+
+            with mock.patch.object(fetch_deps.subprocess, "run", side_effect=fake_run):
+                out = fetch_deps.verify_binary(
+                    "espeak-ng",
+                    bin_path,
+                    ["--version"],
+                    dest_dir=dest_dir,
+                    version_env={"ESPEAK_DATA_PATH": "espeak-ng-data"},
+                )
+
+            self.assertEqual(out, "eSpeak NG 1.52.0")
+            self.assertEqual(len(seen_calls), 1)
+            self.assertEqual(seen_calls[0]["cmd"], [str(bin_path), "--version"])
+            self.assertEqual(seen_calls[0]["stdin"], fetch_deps.subprocess.DEVNULL)
+            self.assertEqual(seen_calls[0]["stdout"], fetch_deps.subprocess.PIPE)
+            env = seen_calls[0]["env"]
+            self.assertIsInstance(env, dict)
+            assert isinstance(env, dict)
+            self.assertEqual(
+                env["ESPEAK_DATA_PATH"],
+                str((dest_dir / "espeak-ng-data").resolve()),
+            )
+
+            # Also verify main() forwards per-tool version_env from lockfile JSON.
+            lockfile = root / "deps.lock.json"
+            vendor_dir = root / "vendor2"
+            archive_bytes = _make_targz_bytes(
+                [
+                    ("espeak-ng-1.52.0-linux64/espeak-ng", b"#!/bin/sh\n"),
+                    ("espeak-ng-1.52.0-linux64/espeak-ng-data/phontab", b"data"),
+                ]
+            )
+            lockfile.write_text(
+                json.dumps(
+                    {
+                        "espeak-ng": {
+                            "version": "1.52.0",
+                            "source_url": "https://example.invalid/src",
+                            "license": "GPL-3.0-or-later",
+                            "version_args": ["--version"],
+                            "version_env": {"ESPEAK_DATA_PATH": "espeak-ng-data"},
+                            "assets": {
+                                "linux64": {
+                                    "file": "espeak-ng.tar.gz",
+                                    "url": "https://example.invalid/espeak.tar.gz",
+                                    "mirror_url": "https://example.invalid/espeak.tar.gz",
+                                    "sha256": _sha256_bytes(archive_bytes),
+                                    "bin": "espeak-ng",
+                                }
+                            },
+                        }
+                    }
+                ),
+                encoding="utf-8",
+            )
+            dl_urls: list[str] = []
+
+            def fake_dl(url: str, dest: Path, timeout: int = 120) -> None:
+                dl_urls.append(url)
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                dest.write_bytes(archive_bytes)
+
+            seen_calls.clear()
+            with (
+                mock.patch.object(fetch_deps, "detect_platform", return_value="linux64"),
+                mock.patch.object(fetch_deps, "download_file", side_effect=fake_dl),
+                mock.patch.object(fetch_deps.subprocess, "run", side_effect=fake_run),
+            ):
+                rc = fetch_deps.main(["--lockfile", str(lockfile), "--vendor-dir", str(vendor_dir)])
+
+            self.assertEqual(rc, 0)
+            self.assertEqual(dl_urls, ["https://example.invalid/espeak.tar.gz"])
+            self.assertEqual(len(seen_calls), 1)
+            main_env = seen_calls[0]["env"]
+            assert isinstance(main_env, dict)
+            self.assertEqual(
+                main_env["ESPEAK_DATA_PATH"],
+                str((vendor_dir / "espeak-ng" / "linux64" / "espeak-ng-data").resolve()),
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

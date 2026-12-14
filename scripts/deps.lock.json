@@ -70,5 +70,62 @@
         "bin": "bin/python"
       }
     }
+  },
+  "espeak-ng": {
+    "version": "1.52.0",
+    "source_url": "https://github.com/espeak-ng/espeak-ng/tree/1.52.0",
+    "source_commit": "4870adfa25b1a32b4361592f1be8a40337c58d6c",
+    "source_tarball": {
+      "file": "espeak-ng-1.52.0.tar.gz",
+      "url": "https://github.com/Guna210/Skald/releases/download/deps-v2/espeak-ng-1.52.0.tar.gz",
+      "size": 17551727,
+      "sha256": "20e5576be2eb5872bec0d42053b5bed89c61b4d81d64b0dc00f3eb6bcd912b46"
+    },
+    "upstream_msi": {
+      "file": "espeak-ng.msi",
+      "url": "https://github.com/espeak-ng/espeak-ng/releases/download/1.52.0/espeak-ng.msi",
+      "size": 12765862,
+      "sha256": "7f673c709ea5dd579d3b5ebb98688cc575328a6ab7438d2bc405b88cedaeafb9"
+    },
+    "license": "GPL-3.0-or-later",
+    "notices": {
+      "win64_vc143_crt_version": "14.44.35112",
+      "win64_vc143_crt_dlls": [
+        "msvcp140.dll",
+        "vcruntime140.dll",
+        "vcruntime140_1.dll"
+      ],
+      "win64_vc143_crt_license": "Microsoft Visual C++ Redistributable terms"
+    },
+    "version_args": [
+      "--version"
+    ],
+    "version_env": {
+      "ESPEAK_DATA_PATH": "espeak-ng-data"
+    },
+    "assets": {
+      "win64": {
+        "file": "espeak-ng-1.52.0-win64.zip",
+        "url": "https://github.com/Guna210/Skald/releases/download/deps-v2/espeak-ng-1.52.0-win64.zip",
+        "mirror_url": "https://github.com/Guna210/Skald/releases/download/deps-v2/espeak-ng-1.52.0-win64.zip",
+        "size": 12747341,
+        "sha256": "6cbaf4eb2e5b37af3a253c7c3575c8b60a92d98f0a899ff7705d1718a00f8c38",
+        "bin": "espeak-ng.exe",
+        "vc143_crt_version": "14.44.35112",
+        "vc143_crt_dlls": [
+          "msvcp140.dll",
+          "vcruntime140.dll",
+          "vcruntime140_1.dll"
+        ]
+      },
+      "linux64": {
+        "file": "espeak-ng-1.52.0-linux64.tar.xz",
+        "url": "https://github.com/Guna210/Skald/releases/download/deps-v2/espeak-ng-1.52.0-linux64.tar.xz",
+        "mirror_url": "https://github.com/Guna210/Skald/releases/download/deps-v2/espeak-ng-1.52.0-linux64.tar.xz",
+        "size": 7059488,
+        "sha256": "3b08ae0f916c3f92256701560a93c0c444f3c03670596a51e38461fd605985dd",
+        "bin": "espeak-ng"
+      }
+    }
   }
 }
