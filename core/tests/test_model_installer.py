@@ -30,6 +30,7 @@ from skald_core.catalog.schema import (
     CpuHardware,
 )
 from skald_core.jobs import JobManager
+from skald_core.jobs.manager import JobCancelled
 from skald_core.models import installer
 from skald_core.models.installer import (
     accept_license,
@@ -38,6 +39,7 @@ from skald_core.models.installer import (
     list_installed_models,
     submit_model_install,
     submit_model_remove,
+    submit_model_update,
 )
 from skald_core.packs.manager import PackManager, PackMetadata, parse_lockfile
 from skald_core.project.store import ProjectStore
@@ -665,11 +667,18 @@ def test_non_commercial_license_acceptance_and_url_change(
                 accept_license("nc_model", "https://example.com/wrong")
             assert exc_wrong_url.value.code == -32602
 
+            for near_miss in (url_v1.upper(), url_v1 + "/"):
+                with pytest.raises(SkaldError) as exc_near_miss:
+                    accept_license("nc_model", near_miss)
+                assert exc_near_miss.value.code == -32602
+
             # 3. Valid accept -> licenses.json written, install succeeds.
             res = accept_license("nc_model", url_v1)
             assert res.model_id == "nc_model"
             assert res.license_url == url_v1
             assert is_license_accepted("nc_model", url_v1)
+            assert not is_license_accepted("nc_model", url_v1.upper())
+            assert not is_license_accepted("nc_model", url_v1 + "/")
             raw_licenses = json.loads(licenses_path().read_text(encoding="utf-8"))
             assert raw_licenses["nc_model"]["license_url"] == url_v1
 
@@ -677,13 +686,16 @@ def test_non_commercial_license_acceptance_and_url_change(
             fin2 = notifier.wait_finished(job2)
             assert fin2["status"] == "succeeded"
 
-            # 4. Catalog license URL changes -> existing acceptance no longer counts.
-            set_nc_url(url_v2)
-            assert not is_license_accepted("nc_model", url_v2)
-            job3 = submit_model_install(jm, "nc_model", "cp1", adapters_path=adapters)
-            fin3 = notifier.wait_finished(job3)
-            assert fin3["status"] == "failed"
-            assert fin3["error"]["data"]["kind"] == "license_not_accepted"
+            # 4. Catalog license URL changes (even by case or trailing '/') -> install refused.
+            for changed_url in (url_v1.upper(), url_v1 + "/", url_v2):
+                set_nc_url(changed_url)
+                assert not is_license_accepted("nc_model", changed_url)
+                job_refused = submit_model_install(
+                    jm, "nc_model", "cp1", revision_id="r1", adapters_path=adapters
+                )
+                fin_refused = notifier.wait_finished(job_refused)
+                assert fin_refused["status"] == "failed"
+                assert fin_refused["error"]["data"]["kind"] == "license_not_accepted"
     finally:
         jm.shutdown(timeout=2.0)
 
@@ -1490,3 +1502,360 @@ def test_rpc_param_validation_errors(tmp_path: Path) -> None:
             assert resp["error"]["code"] == -32602, req
     finally:
         manager.shutdown(timeout=2.0)
+
+
+def test_install_writes_complete_marker_in_part_before_atomic_rename(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    content = b"atomic-complete-bytes"
+    adapters = _write_adapters(tmp_path / "adapters.py", {"kokoro": "1.0.0"})
+    _write_catalog_cache(
+        [
+            _make_model(
+                "demo",
+                checkpoints=[
+                    {
+                        "id": "cp1",
+                        "max_chars": 400,
+                        "default_revision": "r1",
+                        "revisions": [_make_revision("r1", [_make_file_entry("m.onnx", content)])],
+                    }
+                ],
+            )
+        ]
+    )
+
+    seen: list[tuple[Path, Path, dict[str, Any], bool]] = []
+    real_replace = installer._replace_dir_with_retry
+
+    def spy_replace(
+        src: Path, dst: Path, retry_delays: Any = installer._REPLACE_RETRY_DELAYS
+    ) -> None:
+        marker_file = src / installer.COMPLETE_MARKER_FILENAME
+        assert marker_file.is_file()
+        marker_data = json.loads(marker_file.read_text(encoding="utf-8"))
+        seen.append((src, dst, marker_data, dst.exists()))
+        real_replace(src, dst, retry_delays)
+
+    monkeypatch.setattr(installer, "_replace_dir_with_retry", spy_replace)
+    notifier = _RecordingNotifier()
+    jm = JobManager(max_workers=1, notify_fn=notifier)
+    try:
+        with _run_server(_make_file_server({"m.onnx": content})) as base_url:
+            _patch_file_urls(monkeypatch, base_url)
+            fin = notifier.wait_finished(
+                submit_model_install(jm, "demo", "cp1", adapters_path=adapters)
+            )
+            assert fin["status"] == "succeeded"
+    finally:
+        jm.shutdown(timeout=2.0)
+
+    part_dir = models_dir() / "demo" / "cp1" / "r1.part"
+    rev_dir = models_dir() / "demo" / "cp1" / "r1"
+    assert len(seen) == 1
+    src, dst, marker_data, dst_existed = seen[0]
+    assert src == part_dir
+    assert dst == rev_dir
+    assert dst_existed is False
+    assert marker_data["files"] == {"m.onnx": _sha256_bytes(content)}
+    assert isinstance(marker_data["installed_at"], str) and marker_data["installed_at"]
+    assert not part_dir.exists()
+    assert (rev_dir / installer.COMPLETE_MARKER_FILENAME).is_file()
+
+
+def test_install_download_cancelled_maps_to_job_cancelled(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    content = b"cancel-bytes"
+    adapters = _write_adapters(tmp_path / "adapters.py", {"kokoro": "1.0.0"})
+    _write_catalog_cache(
+        [
+            _make_model(
+                "demo",
+                checkpoints=[
+                    {
+                        "id": "cp1",
+                        "max_chars": 400,
+                        "default_revision": "r1",
+                        "revisions": [_make_revision("r1", [_make_file_entry("m.onnx", content)])],
+                    }
+                ],
+            )
+        ]
+    )
+    monkeypatch.setattr(
+        net,
+        "download",
+        lambda *_a, **_kw: (_ for _ in ()).throw(net.DownloadCancelled("aborted")),
+    )
+
+    class _StubCtx:
+        job_id = "stub-cancel"
+        cancelled = False
+
+        def checkpoint(self) -> None:
+            return None
+
+        def progress(self, *_args: Any) -> None:
+            return None
+
+    with pytest.raises(JobCancelled):
+        installer.install_model(_StubCtx(), "demo", "cp1", adapters_path=adapters)  # type: ignore[arg-type]
+
+    notifier = _RecordingNotifier()
+    jm = JobManager(max_workers=1, notify_fn=notifier)
+    try:
+        fin = notifier.wait_finished(
+            submit_model_install(jm, "demo", "cp1", adapters_path=adapters)
+        )
+        assert fin["status"] == "cancelled"
+    finally:
+        jm.shutdown(timeout=2.0)
+
+
+def test_install_permission_error_exhaustion_leaves_part_and_raises(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    content = b"perm-error-bytes"
+    adapters = _write_adapters(tmp_path / "adapters.py", {"kokoro": "1.0.0"})
+    _write_catalog_cache(
+        [
+            _make_model(
+                "demo",
+                checkpoints=[
+                    {
+                        "id": "cp1",
+                        "max_chars": 400,
+                        "default_revision": "r1",
+                        "revisions": [_make_revision("r1", [_make_file_entry("m.onnx", content)])],
+                    }
+                ],
+            )
+        ]
+    )
+
+    notifier = _RecordingNotifier()
+    jm = JobManager(max_workers=1, notify_fn=notifier)
+    try:
+        with _run_server(_make_file_server({"m.onnx": content})) as base_url:
+            _patch_file_urls(monkeypatch, base_url)
+            real_replace = os.replace
+
+            def fail_rev_replace(src: Any, dst: Any) -> None:
+                if Path(src).name == "r1.part":
+                    raise PermissionError(13, "folder locked")
+                real_replace(src, dst)
+
+            monkeypatch.setattr(os, "replace", fail_rev_replace)
+            fin = notifier.wait_finished(
+                submit_model_install(jm, "demo", "cp1", adapters_path=adapters)
+            )
+            assert fin["status"] == "failed"
+            assert fin["error"]["data"]["kind"] == "model_download_failed"
+            assert fin["error"]["data"]["hint"].strip()
+    finally:
+        jm.shutdown(timeout=2.0)
+
+    part_dir = models_dir() / "demo" / "cp1" / "r1.part"
+    rev_dir = models_dir() / "demo" / "cp1" / "r1"
+    assert part_dir.is_dir()
+    assert (part_dir / installer.COMPLETE_MARKER_FILENAME).is_file()
+    assert not rev_dir.exists()
+
+
+def test_remove_renames_to_removing_before_rmtree_and_scan_skips_removing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _write_catalog_cache([])
+    rev_dir = models_dir() / "demo" / "cp1" / "r1"
+    rev_dir.mkdir(parents=True)
+    (rev_dir / installer.COMPLETE_MARKER_FILENAME).write_text(
+        json.dumps({"files": {}, "installed_at": "2026-11-26T00:00:00Z"}),
+        encoding="utf-8",
+    )
+    stale_removing = models_dir() / "demo" / "cp1" / "r_stale.removing"
+    stale_removing.mkdir(parents=True)
+    (stale_removing / installer.COMPLETE_MARKER_FILENAME).write_text(
+        json.dumps({"files": {}, "installed_at": "2026-11-26T00:00:00Z"}),
+        encoding="utf-8",
+    )
+
+    listed = list_installed_models()
+    assert [r.revision_id for r in listed.revisions] == ["r1"]
+
+    rmtree_targets: list[tuple[Path, bool, bool]] = []
+    real_rmtree = installer._rmtree
+
+    def spy_rmtree(path: Path) -> None:
+        rmtree_targets.append(
+            (path, rev_dir.exists(), (path / installer.COMPLETE_MARKER_FILENAME).is_file())
+        )
+        real_rmtree(path)
+
+    monkeypatch.setattr(installer, "_rmtree", spy_rmtree)
+    notifier = _RecordingNotifier()
+    jm = JobManager(max_workers=1, notify_fn=notifier)
+    try:
+        fin = notifier.wait_finished(submit_model_remove(jm, "demo", "cp1", "r1"))
+        assert fin["status"] == "succeeded"
+        assert fin["result"]["removed"] is True
+    finally:
+        jm.shutdown(timeout=2.0)
+
+    removing_dir = models_dir() / "demo" / "cp1" / "r1.removing"
+    assert rmtree_targets == [(removing_dir, False, True)]
+    assert not rev_dir.exists()
+    assert not removing_dir.exists()
+
+
+def test_pack_kept_while_part_or_active_op_exists_and_update_noop_ensures_pack(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    content = b"pack-shared-bytes"
+    adapters = _write_adapters(tmp_path / "adapters.py", {"kokoro": "1.0.0"})
+    packs_src = tmp_path / "packs_src"
+    locks_dir = packs_src / "myengine" / "locks"
+    locks_dir.mkdir(parents=True)
+    os_name = "windows" if os.name == "nt" else "linux"
+    (locks_dir / f"{os_name}-cpu.txt").write_text(
+        "# skald-backend: cpu\n# skald-required-bytes: 100\ntorch==2.14.1\n",
+        encoding="utf-8",
+    )
+
+    _write_catalog_cache(
+        [
+            _make_model(
+                "m1",
+                pack="myengine",
+                checkpoints=[
+                    {
+                        "id": "cp1",
+                        "max_chars": 400,
+                        "default_revision": "r1",
+                        "revisions": [_make_revision("r1", [_make_file_entry("m.onnx", content)])],
+                    }
+                ],
+            ),
+            _make_model(
+                "m2",
+                pack="myengine",
+                checkpoints=[
+                    {
+                        "id": "cp1",
+                        "max_chars": 400,
+                        "default_revision": "r1",
+                        "revisions": [_make_revision("r1", [_make_file_entry("m.onnx", content)])],
+                    }
+                ],
+            ),
+        ]
+    )
+
+    pm = PackManager(storage_dir=tmp_path / "storage", packs_source_dir=packs_src)
+    install_calls: list[tuple[str, str | None]] = []
+    remove_calls: list[str] = []
+
+    def fake_pack_install(
+        _ctx: Any,
+        family: str,
+        *,
+        accel: str | None = None,
+        **_kw: Any,
+    ) -> dict[str, Any]:
+        install_calls.append((family, accel))
+        lock_path = pm.resolve_lockfile(family, accel=accel)
+        lock_info = parse_lockfile(lock_path)
+        pdir = pm.pack_dir_for(family, lock_info)
+        pdir.mkdir(parents=True, exist_ok=True)
+        meta = PackMetadata(
+            family=family,
+            os=os_name,
+            accel=lock_info.accel,
+            backend=lock_info.backend,
+            lock_sha256=lock_info.sha256,
+            lock_hash8=lock_info.hash8,
+            packages=list(lock_info.packages),
+            base_python_dir=str(tmp_path / "storage" / "python" / "3.12"),
+            python_version="Python 3.12.16",
+            uv_version="uv 0.13.8",
+            created_at="2026-11-26T00:00:00Z",
+        )
+        (pdir / "pack.json").write_text(meta.model_dump_json(), encoding="utf-8")
+        return {"pack_dir": str(pdir), "metadata": meta.model_dump(mode="json")}
+
+    def fake_pack_remove(family: str, **_kw: Any) -> dict[str, Any]:
+        remove_calls.append(family)
+        return {"removed_packs": [family], "removed_python_dirs": [], "cache_cleaned": "none"}
+
+    monkeypatch.setattr(pm, "install_job", fake_pack_install)
+    monkeypatch.setattr(pm, "remove", fake_pack_remove)
+
+    # Plant an already-installed m1 revision WITHOUT its pack installed yet.
+    m1_rev = models_dir() / "m1" / "cp1" / "r1"
+    m1_rev.mkdir(parents=True)
+    (m1_rev / installer.COMPLETE_MARKER_FILENAME).write_text(
+        json.dumps(
+            {"files": {"m.onnx": _sha256_bytes(content)}, "installed_at": "2026-11-26T00:00:00Z"}
+        ),
+        encoding="utf-8",
+    )
+
+    notifier = _RecordingNotifier()
+    jm = JobManager(max_workers=1, notify_fn=notifier)
+    try:
+        # 1. update_model no-op path ensures missing pack and returns pack_dir.
+        fin_upd = notifier.wait_finished(
+            submit_model_update(jm, "m1", "cp1", adapters_path=adapters, pack_manager=pm)
+        )
+        assert fin_upd["status"] == "succeeded"
+        assert fin_upd["result"]["already_installed"] is True
+        lock_info = parse_lockfile(pm.resolve_lockfile("myengine", accel="cpu"))
+        expected_pack_dir = str(pm.pack_dir_for("myengine", lock_info))
+        assert fin_upd["result"]["pack_dir"] == expected_pack_dir
+        assert install_calls == [("myengine", "cpu")]
+
+        # 2. Keep pack while another model sharing it has a .part dir.
+        m2_part = models_dir() / "m2" / "cp1" / "r1.part"
+        m2_part.mkdir(parents=True)
+        fin_rem1 = notifier.wait_finished(
+            submit_model_remove(jm, "m1", "cp1", "r1", adapters_path=adapters, pack_manager=pm)
+        )
+        assert fin_rem1["status"] == "succeeded"
+        assert fin_rem1["result"]["removed_packs"] == []
+        assert remove_calls == []
+        shutil.rmtree(m2_part)
+
+        # 3. Keep pack while another model sharing it has an active entry in _ACTIVE_REVISION_OPS.
+        m1_rev.mkdir(parents=True)
+        (m1_rev / installer.COMPLETE_MARKER_FILENAME).write_text(
+            json.dumps({"files": {}, "installed_at": "2026-11-26T00:00:00Z"}),
+            encoding="utf-8",
+        )
+        active_key = (os.path.normcase(os.path.abspath(models_dir())), "m2", "cp1", "r1")
+        with installer._REVISION_OPS_LOCK:
+            installer._ACTIVE_REVISION_OPS.add(active_key)
+        try:
+            fin_rem2 = notifier.wait_finished(
+                submit_model_remove(jm, "m1", "cp1", "r1", adapters_path=adapters, pack_manager=pm)
+            )
+            assert fin_rem2["status"] == "succeeded"
+            assert fin_rem2["result"]["removed_packs"] == []
+            assert remove_calls == []
+        finally:
+            with installer._REVISION_OPS_LOCK:
+                installer._ACTIVE_REVISION_OPS.discard(active_key)
+
+        # 4. Once neither .part nor active ops remain, removing prunes the pack.
+        m1_rev.mkdir(parents=True)
+        (m1_rev / installer.COMPLETE_MARKER_FILENAME).write_text(
+            json.dumps({"files": {}, "installed_at": "2026-11-26T00:00:00Z"}),
+            encoding="utf-8",
+        )
+        fin_rem3 = notifier.wait_finished(
+            submit_model_remove(jm, "m1", "cp1", "r1", adapters_path=adapters, pack_manager=pm)
+        )
+        assert fin_rem3["status"] == "succeeded"
+        assert fin_rem3["result"]["removed_packs"] == ["myengine"]
+        assert remove_calls == ["myengine"]
+    finally:
+        jm.shutdown(timeout=2.0)
