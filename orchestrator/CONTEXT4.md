@@ -53,3 +53,9 @@ Decision:
  - For the --version crash: every espeak-ng invocation (fetch_deps verify_binary AND the adapter's subprocess) sets ESPEAK_DATA_PATH to the bundled data dir in the child env, in addition to --path. deps.lock.json gets a per-tool env/args field for verify_binary rather than a special case in code.
  - T09.4 notices list the three VC143 CRT DLLs (Microsoft redistributable terms).
 Follow-up: after the owner publishes, the Orchestrator verifies the release assets' sizes and SHAs, then sends the Builder "continue with A.6–E".
+
+### E-0195 · 2026-12-14 (Asia/Colombo) · T04.1 · OWNER-ACTION (done) + ANSWER
+Context: Owner: "deps-v2 published".
+Verified via the releases API: tag deps-v2 → commit 7078e49 (master); Pre-release, not draft, not latest; name "Pinned build dependencies (v2)"; published 2026-12-14T18:31:07Z; notes = the GPL/source text from E-0194. Exactly 3 assets, all state "uploaded", sizes and SHA-256 digests identical to run 49084031597's artifacts (E-0194): linux64 tar.xz 7,059,488 B 3b08ae0f…; win64 zip 12,747,341 B 6cbaf4eb…; source tar.gz 17,551,727 B 20e5576b….
+Decision: Sent the T04.1 Builder "continue with A.6–E", including the E-0194 ESPEAK_DATA_PATH rule (set on every espeak-ng child env, plus --path; verify_binary via a per-tool env/args field in deps.lock.json).
+Follow-up: wait for the T04.1 handoff (PR #29 ready for review).
