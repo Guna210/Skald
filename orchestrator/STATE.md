@@ -1,12 +1,12 @@
 # Orchestrator state — snapshot
 
-Last updated: 2026-12-14 (Asia/Colombo) · last entry: E-0198
+Last updated: 2026-12-15 (Asia/Colombo) · last entry: E-0199
 Current log file: `CONTEXT4.md` (E-0191 onward). Older: `CONTEXT3.md` (E-0118 … E-0190), `CONTEXT2.md` (E-0058 … E-0117), `CONTEXT.md` (E-0001 … E-0057). Grep the older files for history.
 
 ## Where the project is
 - **Phases 0–3 complete:** T00.1–T00.4 (E-0046), T01.1–T01.6 (E-0096), T02.1–T02.8 (E-0172), T03.1–T03.9 (E-0191). Phase 4: T04.1 merged (#29, E-0198).
 - `master` at `b96dcac` (PR #29 merge). Default branch `master`. Merge method: **normal merge** (E-0021) — never tell the owner to squash.
-- Open PRs: #30 T06.1 (round 1; head 7f69b33; SPEC.md conflict with master → REBASE-ONLY prompt issued E-0198; then a fresh Opus Reviewer + the owner's Windows `npm run dev` check). Builder was Antigravity/Gemini.
+- Open PRs: #30 T06.1 — rebased (head a92fcde, CI green, E-0199); **IN REVIEW (fresh Opus)** + **owner Windows `npm run dev` check pending**. Merge needs both. Builder was Antigravity/Gemini.
 - CI: ci.yml (core/worker/app on windows-latest + ubuntu-latest), catalog.yml (PRs on catalog/** + weekly), slow.yml (weekly + workflow_dispatch; real CPU smoke-pack install).
 - Releases/tags: `deps-v1` (Pre-release, 8 assets, verified E-0036); `deps-v2` (Pre-release, espeak-ng 1.52.0 ×3, verified E-0195). The next mirror tag is deps-v3. Milestones: none yet (M1 after T05.8).
 - Merged PRs: T00.1 #2 · T00.2 #3 · T00.3 #4 · T00.4 #5 · T01.1 #6 · T01.2 #7 · T02.1 #8 · T01.6 #9 · T01.4 #10 · T03.4 #11 · T01.5 #12 · T01.3 #13 · T02.2 #14 · T03.1 #15 · T03.5 #16 · T03.2 #17 · T02.3 #18 · T02.4 #19 · T02.5 #20 · T02.6 #21 · T03.3 #22 · T02.7 #23 · T03.6 #24 · T02.8 #25 · T03.7 #26 · T03.8 #27 · T03.9 #28 · T04.1 #29.
@@ -128,4 +128,4 @@ None. `core/requirements.lock` (B3) → owned by T09.1 (E-0193).
   - fetch_deps.py's redundant except classes (E-0031).
 
 ## Recommended next step
-T06.1: wait for the rebase report → Reviewer prompt (fresh Opus) + owner Windows check. Next tasks on request (E-0057): T04.2, T05.1.
+T06.1: wait for the Reviewer verdict and the owner's Windows check result (window shows "Skald" + "Version 0.1.0"; no %APPDATA%\Skald). Next tasks on request (E-0057): T04.2, T05.1.

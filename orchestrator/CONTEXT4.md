@@ -108,3 +108,19 @@ Decision: rebase-only prompt to the T06.1 Builder:
  - force-with-lease push, with no other changes;
  - report the new head and the CI result, confirming the Kokoro contract step still runs in the worker jobs and that the core and worker jobs set SKALD_SKIP_APP (after the ci.yml auto-merge).
 After that comes the Reviewer prompt (fresh Opus) and the owner's Windows check, in parallel.
+
+### E-0199 · 2026-12-15 (Asia/Colombo) · T06.1 · REVIEW-PROMPT + OWNER-ACTION
+Context: T06.1 Builder rebase report. PR #30 (Guna210/Skald) new head a92fcde, which contains master b96dcac; mergeable clean.
+Verified:
+ - range-diff: commits 1–2 identical (=); commit 3 differs only in SPEC.md context (master's T04.1 rows now precede the T06.1 rows);
+ - SPEC: both T04.1 and T06.1 ticked; the diff vs master adds exactly 5 Appendix 3 rows;
+ - ci.yml: SKALD_SKIP_APP "1" is job-level env on core and worker only (not workflow-level); the Kokoro contract steps are intact in both worker jobs; the app job has package-manager-cache: false and caches .cache/electron;
+ - dev-env.ps1 sets SKALD_DEV_DATA, ELECTRON_CACHE and electron_config_cache;
+ - check-runs on a92fcde: app, core and worker on ubuntu and windows all success.
+Decision:
+ - Reviewer prompt (fresh Claude Opus; the Builder was Antigravity/Gemini). FOCUS: Electron security (webPreferences, CSP prod vs dev, navigation and new-window guards, the openExternal allowlist including look-alike hosts), the preload surface, the userData redirect timing, the install-electron postinstall and electron_config_cache claim, exact pins and the licence audit, the scope (nothing from T06.2–T06.4), and the SKALD_SKIP_APP placement.
+ - Owner Windows check, in parallel, on the PR branch:
+   - dev-env.ps1, then `npm --prefix app ci`, then `npm --prefix app run dev`;
+   - success = a window showing "Skald" + "Version 0.1.0", and `Test-Path $env:APPDATA\Skald` is False;
+   - then switch back to master.
+ - Merge needs: Reviewer APPROVED + CI green + the owner's Windows check passing.
