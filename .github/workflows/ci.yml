@@ -200,7 +200,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: .cache/kokoro-models
-          key: kokoro-models-f3a290d384fb-bca610b8308e
+          key: kokoro-models-${{ hashFiles('catalog/catalog.json') }}
 
       - name: Fetch and SHA-verify Kokoro bundled files (Linux)
         if: runner.os == 'Linux'
