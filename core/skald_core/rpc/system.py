@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-import os
 import platform
 import subprocess
 from pathlib import Path
@@ -13,46 +12,18 @@ import numpy
 import pydantic
 
 from skald_core import __version__
+from skald_core.audio.ffmpeg import FFMPEG_BIN_BY_PLATFORM, _detect_platform, resolve_ffmpeg_path
 from skald_core.schemas import SystemInfo
 
 logger = logging.getLogger(__name__)
 
-FFMPEG_BIN_BY_PLATFORM: dict[str, str] = {
-    "win64": "bin/ffmpeg.exe",
-    "linux64": "bin/ffmpeg",
-}
 _FFMPEG_TIMEOUT_S = 5.0
 
-
-def _detect_platform() -> str | None:
-    sys_name = platform.system().lower()
-    arch = platform.machine().lower()
-    if sys_name == "windows" and arch in {"amd64", "x86_64", "x64"}:
-        return "win64"
-    if sys_name == "linux" and arch in {"x86_64", "amd64"}:
-        return "linux64"
-    return None
+__all__ = ["FFMPEG_BIN_BY_PLATFORM", "_detect_platform", "_resolve_ffmpeg_path", "get_system_info"]
 
 
 def _resolve_ffmpeg_path() -> Path | None:
-    env_ffmpeg = os.environ.get("SKALD_FFMPEG", "").strip()
-    if env_ffmpeg:
-        return Path(env_ffmpeg)
-
-    env_vendor = os.environ.get("SKALD_VENDOR", "").strip()
-    if not env_vendor:
-        return None
-
-    plat = _detect_platform()
-    if plat is None:
-        logger.warning(
-            "Unsupported platform for vendored ffmpeg lookup: %s/%s",
-            platform.system(),
-            platform.machine(),
-        )
-        return None
-
-    return Path(env_vendor) / "ffmpeg" / plat / FFMPEG_BIN_BY_PLATFORM[plat]
+    return resolve_ffmpeg_path(log=logger)
 
 
 def _probe_ffmpeg_version() -> str | None:
