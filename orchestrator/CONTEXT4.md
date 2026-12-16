@@ -152,3 +152,12 @@ Findings and decisions:
  - R1-5 [Nit] setPermissionRequestHandler deny-by-default + a will-attach-webview block → DEFER to T06.2.
  - NOTE → T09.2: package only the runtime dependencies (react, react-dom); the MPL-2.0 and CC-BY-4.0 packages are dev/build-only.
 The owner's Windows check already passed (E-0200), on app code that R1-1/R1-3 don't change. R1-2 touches navigation, so the Windows re-check is NOT required (CI covers both OSes); the round-2 Reviewer re-runs the xvfb launch.
+
+### E-0202 · 2026-12-16 (Asia/Colombo) · T06.1 · REVIEW-PROMPT (round 2)
+Context: T06.1 Builder round-2 handoff. PR #30 head 00203a6: one new commit on top of a92fcde (normal push), 5 files (+185/−52); contains master b96dcac; mergeable clean; check-runs app, core and worker on ubuntu and windows all success. 29 tests.
+ - R1-1: the plugin uses transformIndexHtml {order:'post'} returning a tag with injectTo 'head-prepend'. The built <head> pasted by the Builder has the CSP meta first, then charset, viewport, title, the module script and the CSS link; 732 bytes, so charset is within 1024. Vite escapes ' as &#39; in the attribute (decoded by the HTML parser before CSP applies). A real-build test was added.
+ - R1-2: one guardNavigation is registered on will-navigate, will-frame-navigate and will-redirect.
+ - R1-3: 2 rejection cases added.
+ - SPEC: +1 Appendix 3 row.
+Orchestrator note for the Reviewer: because the same handler runs on will-frame-navigate and will-redirect, an allowlisted-external redirect or a subframe navigation would also call shell.openExternal, without a user gesture. Judge whether those two events should only block (no openExternal), versus copying will-navigate exactly as the fix prompt literally said.
+Decision: round-2 prompt to the SAME Opus Reviewer session. The owner's Windows re-check is not needed (E-0201); the Builder's repeated "needs owner check" line is already satisfied by E-0200.

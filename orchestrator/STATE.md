@@ -1,12 +1,12 @@
 # Orchestrator state — snapshot
 
-Last updated: 2026-12-16 (Asia/Colombo) · last entry: E-0201
+Last updated: 2026-12-16 (Asia/Colombo) · last entry: E-0202
 Current log file: `CONTEXT4.md` (E-0191 onward). Older: `CONTEXT3.md` (E-0118 … E-0190), `CONTEXT2.md` (E-0058 … E-0117), `CONTEXT.md` (E-0001 … E-0057). Grep the older files for history.
 
 ## Where the project is
 - **Phases 0–3 complete:** T00.1–T00.4 (E-0046), T01.1–T01.6 (E-0096), T02.1–T02.8 (E-0172), T03.1–T03.9 (E-0191). Phase 4: T04.1 merged (#29, E-0198).
 - `master` at `b96dcac` (PR #29 merge). Default branch `master`. Merge method: **normal merge** (E-0021) — never tell the owner to squash.
-- Open PRs: #30 T06.1 — round 1 CHANGES REQUESTED (E-0201): fix R1-1 (CSP meta head-prepend + test), R1-2 (will-frame-navigate + will-redirect), R1-3 (2 test cases); round 2 → the same Opus Reviewer. Owner Windows check already PASSED (E-0200). Builder was Antigravity/Gemini.
+- Open PRs: #30 T06.1 — round 2 IN REVIEW (head 00203a6, CI green; R1-1..R1-3 fixed per the Builder; same Opus Reviewer, E-0202). Owner Windows check PASSED (E-0200). Builder was Antigravity/Gemini.
 - CI: ci.yml (core/worker/app on windows-latest + ubuntu-latest), catalog.yml (PRs on catalog/** + weekly), slow.yml (weekly + workflow_dispatch; real CPU smoke-pack install).
 - Releases/tags: `deps-v1` (Pre-release, 8 assets, verified E-0036); `deps-v2` (Pre-release, espeak-ng 1.52.0 ×3, verified E-0195). The next mirror tag is deps-v3. Milestones: none yet (M1 after T05.8).
 - Merged PRs: T00.1 #2 · T00.2 #3 · T00.3 #4 · T00.4 #5 · T01.1 #6 · T01.2 #7 · T02.1 #8 · T01.6 #9 · T01.4 #10 · T03.4 #11 · T01.5 #12 · T01.3 #13 · T02.2 #14 · T03.1 #15 · T03.5 #16 · T03.2 #17 · T02.3 #18 · T02.4 #19 · T02.5 #20 · T02.6 #21 · T03.3 #22 · T02.7 #23 · T03.6 #24 · T02.8 #25 · T03.7 #26 · T03.8 #27 · T03.9 #28 · T04.1 #29.
@@ -129,4 +129,4 @@ None. `core/requirements.lock` (B3) → owned by T09.1 (E-0193).
   - fetch_deps.py's redundant except classes (E-0031).
 
 ## Recommended next step
-T06.1: wait for the round-2 fix handoff → the same Opus Reviewer. Next tasks on request (E-0057): T04.2, T05.1.
+T06.1: wait for the round-2 verdict. Next tasks on request (E-0057): T04.2, T05.1.
