@@ -1,6 +1,12 @@
 import path from 'path'
 import { fileURLToPath } from 'url'
-import type { Event, WebContents, WebContentsWillNavigateEventParams } from 'electron'
+import type {
+  Event,
+  WebContents,
+  WebContentsWillFrameNavigateEventParams,
+  WebContentsWillNavigateEventParams,
+  WebContentsWillRedirectEventParams
+} from 'electron'
 import { openAllowedExternalUrl } from './external-urls'
 
 export type NavigationScope =
@@ -50,6 +56,14 @@ export type GuardedWebContents = Pick<WebContents, 'setWindowOpenHandler'> & {
     event: 'will-navigate',
     listener: (details: Event<WebContentsWillNavigateEventParams>) => void
   ): unknown
+  on(
+    event: 'will-frame-navigate',
+    listener: (details: Event<WebContentsWillFrameNavigateEventParams>) => void
+  ): unknown
+  on(
+    event: 'will-redirect',
+    listener: (details: Event<WebContentsWillRedirectEventParams>) => void
+  ): unknown
 }
 
 export function applyNavigationGuards(
@@ -62,10 +76,18 @@ export function applyNavigationGuards(
     return { action: 'deny' }
   })
 
-  webContents.on('will-navigate', (details) => {
+  const guardNavigation = (
+    details: Event<{
+      url: string
+    }>
+  ): void => {
     if (!isAllowedNavigationUrl(details.url, scope)) {
       details.preventDefault()
       void openAllowedExternalUrl(details.url, openExternal).catch(() => {})
     }
-  })
+  }
+
+  webContents.on('will-navigate', guardNavigation)
+  webContents.on('will-frame-navigate', guardNavigation)
+  webContents.on('will-redirect', guardNavigation)
 }

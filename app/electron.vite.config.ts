@@ -7,14 +7,25 @@ import { buildContentSecurityPolicy } from './src/main/csp'
 // Production builds inject a strict <meta> CSP fallback without frame-ancestors
 // (which Chromium ignores with a console warning inside <meta>). Dev builds rely on
 // the session.webRequest header in main so Vite HMR / React Fast Refresh remain dev-only.
-function productionCspMetaPlugin(): Plugin {
+export function productionCspMetaPlugin(): Plugin {
   return {
     name: 'skald-production-csp-meta',
     apply: 'build',
-    transformIndexHtml(html) {
-      const csp = buildContentSecurityPolicy({ isDev: false, forHttpHeader: false })
-      const metaTag = `    <meta http-equiv="Content-Security-Policy" content="${csp}" />\n`
-      return html.replace('</head>', `${metaTag}  </head>`)
+    transformIndexHtml: {
+      order: 'post',
+      handler() {
+        const csp = buildContentSecurityPolicy({ isDev: false, forHttpHeader: false })
+        return [
+          {
+            tag: 'meta',
+            attrs: {
+              'http-equiv': 'Content-Security-Policy',
+              content: csp
+            },
+            injectTo: 'head-prepend'
+          }
+        ]
+      }
     }
   }
 }

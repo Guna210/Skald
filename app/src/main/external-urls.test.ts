@@ -22,7 +22,9 @@ describe('external URL allowlist', () => {
 
   it.each([
     'http://github.com/Guna210/Skald',
+    'HTTP://github.com/x',
     'https://example.com',
+    'https://github.com./x',
     'https://github.com.evil.example/Skald',
     'https://evil-github.com/Skald',
     'https://notgithub.com/Skald',
