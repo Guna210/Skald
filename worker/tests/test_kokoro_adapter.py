@@ -202,6 +202,25 @@ def test_forbidden_packages_rejected(tmp_path: Path, monkeypatch: pytest.MonkeyP
         assert exc_info.value.kind == "adapter_unavailable"
         assert pkg in exc_info.value.message
 
+    # R1-4: corrupt non-UTF-8 or unreadable dist-info METADATA is skipped cleanly.
+    site_dir = tmp_path / "site_pkgs"
+    bad_dist_info = site_dir / "corrupt_pkg-0.1.dist-info"
+    bad_dist_info.mkdir(parents=True)
+    (bad_dist_info / "METADATA").write_bytes(b"Name: bad\xff\xfe\x80\x81\n")
+    monkeypatch.undo()
+    _setup_fake_espeak(tmp_path / "r14", monkeypatch)
+    monkeypatch.syspath_prepend(str(site_dir))
+    adapter.check_dependencies()
+
+    class _BrokenDist:
+        @property
+        def metadata(self) -> Any:
+            raise OSError("unreadable METADATA")
+
+    monkeypatch.setattr(importlib.metadata, "distributions", lambda: [_BrokenDist()])
+    monkeypatch.setattr(importlib.util, "find_spec", lambda _name: None)
+    adapter.check_dependencies()
+
 
 def test_load_enforces_allow_pickle_false_and_filters_cjk_voices(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch

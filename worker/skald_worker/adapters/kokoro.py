@@ -176,9 +176,13 @@ def _detect_platform() -> str | None:
 def _check_forbidden_packages() -> None:
     found: list[str] = []
     for dist in importlib.metadata.distributions():
-        if "Name" not in dist.metadata:
+        try:
+            meta = dist.metadata
+            raw_name = meta["Name"] if meta is not None and "Name" in meta else None
+        except (UnicodeDecodeError, OSError):
             continue
-        raw_name = dist.metadata["Name"]
+        if raw_name is None:
+            continue
         norm = _PEP503_RE.sub("-", raw_name).lower()
         if norm in _FORBIDDEN_PACKAGES:
             found.append(raw_name)

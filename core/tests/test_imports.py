@@ -1,5 +1,6 @@
 """Smoke tests verifying all runtime dependencies import and CLI basics work."""
 
+import ast
 import importlib.metadata
 import importlib.util
 import os
@@ -10,7 +11,12 @@ from typing import Any
 
 import pytest
 
-from skald_core.__main__ import FORBIDDEN_PACKAGES, check_forbidden_packages, main
+from skald_core.__main__ import (
+    FORBIDDEN_MODULES,
+    FORBIDDEN_PACKAGES,
+    check_forbidden_packages,
+    main,
+)
 
 
 def test_runtime_imports() -> None:
@@ -85,6 +91,73 @@ def test_no_forbidden_gpl_packages_installed(
     captured_mod = capsys.readouterr()
     assert captured_mod.out == ""
     assert "phonemizer" in captured_mod.err
+
+
+def test_corrupt_dist_info_metadata_is_skipped(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bad_dist_info = tmp_path / "corrupt_pkg-0.1.dist-info"
+    bad_dist_info.mkdir()
+    (bad_dist_info / "METADATA").write_bytes(b"Name: bad\xff\xfe\x80\x81\n")
+
+    env = dict(os.environ)
+    prev_pp = env.get("PYTHONPATH", "")
+    env["PYTHONPATH"] = f"{tmp_path}{os.pathsep}{prev_pp}" if prev_pp else str(tmp_path)
+    proc = subprocess.run(  # noqa: UP022
+        [sys.executable, "-m", "skald_core", "--version"],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        env=env,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert proc.stdout.strip() == "0.1.0"
+
+    class _BrokenDist:
+        @property
+        def metadata(self) -> Any:
+            raise OSError("unreadable METADATA")
+
+    monkeypatch.setattr(importlib.metadata, "distributions", lambda: [_BrokenDist()])
+    monkeypatch.setattr(importlib.util, "find_spec", lambda _name: None)
+    check_forbidden_packages()
+
+
+def _extract_kokoro_forbidden_via_ast(kokoro_path: Path) -> tuple[frozenset[str], tuple[str, ...]]:
+    tree = ast.parse(kokoro_path.read_text(encoding="utf-8"), filename=str(kokoro_path))
+    assignments: dict[str, ast.expr] = {}
+    for node in tree.body:
+        if isinstance(node, ast.Assign):
+            for target in node.targets:
+                if isinstance(target, ast.Name):
+                    assignments[target.id] = node.value
+        elif (
+            isinstance(node, ast.AnnAssign)
+            and isinstance(node.target, ast.Name)
+            and node.value is not None
+        ):
+            assignments[node.target.id] = node.value
+
+    pkg_node = assignments.get("_FORBIDDEN_PACKAGES")
+    assert isinstance(pkg_node, ast.Call)
+    assert isinstance(pkg_node.func, ast.Name) and pkg_node.func.id == "frozenset"
+    assert len(pkg_node.args) == 1
+    pkgs = frozenset(ast.literal_eval(pkg_node.args[0]))
+
+    mod_node = assignments.get("_FORBIDDEN_MODULES")
+    assert mod_node is not None
+    mods = tuple(ast.literal_eval(mod_node))
+    return pkgs, mods
+
+
+def test_core_and_worker_forbidden_package_lists_match() -> None:
+    repo_root = Path(__file__).resolve().parents[2]
+    kokoro_path = repo_root / "worker" / "skald_worker" / "adapters" / "kokoro.py"
+    worker_pkgs, worker_mods = _extract_kokoro_forbidden_via_ast(kokoro_path)
+    assert worker_pkgs == FORBIDDEN_PACKAGES
+    assert worker_mods == FORBIDDEN_MODULES
 
 
 def test_cli_version() -> None:
