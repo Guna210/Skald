@@ -161,3 +161,17 @@ Context: T06.1 Builder round-2 handoff. PR #30 head 00203a6: one new commit on t
  - SPEC: +1 Appendix 3 row.
 Orchestrator note for the Reviewer: because the same handler runs on will-frame-navigate and will-redirect, an allowlisted-external redirect or a subframe navigation would also call shell.openExternal, without a user gesture. Judge whether those two events should only block (no openExternal), versus copying will-navigate exactly as the fix prompt literally said.
 Decision: round-2 prompt to the SAME Opus Reviewer session. The owner's Windows re-check is not needed (E-0201); the Builder's repeated "needs owner check" line is already satisfied by E-0200.
+
+### E-0203 · 2026-12-16 (Asia/Colombo) · T06.1 · VERDICT
+Context: Reviewer (same Opus session) round 2 on PR #30 @00203a6: APPROVED, with 1 Minor.
+Verified by the Reviewer:
+ - no dependency or lockfile change; 29/29 tests; build OK;
+ - the CSP meta is the first element in <head>; &#39; is decoded by the parser;
+ - REAL Chromium enforcement on the built file: eval → EvalError, inline script blocked, external script refused, cross-host fetch blocked; the control with the meta stripped shows no enforcement;
+ - the dev build gets no meta (apply: 'build');
+ - the test fails when injectTo is reverted to 'head';
+ - R1-3 cases present.
+ - Electron 45.7.0 behaviour: a script-driven main-frame location.href fires only will-frame-navigate (main=true), not will-navigate, so there are no double opens; an injected iframe is blocked by CSP before any event fires.
+Findings and decisions:
+ - R2-1 [Minor] the shared guardNavigation also calls openExternal on will-frame-navigate/will-redirect, which are not gesture-bound; a script-driven location.href to github.com opens the browser. Not reachable in practice (local content only, strict CSP, a single allowlisted host, no network redirects under file://). → DEFER to T06.2. Only top-level user navigation and window.open may open the browser: an openAllowed flag, block-only for will-redirect, and block-only for will-frame-navigate when !details.isMainFrame. Because Electron 45 routes script-driven main-frame navigations through will-frame-navigate (main=true), T06.2 must decide deliberately whether main-frame will-frame-navigate may open the browser, and test it.
+Decision: told the owner to merge PR #30 (normal merge; CI green on 00203a6; owner Windows check passed E-0200). After the merge: available T04.2, T05.1, T06.2 (T06.1 + T01.3).

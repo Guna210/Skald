@@ -1,18 +1,18 @@
 # Orchestrator state — snapshot
 
-Last updated: 2026-12-16 (Asia/Colombo) · last entry: E-0202
+Last updated: 2026-12-16 (Asia/Colombo) · last entry: E-0203
 Current log file: `CONTEXT4.md` (E-0191 onward). Older: `CONTEXT3.md` (E-0118 … E-0190), `CONTEXT2.md` (E-0058 … E-0117), `CONTEXT.md` (E-0001 … E-0057). Grep the older files for history.
 
 ## Where the project is
 - **Phases 0–3 complete:** T00.1–T00.4 (E-0046), T01.1–T01.6 (E-0096), T02.1–T02.8 (E-0172), T03.1–T03.9 (E-0191). Phase 4: T04.1 merged (#29, E-0198).
 - `master` at `b96dcac` (PR #29 merge). Default branch `master`. Merge method: **normal merge** (E-0021) — never tell the owner to squash.
-- Open PRs: #30 T06.1 — round 2 IN REVIEW (head 00203a6, CI green; R1-1..R1-3 fixed per the Builder; same Opus Reviewer, E-0202). Owner Windows check PASSED (E-0200). Builder was Antigravity/Gemini.
+- Open PRs: #30 T06.1 **APPROVED round 2 (E-0203) → owner merging** (head 00203a6, CI green, Windows check passed).
 - CI: ci.yml (core/worker/app on windows-latest + ubuntu-latest), catalog.yml (PRs on catalog/** + weekly), slow.yml (weekly + workflow_dispatch; real CPU smoke-pack install).
 - Releases/tags: `deps-v1` (Pre-release, 8 assets, verified E-0036); `deps-v2` (Pre-release, espeak-ng 1.52.0 ×3, verified E-0195). The next mirror tag is deps-v3. Milestones: none yet (M1 after T05.8).
 - Merged PRs: T00.1 #2 · T00.2 #3 · T00.3 #4 · T00.4 #5 · T01.1 #6 · T01.2 #7 · T02.1 #8 · T01.6 #9 · T01.4 #10 · T03.4 #11 · T01.5 #12 · T01.3 #13 · T02.2 #14 · T03.1 #15 · T03.5 #16 · T03.2 #17 · T02.3 #18 · T02.4 #19 · T02.5 #20 · T02.6 #21 · T03.3 #22 · T02.7 #23 · T03.6 #24 · T02.8 #25 · T03.7 #26 · T03.8 #27 · T03.9 #28 · T04.1 #29.
 
 ## Available, not started (prompt only when the owner asks; E-0057)
-- **T04.2** (intelligibility harness; carries T04.1 R1-1…R1-7 + notes, see below) and **T05.1** (voice library; deps T03.8/T01.5/T00.3 already met — CORRECTION E-0197). T06.2 after T06.1.
+- **T04.2** (intelligibility harness; carries T04.1 R1-1…R1-7 + notes, see below) and **T05.1** (voice library; deps T03.8/T01.5/T00.3 already met — CORRECTION E-0197). **T06.2** once #30 merges (T06.1 + T01.3).
 - Next unlocks: T04.3 ← T04.2 (+T03.8, T03.6, T03.5); T04.4–T04.7 ← T04.3; T05.2/T05.3 ← T05.1; T06.2 ← T06.1 + T01.3; T05.8 needs T04.1.
 
 ## Waiting on the owner
@@ -97,7 +97,7 @@ None. `core/requirements.lock` (B3) → owned by T09.1 (E-0193).
   - keep the BrowserWindow options (transparent, backgroundMaterial, frame) easy to change for Liquid Glass (E-0165);
   - setup-node@v7 package-manager-cache vs the .cache/npm step (E-0044);
   - `npm ci` will run inside the core/worker CI jobs once app/package-lock.json exists (E-0041).
-- **T06.2:** setPermissionRequestHandler deny-by-default + a will-attach-webview block (T06.1 R1-5, E-0201). core.ts passes SKALD_STORAGE_DIR only when the user chose a storage folder (F1, E-0071); it passes SKALD_DATA_DIR (userData) (E-0119).
+- **T06.2:** navigation: only top-level user navigation and window.open may call openExternal; will-redirect and subframe will-frame-navigate are block-only (an openAllowed flag); Electron 45 sends script-driven main-frame navigations through will-frame-navigate (main=true), so decide and test that case (T06.1 R2-1, E-0203). setPermissionRequestHandler deny-by-default + a will-attach-webview block (T06.1 R1-5, E-0201). core.ts passes SKALD_STORAGE_DIR only when the user chose a storage folder (F1, E-0071); it passes SKALD_DATA_DIR (userData) (E-0119).
 - **T06.3:** ipcMain handlers check event.senderFrame / origin, with the pattern set once for real RPC (T06.1 R1-4, E-0201). ProjectManifest allows extra keys; the UI ignores unknown keys and never sends them back modified (E-0088).
 - **T06.x / T07.1:** a book.import job writes to the project root captured at submit; switching projects mid-import still lands the book in the old project (E-0159).
 - **T07.1:** recent.json must be a JSON array of objects with at least "path" (an absolute project folder); the core reads it for model pins (E-0157).
@@ -129,4 +129,4 @@ None. `core/requirements.lock` (B3) → owned by T09.1 (E-0193).
   - fetch_deps.py's redundant except classes (E-0031).
 
 ## Recommended next step
-T06.1: wait for the round-2 verdict. Next tasks on request (E-0057): T04.2, T05.1.
+Owner merges #30. Then the available tasks, on request (E-0057): T04.2, T05.1, T06.2.
