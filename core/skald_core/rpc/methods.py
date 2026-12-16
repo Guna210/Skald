@@ -27,6 +27,8 @@ from skald_core.schemas import (
     LicenseAcceptResult,
     SystemInfo,
 )
+from skald_core.voices.rpc import register as register_voice_methods
+from skald_core.workers.manager import WorkerManager
 
 
 class JobIdParams(BaseModel):
@@ -103,9 +105,14 @@ class LicenseAcceptParams(BaseModel):
     license_url: str = Field(min_length=1)
 
 
-def register_all(server: RpcServer, job_manager: JobManager | None = None) -> JobManager:
+def register_all(
+    server: RpcServer,
+    job_manager: JobManager | None = None,
+    worker_manager: WorkerManager | None = None,
+) -> JobManager:
     """Register all core RPC methods and shutdown hooks on `server`."""
     manager = JobManager(notify_fn=server.notify) if job_manager is None else job_manager
+    workers = WorkerManager() if worker_manager is None else worker_manager
 
     server.register("system.info", get_system_info, result_model=SystemInfo)
     server.register("system.hardware", probe_hardware, result_model=HardwareInfo)
@@ -122,6 +129,7 @@ def register_all(server: RpcServer, job_manager: JobManager | None = None) -> Jo
     )
     project_store = register_project_methods(server)
     register_book_methods(server, project_store, manager)
+    register_voice_methods(server, manager, workers)
     server.register(
         "models.install",
         lambda p: JobRef(
@@ -178,5 +186,6 @@ def register_all(server: RpcServer, job_manager: JobManager | None = None) -> Jo
     server.register("job.resume", lambda p: manager.resume(p.job_id), JobIdParams, JobStatus)
     server.register("job.status", lambda p: manager.status(p.job_id), JobIdParams, JobStatus)
     server.add_shutdown_hook(manager.shutdown)
+    server.add_shutdown_hook(workers.shutdown)
 
     return manager
