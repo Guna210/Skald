@@ -175,3 +175,36 @@ Verified by the Reviewer:
 Findings and decisions:
  - R2-1 [Minor] the shared guardNavigation also calls openExternal on will-frame-navigate/will-redirect, which are not gesture-bound; a script-driven location.href to github.com opens the browser. Not reachable in practice (local content only, strict CSP, a single allowlisted host, no network redirects under file://). → DEFER to T06.2. Only top-level user navigation and window.open may open the browser: an openAllowed flag, block-only for will-redirect, and block-only for will-frame-navigate when !details.isMainFrame. Because Electron 45 routes script-driven main-frame navigations through will-frame-navigate (main=true), T06.2 must decide deliberately whether main-frame will-frame-navigate may open the browser, and test it.
 Decision: told the owner to merge PR #30 (normal merge; CI green on 00203a6; owner Windows check passed E-0200). After the merge: available T04.2, T05.1, T06.2 (T06.1 + T01.3).
+
+### E-0204 · 2026-12-16 (Asia/Colombo) · T06.1 + T04.2 + T05.1 · MERGED + TASK-ASSIGNED
+Context: Owner: "Merged #30. give me the prompts for T04.2 and T05.1."
+ - master is now 9e34144 = "Merge pull request #30 from Guna210/task/T06.1-electron-scaffold" (normal merge). T06.1 DONE. No open PRs.
+ - Available: T04.2, T05.1, T06.2.
+ - Checked on master: selftest/passages/ holds only .gitkeep; there is no cpu-models.yml yet; rpc/system.py has _resolve_ffmpeg_path (SKALD_FFMPEG / SKALD_VENDOR); WorkerManager has load/voices/synthesize; the fake adapter declares presets, blend and clone; B6 worker.hello has no clone-reference requirements.
+Builders: any strong non-Opus agent (the owner has been using Antigravity); Reviewers will be fresh Opus for both (thresholds/licences; consent and untrusted audio input).
+Decisions in the prompts (the Builders record them in Appendix 3 / docs/defaults.md):
+ - T04.2:
+   - Kokoro is non-deterministic (E-0197), so the first measurement is N=5 runs per passage. Proposed max WER = max(worst + 0.05, worst × 1.5), rounded up to 0.01. The Builder may argue for another margin; the Orchestrator approves ([REVIEW]).
+   - The duration-ratio band stays C1.4's 0.5–2.0, with a reference chars/s per checkpoint/voice/language recorded from the first run.
+   - The Whisper size is fixed per language (the Builder proposes; the CI English check must fit 60 s). Pin the faster-whisper model repos by HF revision, and cache them in CI.
+   - av decode bug (E-0196): prefer a compatible av pin; otherwise decode with our bundled ffmpeg to 16 kHz mono f32. No new resampler dependency.
+   - The C1.4 QC goes in a shared module (skald_core/audio/qc.py or similar) so that T05.5 reuses it.
+   - Passages are ORIGINAL-language public-domain works (no modern translations), with sources listed.
+   - The normalizer keeps numbers as written (spec), so mismatches such as "7" vs "seven" count; never normalise them away to improve the score.
+   - If the Builder's network blocks huggingface.co, stop and ask.
+   - Carries: E-0197 R1-1…R1-7, the T09.1 requirements.lock text and the defaults.md Kokoro lines.
+ - T05.1:
+   - Protocol: clone-capable adapters declare `clone_reference: {sample_rate, min_seconds, max_seconds}` in worker.hello (default 5–30 s). The fake adapter declares it, and the contract suite checks it. Record in B6.
+   - Clone import:
+     - local file only: reject any URL scheme; the path must be an existing regular file;
+     - ffmpeg (via the existing resolver) → mono at the declared rate;
+     - trim leading/trailing silence at −50 dBFS (C1.4's silence level);
+     - check the length after trimming;
+     - loudnorm to −18 LUFS / −3 dBTP (C1.5's target);
+     - consent: true is required, and the profile records {granted, at (UTC), statement "I have the right to use this voice"};
+     - the reference is stored at <userData>/voices/<id>/reference.wav.
+   - Every voice (preset, blend or clone) is a profile, so voices.preview takes a voice_id plus a language. The preview goes to <userData>/voices/<id>/preview.wav, and calibration = {language, chars_per_second, sample_text} is stored on the profile. Sample sentences per language live in one module; an unknown language → INVALID_PARAMS.
+   - voices.list = library + presets of installed checkpoints, cached per (model, checkpoint, revision, adapter_version) under <userData>/voices/presets/. On a miss, worker.voices is called through WorkerManager.
+   - WorkerManager caller rules (E-0144, E-0175): one in-flight call; cancel = terminate; device from the fit. The T03.8 carries apply if manager.py is touched.
+   - Atomic writes; v_ + 8 alphanumerics for ids (B9).
+ - Both PRs append to Appendix 3 (and maybe defaults.md), so whichever merges second gets a rebase-only prompt.
