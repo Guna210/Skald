@@ -447,3 +447,43 @@ def test_real_vendored_espeak_g2p_seven_languages_and_spaces_path(
     # Sanity-check pure E2M conversions do not leave tie bars.
     assert "^" not in _apply_e2m_fallback("hˈa^ɪd", british=False)
     assert "^" not in _apply_e2m_non_en("(es)a^ɪ-b")
+
+
+def test_espeak_batch_replaces_nul_bytes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _setup_fake_espeak(tmp_path, monkeypatch)
+    adapter = KokoroAdapter()
+    adapter.check_dependencies()
+
+    captured_inputs: list[str] = []
+
+    def fake_run(cmd: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        payload = str(kwargs["input"])
+        captured_inputs.append(payload)
+        assert "\x00" not in payload
+        lines = ["p k t m n s", "həloʊ wɜːld", "p k t m n s", "sɛkənd", "p k t m n s"]
+        return subprocess.CompletedProcess(cmd, 0, stdout="\n".join(lines) + "\n", stderr="")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    groups = adapter._run_espeak_batch(["hello\x00world", "second"], "en-us")
+    assert len(groups) == 2
+    assert len(captured_inputs) == 1
+    assert "hello world" in captured_inputs[0]
+
+    # Exercise real vendored espeak-ng binary when available (used to fail alignment on NUL).
+    monkeypatch.undo()
+    plat = _detect_platform()
+    if plat is None:
+        return
+    bin_name = "espeak-ng.exe" if plat == "win64" else "espeak-ng"
+    vendored_dir = _REPO_ROOT / "vendor" / "espeak-ng" / plat
+    if not (vendored_dir / bin_name).is_file():
+        return
+    monkeypatch.setenv("SKALD_ESPEAK_NG", str(vendored_dir / bin_name))
+    monkeypatch.setenv("SKALD_ESPEAK_DATA_PATH", str(vendored_dir / "espeak-ng-data"))
+    real_adapter = KokoroAdapter()
+    real_adapter.check_dependencies()
+    real_groups = real_adapter._run_espeak_batch(["hello\x00world", "second"], "en-us")
+    assert len(real_groups) == 2
+    assert all(g.strip() for g in real_groups)
+    fr_phonemes = real_adapter._phonemize("bonjour\x00monde, salut !", "fr")
+    assert fr_phonemes.strip()

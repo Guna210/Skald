@@ -351,7 +351,12 @@ class KokoroAdapter(Adapter):
             return []
         exe, data_dir = self._get_espeak_paths()
         escaped = [
-            it.replace("\r", " ").replace("\n", " ").replace("[[", "[").replace("]]", "]").strip()
+            it.replace("\x00", " ")
+            .replace("\r", " ")
+            .replace("\n", " ")
+            .replace("[[", "[")
+            .replace("]]", "]")
+            .strip()
             for it in items
         ]
         # Blank-line sentinel clauses keep batch alignment exact across internal clause breaks.
