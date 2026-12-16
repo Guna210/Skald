@@ -14,7 +14,7 @@ from typing import Any, ClassVar
 import numpy as np
 import pytest
 import soundfile as sf
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from skald_worker.adapters import ADAPTER_VERSIONS
 from skald_worker.adapters.fake import FakeAdapter
@@ -29,6 +29,7 @@ from skald_worker.protocol import (
     AudioResult,
     BlendVoiceSpec,
     Capability,
+    CloneReferenceSpec,
     CloneVoiceSpec,
     LoadResult,
     PresetVoiceSpec,
@@ -665,3 +666,39 @@ def test_contract_suite_torch_and_gpu_markers() -> None:
     )
     assert gpu_excluded.returncode in (0, 5), gpu_excluded.stdout + gpu_excluded.stderr
     assert "test_hello_contract" not in gpu_excluded.stdout
+
+
+def test_clone_reference_spec_validation_and_hello() -> None:
+    default_spec = CloneReferenceSpec(sample_rate=16000)
+    assert default_spec.sample_rate == 16000
+    assert default_spec.min_seconds == 5.0
+    assert default_spec.max_seconds == 30.0
+
+    for bad_payload in (
+        {"sample_rate": 0},
+        {"sample_rate": -1},
+        {"sample_rate": 24000, "min_seconds": 0.0},
+        {"sample_rate": 24000, "max_seconds": -1.0},
+        {"sample_rate": 24000, "min_seconds": 15.0, "max_seconds": 10.0},
+        {"sample_rate": 24000, "min_seconds": float("nan")},
+        {"sample_rate": 24000, "max_seconds": float("inf")},
+        {"sample_rate": 24000, "extra": 1},
+    ):
+        with pytest.raises(ValidationError):
+            CloneReferenceSpec.model_validate(bad_payload)
+
+    fake_server, _ = _make_server(adapter=FakeAdapter())
+    fake_hello = fake_server.handle_line('{"jsonrpc":"2.0","id":1,"method":"worker.hello"}')
+    assert fake_hello is not None
+    assert fake_hello["result"]["clone_reference"] == {
+        "sample_rate": 24000,
+        "min_seconds": 5.0,
+        "max_seconds": 30.0,
+    }
+
+    non_clone_server, _ = _make_server(adapter=_NoDesignAdapter())
+    non_clone_hello = non_clone_server.handle_line(
+        '{"jsonrpc":"2.0","id":2,"method":"worker.hello"}'
+    )
+    assert non_clone_hello is not None
+    assert non_clone_hello["result"]["clone_reference"] is None

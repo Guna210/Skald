@@ -320,7 +320,7 @@ Workers speak JSON-RPC 2.0 over stdio with the same rules as the core (B8: nothi
 
 | Method | Purpose |
 |---|---|
-| `worker.hello` | → `{ adapter, adapter_version, worker_version, python, torch?, device_options: ["cpu","cuda:0",…], capabilities, max_chars, languages, deterministic_cpu, params_schema }` |
+| `worker.hello` | → `{ adapter, adapter_version, worker_version, python, torch?, device_options: ["cpu","cuda:0",…], capabilities, max_chars, languages, deterministic_cpu, params_schema, clone_reference?: { sample_rate, min_seconds, max_seconds } }` |
 | `worker.load` | `{ checkpoint_id, files_dir, device, dtype?, threads? }` → loads the model; reports peak memory after load. dtype `auto` = bfloat16 where supported, else float16 on CUDA, float32 on CPU. |
 | `worker.voices` | → preset voices for the loaded checkpoint (id, display name, language, gender if given upstream) |
 | `worker.synthesize` | `{ text, language, voice: VoiceSpec, params, seed, out_path }` → writes a mono WAV at the model's native rate; returns `{ sample_rate, duration_s, rtf, peak_vram_mb? }` |
@@ -329,7 +329,7 @@ Workers speak JSON-RPC 2.0 over stdio with the same rules as the core (B8: nothi
 
 `VoiceSpec` is one of `{ kind: "preset", id }`, `{ kind: "blend", parts: [{id, weight}] }`, `{ kind: "clone", reference_wav, reference_text? }`, plus an optional `style` object validated against the adapter's declared parameter schema (e.g. Chatterbox `exaggeration`, `cfg_weight`; Qwen `instruct`).
 
-Every adapter declares: capabilities, parameter schema with defaults and ranges, `max_chars`, supported languages, and whether output is deterministic for a fixed seed on CPU.
+Every adapter declares: capabilities, parameter schema with defaults and ranges, `max_chars`, supported languages, and whether output is deterministic for a fixed seed on CPU. Clone-capable adapters also declare `clone_reference: { sample_rate, min_seconds, max_seconds }` (optional for adapters without `"clone"`; default bounds are 5 and 30 s).
 
 There is no `worker.cancel` method: the core cancels an active synthesis by terminating the worker process and restarting it lazily (T03.8). `worker.synthesize` and `worker.design_sample` write to a temporary file in `out_path`'s directory and `os.replace` it into place so a kill never leaves a partial WAV at `out_path`.
 
