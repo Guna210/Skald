@@ -84,10 +84,14 @@ if [ -f "$REPO_ROOT/worker/pyproject.toml" ]; then
   (cd "$REPO_ROOT" && "$VENV_PYTHON" -m pip install -e worker)
 fi
 
-# 7. If app/package-lock.json exists, npm ci in app/
+# 7. If app/package-lock.json exists, npm ci in app/ (unless skipped in CI core/worker jobs)
 if [ -f "$REPO_ROOT/app/package-lock.json" ]; then
-  echo "Running npm ci in app/..."
-  (cd "$REPO_ROOT/app" && npm ci)
+  if [ "${SKALD_SKIP_APP:-0}" = "1" ]; then
+    echo "Skipping npm ci in app/ (SKALD_SKIP_APP=1)."
+  else
+    echo "Running npm ci in app/..."
+    (cd "$REPO_ROOT/app" && npm ci)
+  fi
 fi
 
 # 8. If scripts/deps.lock.json exists, run scripts/fetch_deps.py

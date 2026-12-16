@@ -175,5 +175,5 @@ Filled in by later tasks as the tooling appears.
 | Validate the catalog | `core\.venv\Scripts\python -m skald_core.catalog.validate catalog\catalog.json` | `core/.venv/bin/python -m skald_core.catalog.validate catalog/catalog.json` |
 | Regenerate pack lockfiles | `core\.venv\Scripts\python scripts\make_locks.py` (add `--check` in CI) | `core/.venv/bin/python scripts/make_locks.py` (add `--check` in CI) |
 | Run the self-test (CPU) | *(added by T04.3)* | *(added by T04.3)* |
-| Run app tests | *(added by T06.1)* | *(added by T06.1)* |
+| Run app tests | `npm --prefix app test` | `npm --prefix app test` |
 | Regenerate TypeScript types | *(added by T06.3)* | *(added by T06.3)* |

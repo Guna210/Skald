@@ -30,21 +30,21 @@ To free space without deleting the repository, delete the folder you no longer n
 
 ## The installed app's data
 
-The installed app keeps downloaded models, engine packs and saved voices in its user-data folder, not in the repository:
+The installed app keeps settings, caches, saved voices and logs in its Electron `userData` folder, not in the repository (during development, `scripts/dev-env.*` sets `SKALD_DEV_DATA` so dev runs write to `.cache/devdata/` instead of touching these folders):
 
 | OS | Folder |
 |---|---|
 | Windows | `%APPDATA%\Skald` |
 | macOS | `~/Library/Application Support/Skald` |
-| Linux | `~/.config/Skald` |
+| Linux | `~/.config/Skald` (or `$XDG_CONFIG_HOME/Skald`) |
 
-It contains `models/`, `packs/`, `uv-cache/`, `voices/`, `logs/` and settings files. To delete everything the app downloaded, close the app and delete that folder. If you moved model storage with Settings → "Model storage folder", delete that folder as well. Your audiobook projects are separate folders you chose yourself; the app never deletes them.
+It contains `settings.json`, `recent.json`, `licenses.json`, `catalog.cache.json`, `voices/` and `logs/`. Downloaded models, engine packs and `uv-cache/` live in the model storage folder (by default `%LOCALAPPDATA%\Skald` on Windows and `~/.local/share/Skald` or `$XDG_DATA_HOME/Skald` on Linux; or whichever folder you picked in Settings → "Model storage folder"). To delete everything the app saved, close the app and delete those folders. Your audiobook projects are separate folders you chose yourself; the app never deletes them.
 
 ## Full removal
 
 1. Close Skald.
 2. Delete the repository folder (this removes everything under "Project-local items").
 3. Uninstall the Skald app (Windows "Apps & features"; Linux: remove the `.deb` with your package manager, or delete the AppImage).
-4. Delete the app's data folder (table above), plus the model storage folder if you moved it.
+4. Delete the app's `userData` folder (table above) and its model storage folder (`%LOCALAPPDATA%\Skald` / `~/.local/share/Skald`, or the custom folder from Settings).
 5. Delete any audiobook project folders you no longer want.
 6. If you no longer need them for anything else, uninstall the global tools: Git, Python, Node.js, your editor and any agent command-line tools.
