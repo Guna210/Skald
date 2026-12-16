@@ -6,7 +6,7 @@ Bundled CPU-first neural text-to-speech model (`Kokoro-82M` v1.0) running inside
 
 | Component | Version / Tag | License | Commercial use | How Skald uses it | Source / link |
 |---|---|---|---|---|---|
-| Kokoro-82M weights (`kokoro-v1.0.fp16.onnx`, `voices-v1.0.bin`) | `model-files-v1.1` | **Apache-2.0** | Yes | Bundled ONNX graph & `.npz` voice embeddings loaded with `allow_pickle=False` | Weights: [hexgrad/kokoro LICENSE](https://github.com/hexgrad/kokoro/blob/main/LICENSE) · Assets: [thewh1teagle/kokoro-onnx `model-files-v1.1`](https://github.com/thewh1teagle/kokoro-onnx/releases/tag/model-files-v1.1) |
+| Kokoro-82M weights (`kokoro-v1.0.fp16.onnx`, `voices-v1.0.bin`) | `model-files-v1.1` | **Apache-2.0** | Yes | Bundled ONNX graph & `.npz` voice embeddings loaded with `allow_pickle=False` | Weights: [hexgrad/Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) · Assets: [thewh1teagle/kokoro-onnx `model-files-v1.1`](https://github.com/thewh1teagle/kokoro-onnx/releases/tag/model-files-v1.1) |
 | Mirrored inference call (`KokoroAdapter._run_ort_tokens`) | `0.6.1` | **MIT** | Yes | Thin `onnxruntime.InferenceSession` call mirrored with attribution; `kokoro-onnx` itself is never imported (G-K1) | [thewh1teagle/kokoro-onnx](https://github.com/thewh1teagle/kokoro-onnx) |
 | `misaki` + copied `E2M`/`e2m` mappings | `0.9.4` | **Apache-2.0** | Yes | Plain `misaki.en.G2P` for English; `EspeakFallback.E2M` & `EspeakG2P.e2m` copied into `kokoro.py` with attribution (`misaki.espeak` never imported, G-K2) | [hexgrad/misaki](https://github.com/hexgrad/misaki) |
 | `spacy` & `en_core_web_sm` | `3.8.21` / `3.8.0` | **MIT** | Yes | English POS tagging for `misaki.en`; runtime download disabled | [explosion/spaCy](https://github.com/explosion/spaCy) |
