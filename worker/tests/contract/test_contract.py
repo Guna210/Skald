@@ -24,6 +24,7 @@ Example (running from the core venv against an installed engine pack):
 from __future__ import annotations
 
 import json
+import math
 import subprocess
 import time
 from pathlib import Path
@@ -165,6 +166,22 @@ def test_hello_contract(
     assert isinstance(hello["deterministic_cpu"], bool)
     assert isinstance(hello["params_schema"], dict)
     assert "properties" in hello["params_schema"]
+
+    clone_ref = hello.get("clone_reference")
+    if "clone" in hello["capabilities"]:
+        assert isinstance(clone_ref, dict), "Clone-capable adapter must declare clone_reference"
+        sample_rate = clone_ref.get("sample_rate")
+        min_seconds = clone_ref.get("min_seconds")
+        max_seconds = clone_ref.get("max_seconds")
+        assert isinstance(sample_rate, int) and not isinstance(sample_rate, bool)
+        assert sample_rate > 0
+        assert isinstance(min_seconds, (int, float)) and not isinstance(min_seconds, bool)
+        assert isinstance(max_seconds, (int, float)) and not isinstance(max_seconds, bool)
+        assert math.isfinite(min_seconds) and min_seconds > 0.0
+        assert math.isfinite(max_seconds) and max_seconds > 0.0
+        assert min_seconds <= max_seconds
+    else:
+        assert clone_ref is None
 
     shutdown_resp = worker_client.call("worker.shutdown")
     assert shutdown_resp["result"] == {"ok": True}
