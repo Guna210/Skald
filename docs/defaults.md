@@ -36,6 +36,7 @@ Every default from `SPEC.md` C1, each with a one-line rationale. Tasks that impl
 - **dtype:** `auto` (SPEC B6). *Rationale: each adapter knows its model's safe precision.*
 - **CPU threads:** all physical cores (Settings can lower it). *Rationale: fastest default; the user can leave headroom.*
 - **Speed:** 1.0 (range 0.5–2.0, only for adapters that support it). *Rationale: the model's natural pace; the range is what models handle without artifacts.*
+- **Kokoro defaults (`max_chars` / `speed`):** `max_chars` = **350**, `speed` = **1.0** (range **0.5–2.0**). *Rationale: 350 characters keeps most prose under Kokoro's 510-phoneme-token ONNX window while the adapter splits digit-heavy chunks internally, and speed 1.0 (range 0.5–2.0) preserves natural Kokoro prosody without synthesis artifacts.*
 
 ## C1.4 Per-chunk quality checks (in the app)
 
