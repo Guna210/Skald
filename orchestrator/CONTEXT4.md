@@ -124,3 +124,14 @@ Decision:
    - success = a window showing "Skald" + "Version 0.1.0", and `Test-Path $env:APPDATA\Skald` is False;
    - then switch back to master.
  - Merge needs: Reviewer APPROVED + CI green + the owner's Windows check passing.
+
+### E-0200 · 2026-12-16 (Asia/Colombo) · T06.1 · OWNER-ACTION (Windows check PASSED)
+Context: the owner ran the Windows check on the laptop (Windows 10 22H2, build 19045.5011) in WezTerm.
+ - The first attempt was in cmd.exe ('.' not recognized). My E-0199 steps said PowerShell but didn't say how to start it.
+ - Re-run in Windows PowerShell on branch task/T06.1-electron-scaffold (a92fcde): dev-env.ps1 → `npm --prefix app ci` → `npm --prefix app run dev`.
+Result (screenshot):
+ - the electron-vite dev server started on localhost:5173, then "starting electron app...";
+ - a framed window titled "Skald" opened, showing "Skald" and "Version 0.1.0" centred on a plain white background;
+ - `Test-Path $env:APPDATA\Skald` → False, so the dev run wrote nothing to %APPDATA%.
+Decision: the T06.1 acceptance criterion "npm run dev opens the window on Windows" is MET. Merge now waits only on the Reviewer verdict.
+Note for future owner steps: say explicitly "type `powershell` first" (WezTerm defaults to cmd.exe on this laptop).
