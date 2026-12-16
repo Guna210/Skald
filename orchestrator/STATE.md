@@ -1,6 +1,6 @@
 # Orchestrator state — snapshot
 
-Last updated: 2026-12-16 (Asia/Colombo) · last entry: E-0204
+Last updated: 2026-12-16 (Asia/Colombo) · last entry: E-0205
 Current log file: `CONTEXT4.md` (E-0191 onward). Older: `CONTEXT3.md` (E-0118 … E-0190), `CONTEXT2.md` (E-0058 … E-0117), `CONTEXT.md` (E-0001 … E-0057). Grep the older files for history.
 
 ## Where the project is
@@ -111,6 +111,7 @@ None. `core/requirements.lock` (B3) → owned by T09.1 (E-0193).
 - **T09.1:**
   - the frozen core needs catalog/catalog.json and worker/skald_worker/adapters/__init__.py as data files (E-0119);
   - num2words as plain .py outside the PYZ, with a smoke check (G-K5);
+  - EXCLUDE the dev-only verify dependencies (faster_whisper, av [bundles GPL x264/x265], ctranslate2, tokenizers, huggingface_hub); the smoke test checks they are absent (E-0205);
   - the espeak-ng exe + data (+ libespeak-ng.dll + the VC runtime next to the exe on Windows) (G-K3);
   - never package test fixtures (E-0060);
   - exclude vendor/*/.tmp-*, .old-*, vendor/.downloads, ffplay/doc/man (E-0027).

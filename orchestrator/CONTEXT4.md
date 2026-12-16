@@ -208,3 +208,21 @@ Decisions in the prompts (the Builders record them in Appendix 3 / docs/defaults
    - WorkerManager caller rules (E-0144, E-0175): one in-flight call; cancel = terminate; device from the fit. The T03.8 carries apply if manager.py is touched.
    - Atomic writes; v_ + 8 alphanumerics for ids (B9).
  - Both PRs append to Appendix 3 (and maybe defaults.md), so whichever merges second gets a rebase-only prompt.
+
+### E-0205 · 2026-12-16 (Asia/Colombo) · T04.2 · QUESTION + ANSWER
+Context: T04.2 Builder Q1 (blocked).
+ - faster-whisper 1.2.1 (MIT) requires av>=11 and imports av at top level. Every av PyPI wheel (12, 14.2, 16.1, 18.1.1; Linux + Windows) bundles pyav-ffmpeg shared libraries linked to libx264/libx265 (GPL-2.0+), so decoding with our ffmpeg can't stop av from loading.
+ - av 18.1.1 is the last version accepting metadata_errors (cp311-abi3 wheels for 3.12 on both OSes).
+ - The other transitive dependencies are non-GPL. ctranslate2 bundles libgomp (GPL-3.0 with the GCC Runtime Library Exception) on Linux and libiomp5md.dll + cudnn64_9.dll on Windows.
+ - Options: (a) dev-extra only + a record + an import-isolation test; (b) (a) plus our own ffmpeg decode; (c) drop faster-whisper for a whisper.cpp binary. The Builder recommends (a).
+Decision: (a).
+ - Allow faster-whisper==1.2.1 + av==18.1.1 (exact pins) ONLY in core's [dev] extra. Use faster-whisper's own decode_audio (no extra plumbing).
+ - Reading (Orchestrator, not a legal opinion): D10 governs what Skald ships and links into its processes. B2 already says faster-whisper is dev-only and "Whisper is never shipped". GPL obligations attach to distribution, and we distribute none of these: dev/CI/Colab installs fetch them from PyPI.
+ - The same applies to ctranslate2's bundled libgomp (GCC RLE) and cudnn (NVIDIA terms, dev-only).
+ - Guards in the T04.2 PR:
+   1. skald_core/verify is the only importer, and it imports faster_whisper lazily inside functions;
+   2. a test asserting that importing skald_core, and running `python -m skald_core --version` / `--worker kokoro --check`, loads neither faster_whisper, av nor ctranslate2;
+   3. an Appendix 3 row recording the bundled GPL libraries and this dev-only scope;
+   4. the T09.1 note: the frozen core must exclude skald_core.verify's dev dependencies (faster_whisper, av, ctranslate2, tokenizers, huggingface_hub), and its smoke test must check they are absent.
+ - (c) rejected: it deviates from B2/T04.2 and adds a mirrored binary, with no benefit to the shipped product.
+ - This is not a licence question with real consequences for the owner (nothing is distributed), so the Orchestrator decided it without asking; the owner was informed.
