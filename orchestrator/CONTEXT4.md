@@ -135,3 +135,20 @@ Result (screenshot):
  - `Test-Path $env:APPDATA\Skald` → False, so the dev run wrote nothing to %APPDATA%.
 Decision: the T06.1 acceptance criterion "npm run dev opens the window on Windows" is MET. Merge now waits only on the Reviewer verdict.
 Note for future owner steps: say explicitly "type `powershell` first" (WezTerm defaults to cmd.exe on this laptop).
+
+### E-0201 · 2026-12-16 (Asia/Colombo) · T06.1 · VERDICT + FIX-PROMPT
+Context: Reviewer (fresh Claude Opus) round 1 on PR #30 @a92fcde: CHANGES REQUESTED, with 1 Major, 2 Minor and 2 Nit. Everything else was verified met:
+ - webPreferences, the preload (one getAppVersion over a fixed channel), deny-all window.open, will-navigate (dev = exact origin; prod = file: with an empty host and an index.html path);
+ - the openExternal allowlist, including the Reviewer's extra look-alike probes;
+ - productName and the userData redirect (seen in a real xvfb run);
+ - scope, pins, licences, SKALD_SKIP_APP;
+ - the install-electron / electron_config_cache claim, confirmed from electron's own package.json and install.js.
+Orchestrator check: the source index.html has the module script in <body>, but Vite hoists the entry script and CSS link into <head>, and the plugin inserts the CSP meta at </head>. So R1-1 is confirmed by the code.
+Findings and decisions:
+ - R1-1 [Major] the production CSP meta comes AFTER the bundled script/link, and a meta CSP only governs what is parsed after it; under file:// in prod there is no header. → FIX: inject with transformIndexHtml tags + injectTo 'head-prepend', so it is the first element in <head> (keep <meta charset> within the first 1024 bytes). Add a test running the real build transform (or `electron-vite build` output) that asserts the CSP meta precedes every <script and <link.
+ - R1-2 [Minor] only will-navigate is guarded. → FIX NOW: it is cheap, it is in the T06.1 navigation scope, and this is a fix round anyway. Apply the same predicate to will-frame-navigate and will-redirect (block plus openExternal only via the allowlist, as for will-navigate), with tests.
+ - R1-3 [Minor] add https://github.com./x and HTTP://github.com to the rejection it.each. → FIX NOW (2 lines).
+ - R1-4 [Nit] ipcMain.handle doesn't check senderFrame / origin → DEFER to T06.3 (set the pattern once with real RPC).
+ - R1-5 [Nit] setPermissionRequestHandler deny-by-default + a will-attach-webview block → DEFER to T06.2.
+ - NOTE → T09.2: package only the runtime dependencies (react, react-dom); the MPL-2.0 and CC-BY-4.0 packages are dev/build-only.
+The owner's Windows check already passed (E-0200), on app code that R1-1/R1-3 don't change. R1-2 touches navigation, so the Windows re-check is NOT required (CI covers both OSes); the round-2 Reviewer re-runs the xvfb launch.
