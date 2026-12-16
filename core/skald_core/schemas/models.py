@@ -260,15 +260,15 @@ class PresetVoiceSpec(BaseModel):
     """Preset voice specification passed to a worker."""
 
     kind: Literal["preset"] = "preset"
-    id: str
+    id: str = Field(min_length=1)
     style: dict[str, Any] | None = None
 
 
 class BlendPart(BaseModel):
     """Single preset component and weight in a blended voice."""
 
-    id: str
-    weight: float = Field(ge=0.0)
+    id: str = Field(min_length=1)
+    weight: float = Field(ge=0.0, allow_inf_nan=False)
 
 
 class BlendVoiceSpec(BaseModel):
@@ -278,12 +278,19 @@ class BlendVoiceSpec(BaseModel):
     parts: list[BlendPart] = Field(min_length=1)
     style: dict[str, Any] | None = None
 
+    @field_validator("parts")
+    @classmethod
+    def _validate_positive_total_weight(cls, parts: list[BlendPart]) -> list[BlendPart]:
+        if sum(part.weight for part in parts) <= 0.0:
+            raise ValueError("Blend parts must have positive total weight.")
+        return parts
+
 
 class CloneVoiceSpec(BaseModel):
     """Cloned voice specification referencing a local WAV clip."""
 
     kind: Literal["clone"] = "clone"
-    reference_wav: str
+    reference_wav: str = Field(min_length=1)
     reference_text: str | None = None
     style: dict[str, Any] | None = None
 
@@ -307,6 +314,22 @@ class DesignSource(BaseModel):
     checkpoint_id: str
 
 
+class VoiceConsent(BaseModel):
+    """Recorded user consent for cloning a local voice audio file."""
+
+    granted: Literal[True] = True
+    at: str
+    statement: str = "I have the right to use this voice"
+
+
+class VoiceCalibration(BaseModel):
+    """Speech-rate calibration measured from a rendered voice preview."""
+
+    language: str
+    chars_per_second: float = Field(gt=0.0)
+    sample_text: str
+
+
 class VoiceProfile(BaseModel):
     """Saved voice profile in the user's library or frozen project lockfile."""
 
@@ -316,10 +339,49 @@ class VoiceProfile(BaseModel):
     checkpoint_id: str
     spec: VoiceSpec
     style_params: dict[str, Any] = Field(default_factory=dict)
-    calibrated_cps: float | None = None
+    calibration: VoiceCalibration | None = None
+    reference_sha256: str | None = None
     created_at: str
-    consent: bool | None = None
+    consent: VoiceConsent | None = None
     design_source: DesignSource | None = None
+
+
+class PresetVoice(BaseModel):
+    """Preset voice discovered from an installed checkpoint via worker.voices."""
+
+    id: str
+    name: str
+    language: str
+    gender: str | None = None
+    model_id: str
+    checkpoint_id: str
+    revision_id: str
+
+
+class VoiceListResult(BaseModel):
+    """Response payload returned by `voices.list`."""
+
+    profiles: list[VoiceProfile] = Field(default_factory=list)
+    presets: list[PresetVoice] = Field(default_factory=list)
+
+
+class VoiceDeleteResult(BaseModel):
+    """Response payload returned by `voices.delete`."""
+
+    id: str
+    deleted: bool = True
+
+
+class VoicePreviewResult(BaseModel):
+    """Result payload produced by the `voices.preview` background job."""
+
+    voice_id: str
+    language: str
+    preview_path: str
+    sample_rate: int
+    duration_s: float
+    calibration: VoiceCalibration
+    profile: VoiceProfile
 
 
 class Assignment(BaseModel):

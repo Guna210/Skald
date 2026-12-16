@@ -57,6 +57,7 @@ from skald_core.schemas import (
     ModelsLockFile,
     Paragraph,
     PinnedModelRecord,
+    PresetVoice,
     PresetVoiceSpec,
     ProjectManifest,
     ProjectRef,
@@ -66,6 +67,11 @@ from skald_core.schemas import (
     Sentence,
     SkaldErrorData,
     SystemInfo,
+    VoiceCalibration,
+    VoiceConsent,
+    VoiceDeleteResult,
+    VoiceListResult,
+    VoicePreviewResult,
     VoiceProfile,
     VoiceSpec,
 )
@@ -85,6 +91,9 @@ _EXPECTED_MODEL_NAMES = {
     "LexiconRule",
     "VoiceSpec",
     "VoiceProfile",
+    "VoiceListResult",
+    "VoiceDeleteResult",
+    "VoicePreviewResult",
     "Assignment",
     "RenderPlan",
     "RenderRecord",
@@ -146,6 +155,9 @@ def test_exported_models_cover_spec_and_have_docstrings_and_snake_case_fields() 
         BlendVoiceSpec,
         CloneVoiceSpec,
         DesignSource,
+        VoiceConsent,
+        VoiceCalibration,
+        PresetVoice,
         PinnedModelRecord,
         ProjectRef,
         InstalledModelRevision,
@@ -222,16 +234,46 @@ def test_core_models_round_trip_json() -> None:
     assert isinstance(blend_spec.root, BlendVoiceSpec)
     assert isinstance(clone_spec.root, CloneVoiceSpec)
 
+    calibration = VoiceCalibration(
+        language="en-us",
+        chars_per_second=15.5,
+        sample_text="A quiet lamp burned beside the open ledger on the wooden table.",
+    )
     profile = VoiceProfile(
         id="v_1234abcd",
         name="Narrator",
         model_id="kokoro",
         checkpoint_id="kokoro-v1.0",
         spec=clone_spec,
-        calibrated_cps=15.5,
+        calibration=calibration,
+        reference_sha256="b" * 64,
         created_at="2026-11-13T00:00:00Z",
-        consent=True,
+        consent=VoiceConsent(
+            granted=True,
+            at="2026-11-13T00:00:00Z",
+            statement="I have the right to use this voice",
+        ),
         design_source=DesignSource(description="warm alto", seed=42, checkpoint_id="qwen-design"),
+    )
+    preset_voice = PresetVoice(
+        id="af_heart",
+        name="Heart",
+        language="en-us",
+        gender="female",
+        model_id="kokoro",
+        checkpoint_id="v1.0",
+        revision_id="model-files-v1.1",
+    )
+    voice_list_result = VoiceListResult(profiles=[profile], presets=[preset_voice])
+    voice_delete_result = VoiceDeleteResult(id="v_1234abcd", deleted=True)
+    voice_preview_result = VoicePreviewResult(
+        voice_id="v_1234abcd",
+        language="en-us",
+        preview_path="/tmp/userdata/voices/v_1234abcd/preview.wav",
+        sample_rate=24000,
+        duration_s=4.0,
+        calibration=calibration,
+        profile=profile,
     )
     sentence = Sentence(id="s_1", text="Hello world.")
     paragraph = Paragraph(id="p_1", text="Hello world.", sentences=[sentence])
@@ -486,6 +528,9 @@ def test_core_models_round_trip_json() -> None:
     for instance in (
         manifest,
         profile,
+        voice_list_result,
+        voice_delete_result,
+        voice_preview_result,
         book,
         book_update,
         chunk,
