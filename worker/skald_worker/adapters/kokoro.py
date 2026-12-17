@@ -176,9 +176,13 @@ def _detect_platform() -> str | None:
 def _check_forbidden_packages() -> None:
     found: list[str] = []
     for dist in importlib.metadata.distributions():
-        if "Name" not in dist.metadata:
+        try:
+            meta = dist.metadata
+            raw_name = meta["Name"] if meta is not None and "Name" in meta else None
+        except (UnicodeDecodeError, OSError):
             continue
-        raw_name = dist.metadata["Name"]
+        if raw_name is None:
+            continue
         norm = _PEP503_RE.sub("-", raw_name).lower()
         if norm in _FORBIDDEN_PACKAGES:
             found.append(raw_name)
@@ -351,7 +355,12 @@ class KokoroAdapter(Adapter):
             return []
         exe, data_dir = self._get_espeak_paths()
         escaped = [
-            it.replace("\r", " ").replace("\n", " ").replace("[[", "[").replace("]]", "]").strip()
+            it.replace("\x00", " ")
+            .replace("\r", " ")
+            .replace("\n", " ")
+            .replace("[[", "[")
+            .replace("]]", "]")
+            .strip()
             for it in items
         ]
         # Blank-line sentinel clauses keep batch alignment exact across internal clause breaks.

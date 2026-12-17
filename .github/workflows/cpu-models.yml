@@ -1,0 +1,121 @@
+name: CPU Model Intelligibility
+
+on:
+  schedule:
+    - cron: "0 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
+
+jobs:
+  cpu-models:
+    name: cpu-models (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    env:
+      SKALD_SKIP_APP: "1"
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Cache pip
+        uses: actions/cache@v6
+        with:
+          path: .cache/pip
+          key: ${{ runner.os }}-pip-${{ hashFiles('scripts/deps.lock.json', 'core/pyproject.toml', 'worker/pyproject.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-pip-
+
+      - name: Cache vendor
+        uses: actions/cache@v6
+        with:
+          path: |
+            vendor/ffmpeg
+            vendor/uv
+            vendor/python
+            vendor/espeak-ng
+          key: ${{ runner.os }}-vendor-${{ hashFiles('scripts/deps.lock.json') }}
+
+      - name: Cache uv
+        uses: actions/cache@v6
+        with:
+          path: .cache/uv
+          key: ${{ runner.os }}-uv-${{ hashFiles('scripts/deps.lock.json', 'packs/**/locks/*.txt') }}
+          restore-keys: |
+            ${{ runner.os }}-uv-
+
+      - name: Run setup (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: ./scripts/setup.sh
+
+      - name: Run setup (Windows)
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          .\scripts\setup.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Cache Kokoro bundled model files
+        uses: actions/cache@v6
+        with:
+          path: .cache/kokoro-models
+          key: kokoro-models-${{ hashFiles('catalog/catalog.json') }}
+
+      - name: Fetch and SHA-verify Kokoro bundled files (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: core/.venv/bin/python -m skald_core.models.bundled --model kokoro --dest .cache/kokoro-models
+
+      - name: Fetch and SHA-verify Kokoro bundled files (Windows)
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          & .\core\.venv\Scripts\python.exe -m skald_core.models.bundled --model kokoro --dest .cache\kokoro-models
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Cache Whisper models
+        uses: actions/cache@v6
+        with:
+          path: .cache/whisper
+          key: ${{ runner.os }}-whisper-cpu-${{ hashFiles('selftest/thresholds.json') }}
+
+      - name: Run all-language CPU intelligibility checks (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          REPO_ROOT="$PWD"
+          cd core
+          SKALD_VENDOR="$REPO_ROOT/vendor" SKALD_KOKORO_DIR="$REPO_ROOT/.cache/kokoro-models" SKALD_WHISPER_CACHE="$REPO_ROOT/.cache/whisper" .venv/bin/python -m pytest tests/test_intelligibility.py -m "slow and not gpu" -v
+
+      - name: Run all-language CPU intelligibility checks (Windows)
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $RepoRoot = (Get-Location).Path
+          $VendorDir = Join-Path $RepoRoot "vendor"
+          $KokoroDir = Join-Path $RepoRoot ".cache\kokoro-models"
+          $WhisperDir = Join-Path $RepoRoot ".cache\whisper"
+          Push-Location core
+          try {
+            $env:SKALD_VENDOR = $VendorDir
+            $env:SKALD_KOKORO_DIR = $KokoroDir
+            $env:SKALD_WHISPER_CACHE = $WhisperDir
+            & .venv\Scripts\python.exe -m pytest tests/test_intelligibility.py -m "slow and not gpu" -v
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } finally {
+            Pop-Location
+          }

@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "min_app_version": "0.1.0",
-  "updated_at": "2026-12-14",
+  "updated_at": "2026-12-16",
   "models": [
     {
       "id": "kokoro",
@@ -12,7 +12,7 @@
       "summary": "Fast 82M-parameter multi-speaker neural TTS bundled for offline CPU synthesis across 7 languages.",
       "license": {
         "name": "Apache-2.0",
-        "url": "https://github.com/hexgrad/kokoro/blob/main/LICENSE",
+        "url": "https://huggingface.co/hexgrad/Kokoro-82M",
         "commercial": true,
         "acknowledgement": null
       },

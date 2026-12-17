@@ -84,7 +84,7 @@ jobs:
         shell: bash
         run: |
           cd core
-          .venv/bin/python -m pytest -m "slow and not gpu" -v
+          .venv/bin/python -m pytest -m "slow and not gpu" --ignore=tests/test_intelligibility.py -v
 
       - name: Run slow CPU smoke pack install tests (Windows)
         if: runner.os == 'Windows'
@@ -92,7 +92,7 @@ jobs:
         run: |
           Push-Location core
           try {
-            & .venv\Scripts\python.exe -m pytest -m "slow and not gpu" -v
+            & .venv\Scripts\python.exe -m pytest -m "slow and not gpu" --ignore=tests/test_intelligibility.py -v
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           } finally {
             Pop-Location
