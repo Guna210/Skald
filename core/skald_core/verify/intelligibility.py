@@ -235,10 +235,14 @@ class FasterWhisperTranscriber:
         if cached is not None:
             return cached
 
+        self._cache_dir.mkdir(parents=True, exist_ok=True)
+        os.environ.setdefault("HF_HOME", str(self._cache_dir / "hf"))
+        os.environ.setdefault("HF_HUB_CACHE", str(self._cache_dir))
+        os.environ.setdefault("HF_XET_CACHE", str(self._cache_dir / "xet"))
+
         # Lazy import: faster_whisper / av / ctranslate2 must only load when verification runs.
         from faster_whisper import WhisperModel  # type: ignore[import-untyped]
 
-        self._cache_dir.mkdir(parents=True, exist_ok=True)
         model = WhisperModel(
             repo,
             device="cpu",
@@ -532,16 +536,20 @@ def _resolve_model_files_dir(
         resolved_dir = files_dir
     elif rev.bundled:
         env_kokoro = os.environ.get("SKALD_KOKORO_DIR", "").strip()
+        env_bundled = os.environ.get("SKALD_BUNDLED_MODELS_DIR", "").strip()
+        dest_dir: Path | None = None
         if model_id == "kokoro" and env_kokoro:
-            resolved_dir = Path(env_kokoro)
-        else:
-            resolved_dir = ensure_bundled_revision(
-                model.id,
-                cp.id,
-                rev.id,
-                catalog_path=catalog_path,
-                allow_download=os.environ.get("CI") != "true",
-            )
+            dest_dir = Path(env_kokoro)
+        elif model_id == "kokoro" and not env_bundled and not getattr(sys, "_MEIPASS", None):
+            dest_dir = _REPO_ROOT / ".cache" / "kokoro-models"
+        resolved_dir = ensure_bundled_revision(
+            model.id,
+            cp.id,
+            rev.id,
+            dest_dir=dest_dir,
+            catalog_path=catalog_path,
+            allow_download=os.environ.get("CI") != "true",
+        )
     else:
         resolved_dir = get_storage_dir() / "models" / model.id / cp.id / rev.id
 
