@@ -3,6 +3,7 @@
 import ast
 import importlib.metadata
 import importlib.util
+import json
 import os
 import subprocess
 import sys
@@ -203,3 +204,110 @@ def test_cli_no_args_starts_server_and_exits_cleanly_on_eof(tmp_path: Path) -> N
     assert proc.returncode == 0
     assert proc.stdout == ""
     assert "Traceback" not in proc.stderr
+
+
+_WHISPER_DEV_MODS: frozenset[str] = frozenset({"faster_whisper", "av", "ctranslate2"})
+
+
+def _find_whisper_imports(py_path: Path) -> list[tuple[int, str, bool]]:
+    tree = ast.parse(py_path.read_text(encoding="utf-8"), filename=str(py_path))
+    findings: list[tuple[int, str, bool]] = []
+
+    def visit(node: ast.AST, fn_depth: int) -> None:
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
+            if isinstance(node, ast.Import):
+                roots = [alias.name.split(".", 1)[0] for alias in node.names]
+            else:
+                roots = [node.module.split(".", 1)[0]] if node.module else []
+            for root in roots:
+                if root in _WHISPER_DEV_MODS:
+                    findings.append((node.lineno, root, fn_depth > 0))
+            return
+        next_depth = (
+            fn_depth + 1 if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) else fn_depth
+        )
+        for child in ast.iter_child_nodes(node):
+            visit(child, next_depth)
+
+    visit(tree, 0)
+    return findings
+
+
+def test_only_verify_imports_whisper_and_lazily() -> None:
+    repo_root = Path(__file__).resolve().parents[2]
+    verify_root = (repo_root / "core" / "skald_core" / "verify").resolve()
+    roots = (repo_root / "core" / "skald_core", repo_root / "worker" / "skald_worker")
+    for pkg_root in roots:
+        for py_path in sorted(pkg_root.rglob("*.py")):
+            resolved = py_path.resolve()
+            for lineno, mod_name, is_lazy in _find_whisper_imports(py_path):
+                assert resolved.is_relative_to(verify_root), (
+                    f"{py_path}:{lineno} imports {mod_name!r} outside core/skald_core/verify/"
+                )
+                assert is_lazy, (
+                    f"{py_path}:{lineno} imports {mod_name!r} at module top level instead of lazily"
+                )
+
+
+def _run_whisper_module_probe(
+    code: str, out_json: Path, *, env: dict[str, str]
+) -> subprocess.CompletedProcess[str]:
+    wrapper = (
+        f"{code}\n"
+        "import json, sys\n"
+        "bad = sorted(m for m in sys.modules if m in {'faster_whisper', 'av', 'ctranslate2'} "
+        "or m.startswith(('faster_whisper.', 'av.', 'ctranslate2.')))\n"
+        f"with open({str(out_json)!r}, 'w', encoding='utf-8') as f:\n"
+        "    json.dump(bad, f)\n"
+    )
+    return subprocess.run(  # noqa: UP022
+        [sys.executable, "-c", wrapper],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        env=env,
+        check=False,
+    )
+
+
+@pytest.mark.timeout(20)
+def test_core_cli_and_kokoro_worker_never_load_whisper_deps(tmp_path: Path) -> None:
+    repo_root = Path(__file__).resolve().parents[2]
+    env = dict(os.environ)
+    env["SKALD_VENDOR"] = str(repo_root / "vendor")
+
+    p1 = tmp_path / "import_core.json"
+    proc1 = _run_whisper_module_probe(
+        "import skald_core\nimport skald_core.verify.intelligibility\n",
+        p1,
+        env=env,
+    )
+    assert proc1.returncode == 0, proc1.stderr
+    assert proc1.stdout == ""
+    assert json.loads(p1.read_text(encoding="utf-8")) == []
+
+    p2 = tmp_path / "cli_version.json"
+    proc2 = _run_whisper_module_probe(
+        "import skald_core.__main__\nassert skald_core.__main__.main(['--version']) == 0\n",
+        p2,
+        env=env,
+    )
+    assert proc2.returncode == 0, proc2.stderr
+    assert proc2.stdout.strip() == "0.1.0"
+    assert json.loads(p2.read_text(encoding="utf-8")) == []
+
+    p3 = tmp_path / "worker_kokoro_check.json"
+    proc3 = _run_whisper_module_probe(
+        "import skald_core.__main__\n"
+        "rc = skald_core.__main__.main(['--worker', 'kokoro', '--check'])\n"
+        f"with open({str(tmp_path / 'kokoro_rc.txt')!r}, 'w', encoding='utf-8') as rf:\n"
+        "    rf.write(str(rc))\n",
+        p3,
+        env=env,
+    )
+    assert proc3.stdout == ""
+    assert json.loads(p3.read_text(encoding="utf-8")) == []
+    rc = int((tmp_path / "kokoro_rc.txt").read_text(encoding="utf-8"))
+    if (repo_root / "vendor" / "espeak-ng").is_dir() or os.environ.get("CI") == "true":
+        assert rc == 0, proc3.stderr

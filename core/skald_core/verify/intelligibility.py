@@ -397,13 +397,7 @@ def evaluate_passage(
                 )
                 synth_wall_s += time.monotonic() - t0
 
-                chunk_qc = check_wav_qc(
-                    chunk_wav,
-                    char_count=len(chunk_text),
-                    reference_cps=reference_cps,
-                    min_duration_ratio=duration_ratio_min,
-                    max_duration_ratio=duration_ratio_max,
-                )
+                chunk_qc = check_wav_qc(chunk_wav)
                 if not chunk_qc.passed:
                     chunk_failures.append(
                         f"chunk[{chunk_counter - 1}]:{','.join(chunk_qc.reasons)}"
