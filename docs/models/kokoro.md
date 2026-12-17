@@ -65,7 +65,7 @@ Measured on cloud Linux (`Intel(R) Xeon(R) CPU @ 2.30GHz`, 2 cores, ONNX Runtime
 
 1. **ORT `constant_folding` warnings on `kokoro-v1.0.fp16.onnx`:** ONNX Runtime logs `Could not find a CPU kernel and hence can't constant fold Reciprocal node ...` to stderr during session creation; inference completes normally and warnings are preserved in worker logs.
 2. **Non-deterministic CPU output:** Consecutive syntheses with the same seed differ at sample level (`deterministic_cpu = False`).
-3. **English fallback & non-English coverage:** English out-of-dictionary names and `es`/`fr`/`hi`/`it`/`pt-br` depend on the `espeak-ng 1.52.0` subprocess (`hi`, `it`, `pt-br` WER thresholds will be gated in T04.2).
+3. **English fallback & non-English coverage:** English out-of-dictionary names and `es`/`fr`/`hi`/`it`/`pt-br` depend on the `espeak-ng 1.52.0` subprocess (all 7 launch languages are gated by V4 intelligibility thresholds in `selftest/thresholds.json`).
 4. **Windows `espeak-ng --version` without registry key:** Every `espeak-ng` child invocation sets `ESPEAK_DATA_PATH` explicitly in the child environment alongside `--path` to avoid `espeak_ng_InitializePath`'s uninitialized-registry crash in 1.52.0.
 
 ## Watermarks
