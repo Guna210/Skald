@@ -226,3 +226,36 @@ Decision: (a).
    4. the T09.1 note: the frozen core must exclude skald_core.verify's dev dependencies (faster_whisper, av, ctranslate2, tokenizers, huggingface_hub), and its smoke test must check they are absent.
  - (c) rejected: it deviates from B2/T04.2 and adds a mirrored binary, with no benefit to the shipped product.
  - This is not a licence question with real consequences for the owner (nothing is distributed), so the Orchestrator decided it without asking; the owner was informed.
+
+### E-0206 · 2026-12-19 (Asia/Colombo) · T04.2 · REVIEW-GATE (thresholds NOT yet approved) + FIX-PROMPT (O-1)
+Context: T04.2 Builder handoff, round 1 (AGENT: Antigravity). PR #32 (Guna210/Skald) head 69258d5: 12 commits, 29 files (+1960/−22); base 9e34144 (= master); mergeable clean. CI is all green, including Windows (core, worker, app ×2; validate catalog).
+ - Thresholds (N=5, seeds 1001–1005; formula max(worst+0.05, worst×1.5) rounded up to 0.01; arithmetic re-checked, all correct):
+   - en-us 0/0.05 and en-gb 0/0.05 (Whisper small);
+   - es 0.1319/0.20, fr 0.1340/0.21, it 0.1507/0.23, pt-br 0.1647/0.25 (small);
+   - hi 0.3333/0.50 (medium).
+   - Duration ratios ≈1.0 by construction; QC passed in every run.
+ - Builder decisions:
+   - small instead of base for English (base looped at the 30 s seek boundary);
+   - the duration ratio is checked per passage (per-chunk QC for the rest);
+   - HF caches isolated under .cache/whisper; OS-scoped cache keys;
+   - slow.yml ignores the intelligibility tests.
+ - Carries R1-1…R1-7 landed. Passages: Doyle, Galdós, Dumas, Premchand (Rangabhumi 1925), Pullè, Lima Barreto, all with PD reasons.
+Builder follow-up confirmed by the Orchestrator in the branch's code and passages: kokoro.py _PUNCT_SPLIT_RE = `([,;:.!?¡¿।…—–"«»()\[\]{}“”]+)` splits INSIDE numbers and after abbreviations. The pt-br passage has "lei no 1.425" (→ "um" + "." + "425"); the fr passage has "dit M. de Salvieux". So part of the non-English WER (es/fr/it/pt-br 10–16 %) is OUR G2P bug, not Whisper. It also affects real audiobooks.
+Decision (Orchestrator, [REVIEW] gate):
+ - English thresholds are approved as proposed.
+ - The non-English thresholds are NOT approved yet: setting them now would bake a known bug into the baseline.
+ - Pre-review fix O-1 to the T04.2 Builder:
+   - in _PUNCT_SPLIT_RE handling, "." or "," between two digits is not a split point, and "." right after a short capitalised abbreviation token (1–3 letters, e.g. M., D., V., Sr., Dr., Sra.) followed by whitespace + a word is not a split point; tests with the exact passage inputs;
+   - re-measure es/fr/hi/it/pt-br with N=5 and the same seeds, before vs after;
+   - re-propose those thresholds from the AFTER numbers;
+   - confirm English is unchanged (the misaki path);
+   - report the main Hindi error types (G2P vs Whisper spelling/nukta etc.).
+ - T05.1 is not touching kokoro.py, so there is no collision.
+Approved as-is:
+ - Whisper small for en and es/fr/it/pt-br, medium for hi (revisions pinned, MIT);
+ - per-passage duration ratio;
+ - slow.yml --ignore;
+ - OS-scoped caches.
+Carry to T05.5: the duration-ratio check must allow for very short chunks (≤15 chars: fixed ONNX onset/offset padding pushes the ratio above 2.0); decide a floor on the expected duration or an allowance.
+After merge: the owner dispatches cpu-models.yml once (it can't be dispatched before it is on master).
+Also open: PR #31 (T05.1) at fb846ee; its handoff has not been pasted yet.

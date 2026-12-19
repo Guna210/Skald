@@ -1,12 +1,12 @@
 # Orchestrator state — snapshot
 
-Last updated: 2026-12-16 (Asia/Colombo) · last entry: E-0205
+Last updated: 2026-12-19 (Asia/Colombo) · last entry: E-0206
 Current log file: `CONTEXT4.md` (E-0191 onward). Older: `CONTEXT3.md` (E-0118 … E-0190), `CONTEXT2.md` (E-0058 … E-0117), `CONTEXT.md` (E-0001 … E-0057). Grep the older files for history.
 
 ## Where the project is
 - **Phases 0–3 complete:** T00.1–T00.4 (E-0046), T01.1–T01.6 (E-0096), T02.1–T02.8 (E-0172), T03.1–T03.9 (E-0191). Phase 4: T04.1 merged (#29, E-0198). Phase 6: T06.1 merged (#30, E-0204).
 - `master` at `9e34144` (PR #30 merge). Default branch `master`. Merge method: **normal merge** (E-0021) — never tell the owner to squash.
-- Open PRs: none yet. **In progress (E-0204): T04.2 and T05.1, round 1, prompts issued.** Reviewers will be fresh Opus for both.
+- Open PRs: #32 T04.2 (head 69258d5, CI green; English thresholds approved; non-English NOT yet; pre-review O-1 issued for the punctuation-split G2P bug + re-measure, E-0206). #31 T05.1 (head fb846ee; handoff not yet pasted). Reviewers will be fresh Opus. After #32 merges: the owner dispatches cpu-models.yml once.
 - CI: ci.yml (core/worker/app on windows-latest + ubuntu-latest), catalog.yml (PRs on catalog/** + weekly), slow.yml (weekly + workflow_dispatch; real CPU smoke-pack install).
 - Releases/tags: `deps-v1` (Pre-release, 8 assets, verified E-0036); `deps-v2` (Pre-release, espeak-ng 1.52.0 ×3, verified E-0195). The next mirror tag is deps-v3. Milestones: none yet (M1 after T05.8).
 - Merged PRs: T00.1 #2 · T00.2 #3 · T00.3 #4 · T00.4 #5 · T01.1 #6 · T01.2 #7 · T02.1 #8 · T01.6 #9 · T01.4 #10 · T03.4 #11 · T01.5 #12 · T01.3 #13 · T02.2 #14 · T03.1 #15 · T03.5 #16 · T03.2 #17 · T02.3 #18 · T02.4 #19 · T02.5 #20 · T02.6 #21 · T03.3 #22 · T02.7 #23 · T03.6 #24 · T02.8 #25 · T03.7 #26 · T03.8 #27 · T03.9 #28 · T04.1 #29 · T06.1 #30.
@@ -83,6 +83,7 @@ None. `core/requirements.lock` (B3) → owned by T09.1 (E-0193).
   - one in-flight call per worker;
   - cancel = terminate the process, and the manager deletes .<stem>.*.tmp.wav;
   - device = cuda:<gpu_index> from the fit (E-0144, E-0175).
+- **T05.5:** the duration-ratio QC needs an allowance for very short chunks (≤15 chars; ONNX padding gives a ratio > 2.0); decide a floor or an allowance (E-0206).
 - **T05.4:**
   - split sentences ONCE and cache them; re-pack per checkpoint max_chars (pysbd is about 95% of the cost);
   - add split → [(role, sentences, SOURCE separators)] and pack_spans(spans, max_chars), with chunk_paragraph composing them; Sentence has no role (E-0146, E-0148);
@@ -130,4 +131,4 @@ None. `core/requirements.lock` (B3) → owned by T09.1 (E-0193).
   - fetch_deps.py's redundant except classes (E-0031).
 
 ## Recommended next step
-Wait for the T04.2 and T05.1 handoffs. T04.2 is [REVIEW]: the Orchestrator approves its thresholds. Whichever merges second gets a rebase-only prompt (Appendix 3). T06.2 is available on request.
+Wait for the T04.2 O-1 re-measure (then approve the non-English thresholds → Opus Reviewer) and the T05.1 handoff. Whichever merges second gets a rebase-only prompt (Appendix 3). T06.2 is available on request.
