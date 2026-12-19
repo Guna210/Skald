@@ -414,3 +414,13 @@ Context: T05.1 Builder round-2 handoff. PR #31 head c133373: one new commit on a
  - The Orchestrator read load_usable_profile (library.py:720): it reads the raw JSON first. When spec.kind == "clone" and design_source is None, consent must be a dict with granted is True, else INVALID_PARAMS. Then it validates the model. Matches E-0215.
  - Scope note for the Reviewer: R1-2 added optional parameters bundled_models_dir / adapter_versions to catalog.client.get_catalog / annotate_catalog / _is_revision_installed (shared code, outside voices/). submit_preview passes a private `_installed` keyword into preview_voice. Both need checking.
 Decision: round-2 prompt to the SAME Opus Reviewer.
+
+### E-0217 · 2026-12-19 (Asia/Colombo) · T05.1 · VERDICT
+Context: Reviewer (same Opus session) round 2 on PR #31 @c133373: APPROVED, with 1 Minor + 1 Nit.
+ - The Reviewer's 2 local failures (test_golden_text, test_imports) came from its venv (no editable install, no spaCy); CI is green.
+ - Probes: every consent hand-edit is refused (null, missing, false, "true", "yes"); a junk design_source → corrupt (no bypass); the 2 GiB sparse file rejected without a copy; UNC variants incl. \\?\ and \\.\pipe rejected (\\?\C: is a safe false positive); orphan delete works and a symlink is refused (the junction check could not be tested on Linux); no old private names remain; the get_catalog additions are keyword-only with defaults.
+ - R1-1…R1-9 all fixed. load_usable_profile is the only profile read on the synthesis path.
+Findings and decisions:
+ - R2-1 [Minor] the design_source exemption is self-attested: a well-formed design_source + consent: null on a real recording passes. That is acceptable for T05.1, since consent is a user attestation and VoiceCreateParams has no design_source field, so only hand-editing can set it → CARRY to T05.2: tie the exemption to the server-side design job (voices.create sets design_source only from that job, never from client params), and require reference_sha256 to match the stored reference.wav.
+ - R2-2 [Nit] add a comment on preview_voice's private _installed keyword → CARRY to the next task touching voices/library.py (T05.2).
+Decision: told the owner to merge PR #31 (normal merge; CI green on c133373, 13/13 success). The T03.8 manager carries are still pending (manager.py untouched). After the merge, T05.2 and T05.3 are available (T05.3 also needs T02.7, already merged).
