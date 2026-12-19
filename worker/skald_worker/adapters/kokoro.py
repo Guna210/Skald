@@ -123,6 +123,7 @@ _E2M_NON_EN: tuple[tuple[str, str], ...] = tuple(
 )
 
 _PUNCT_SPLIT_RE = re.compile(r"([,;:.!?¡¿।…—–\"«»()\[\]{}“”]+)")
+_WS_WORD_RE = re.compile(r"\s+[^\W\d_]")
 _LANG_FLAG_RE = re.compile(r"\([a-z]{2,3}(?:-[a-z]{2,4})?\)")
 
 # Excluded at launch per G-K4: jf_*, jm_* (ja), zf_*, zm_* (zh).
@@ -283,6 +284,41 @@ def _apply_e2m_non_en(raw: str) -> str:
     for old, new in _E2M_NON_EN:
         ps = ps.replace(old, new)
     return ps.replace("^", "").replace("-", "")
+
+
+def _split_non_english_punct(text: str) -> list[str]:
+    """Split text on `_PUNCT_SPLIT_RE`, keeping numeric `.`/`,` and short abbreviations intact."""
+    parts: list[str] = []
+    last = 0
+    for match in _PUNCT_SPLIT_RE.finditer(text):
+        start, end = match.start(), match.end()
+        tok = match.group(0)
+        keep_inside = False
+        if tok in (".", ",") and start > 0 and end < len(text):
+            if text[start - 1].isdigit() and text[end].isdigit():
+                keep_inside = True
+        if not keep_inside and tok == ".":
+            w_start = start
+            while w_start > 0 and text[w_start - 1].isalpha():
+                w_start -= 1
+            word = text[w_start:start]
+            boundary_ok = w_start == 0 or not (
+                text[w_start - 1].isalnum() or text[w_start - 1] == "_"
+            )
+            if (
+                boundary_ok
+                and 1 <= len(word) <= 3
+                and word[0].isupper()
+                and _WS_WORD_RE.match(text, end) is not None
+            ):
+                keep_inside = True
+        if keep_inside:
+            continue
+        parts.append(text[last:start])
+        parts.append(tok)
+        last = end
+    parts.append(text[last:])
+    return parts
 
 
 def _voice_display_name(voice_id: str) -> str:
@@ -490,7 +526,7 @@ class KokoroAdapter(Adapter):
         wrapped = (
             text.replace("«", chr(8220)).replace("»", chr(8221)).replace("(", "«").replace(")", "»")
         )
-        parts = _PUNCT_SPLIT_RE.split(wrapped)
+        parts = _split_non_english_punct(wrapped)
         span_indices = [idx for idx, part in enumerate(parts) if idx % 2 == 0 and part.strip()]
         spans = [parts[idx].strip() for idx in span_indices]
         if not spans:

@@ -24,6 +24,7 @@ from skald_worker.adapters.kokoro import (
     _apply_e2m_non_en,
     _detect_platform,
     _resolve_espeak_ng,
+    _split_non_english_punct,
 )
 from skald_worker.protocol import (
     BlendPart,
@@ -544,3 +545,98 @@ def test_number_heavy_350_char_chunk_splits_every_ort_call_under_510_tokens(
     assert sum(token_counts) > 510
     assert all(1 <= count <= 510 for count in token_counts)
     assert all(int(c["input_ids"].shape[1]) <= 512 for c in calls)
+
+
+def test_non_english_punct_splitting_numbers_and_abbreviations(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _setup_fake_espeak(tmp_path, monkeypatch)
+    adapter = KokoroAdapter()
+    adapter.check_dependencies()
+
+    cases: list[tuple[str, str, list[str], str]] = [
+        (
+            "pt-br",
+            "pela lei no 1.425, de 30 de Setembro",
+            ["pela lei no 1.425", "de 30 de Setembro"],
+            "",
+        ),
+        ("fr", "dit M. de Salvieux", ["dit M. de Salvieux"], ""),
+        ("fr", "3,5 et 1.000.000 et 12,345", ["3,5 et 1.000.000 et 12,345"], ""),
+        ("pt-br", "Sr. Silva chegou ao fim.", ["Sr. Silva chegou ao fim"], "."),
+        (
+            "it",
+            "— Dio conservi a lungo V. M. — sclamò",
+            ["Dio conservi a lungo V. M", "sclamò"],
+            "",
+        ),
+        (
+            "es",
+            "—¡El Banco a 175...! —exclamó D. Baldomero",
+            ["El Banco a 175", "exclamó D. Baldomero"],
+            "",
+        ),
+        ("es", "Sra. Gómez y Sto. Tomás.", ["Sra. Gómez y Sto. Tomás"], "."),
+        ("it", "A. B.", ["A. B"], "."),
+        ("it", "A. B. C.", ["A. B. C"], "."),
+        ("it", "A. B. disse.", ["A. B. disse"], "."),
+        # Negative edge cases that must still split.
+        ("pt-br", "fim.", ["fim"], "."),
+        ("fr", "Abcd. Next", ["Abcd", "Next"], ""),
+        ("fr", "2A. next", ["2A", "next"], ""),
+        ("fr", "A... B", ["A", "B"], ""),
+    ]
+
+    for lang, text, expected_spans, expected_suffix in cases:
+        captured: list[tuple[list[str], str]] = []
+
+        def fake_batch(
+            items: list[str],
+            espeak_lang: str,
+            _cap: list[tuple[list[str], str]] = captured,
+        ) -> list[str]:
+            _cap.append((list(items), espeak_lang))
+            return [f"ph{idx}" for idx in range(len(items))]
+
+        monkeypatch.setattr(adapter, "_run_espeak_batch", fake_batch)
+        out = adapter._phonemize_non_english(text, lang)
+        assert len(captured) == 1
+        assert captured[0][0] == expected_spans, f"{lang}: {text!r} -> {captured[0][0]!r}"
+        assert captured[0][1] == ("fr-fr" if lang == "fr" else lang)
+        if expected_suffix:
+            assert out.endswith(expected_suffix), f"{text!r} -> {out!r}"
+
+    # Ensure raw splitter preserves alternating span/punct structure.
+    parts = _split_non_english_punct("pela lei no 1.425, de 30 de Setembro")
+    assert parts == ["pela lei no 1.425", ",", " de 30 de Setembro"]
+
+    # Exercise real vendored espeak-ng binary when present (verify 1:1 alignment & pt-br number).
+    monkeypatch.undo()
+    plat = _detect_platform()
+    if plat is None:
+        return
+    bin_name = "espeak-ng.exe" if plat == "win64" else "espeak-ng"
+    vendored_dir = _REPO_ROOT / "vendor" / "espeak-ng" / plat
+    if not (vendored_dir / bin_name).is_file():
+        return
+    monkeypatch.setenv("SKALD_ESPEAK_NG", str(vendored_dir / bin_name))
+    monkeypatch.setenv("SKALD_ESPEAK_DATA_PATH", str(vendored_dir / "espeak-ng-data"))
+    real_adapter = KokoroAdapter()
+    real_adapter.check_dependencies()
+
+    real_cases = [
+        ("pt-br", "pela lei no 1.425, de 30 de Setembro"),
+        ("fr", "dit M. de Salvieux"),
+        ("fr", "3,5"),
+        ("pt-br", "Sr. Silva chegou ao fim."),
+        ("it", "A. B."),
+        ("it", "A. B. disse."),
+        ("it", "— Dio conservi a lungo V. M. — sclamò"),
+    ]
+    for lang, text in real_cases:
+        phonemes = real_adapter._phonemize(text, lang)
+        assert phonemes.strip(), f"Empty phonemes for {lang}: {text!r}"
+        assert "^" not in phonemes
+        if text == "pela lei no 1.425, de 30 de Setembro":
+            assert "mˈi" in phonemes, f"Expected 'mil' in pt-br 1.425 phonemes, got {phonemes!r}"
+            assert "ˈũŋ." not in phonemes
