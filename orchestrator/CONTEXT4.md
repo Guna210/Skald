@@ -303,3 +303,17 @@ Decisions:
  - R1-3 [Nit] FIX NOW (one-line comment): why evaluate_passage computes the speech-only duration ratio inline.
  - Nit "U.S.A. foi" split → DROPPED (rare outside English; English uses misaki).
 Round 2 → the same Opus Reviewer.
+
+### E-0209 · 2026-12-19 (Asia/Colombo) · T04.2 · REVIEW-PROMPT (round 2)
+Context: the T04.2 Builder's round-2 handoff (the Builder labelled it "round 3", counting O-1; for review purposes it is round 2). PR #32 head 842ac20, one commit:
+ - kokoro.py _NON_EN_ABBREVS: closed case-sensitive per-language frozensets (fr/es/pt-br/it; hi none); the numeric rule is unchanged; tests for the 11 negative strings and every list entry; the real espeak alignment test is kept;
+ - the R1-2 fixture warms Whisper outside the timer, and the pytest timeout went from 90 to 180 s (assert < 60 s on the timed part);
+ - the R1-3 comment;
+ - the Appendix 3 O-1 row is updated.
+ - Span comparison d5fab4f vs 842ac20: IDENTICAL for all 5 non-English passages (es 18, fr 17, hi 19, it 13, pt-br 15 spans), so thresholds.json is unchanged and needs no re-measure.
+Orchestrator smoke test (my own pre-check, on the extracted branch code with minimal deps in the scratchpad):
+ - all 14 negative inputs split at every "." ("o plano B. Depois…", "Luís XIV. O rei", "Dom Pedro I. Depois", "Vi Ana. Eles", "Ele e Ana. Ela", "Eu vi o Sol. Ele", "Vá. Sim. Ok", "Ele disse a Ed. Sim", "Oui. Non. Bon", "Sí. Vamos", "Sì. Andiamo", plus my own "Não. Ele", "Eva. Ella", "Rui. Lui");
+ - positives join ("dit M. de Salvieux", "Sr. Silva", "Sra. Gómez", "Prof. Rossi", "1.425", "3,5"); it "V. M. sclamò" keeps "V. M" and splits after "M." (M is not in the it list; acceptable).
+ - The caller passes Skald language codes (fr, pt-br), which match the dict keys.
+CI on 842ac20 was still running at prompt time (app ubuntu success; the rest in progress); the Reviewer checks it.
+Decision: round-2 prompt to the SAME Opus Reviewer.
