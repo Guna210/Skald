@@ -259,3 +259,28 @@ Approved as-is:
 Carry to T05.5: the duration-ratio check must allow for very short chunks (≤15 chars: fixed ONNX onset/offset padding pushes the ratio above 2.0); decide a floor on the expected duration or an allowance.
 After merge: the owner dispatches cpu-models.yml once (it can't be dispatched before it is on master).
 Also open: PR #31 (T05.1) at fb846ee; its handoff has not been pasted yet.
+
+### E-0207 · 2026-12-19 (Asia/Colombo) · T04.2 · REVIEW-GATE (thresholds APPROVED) + REVIEW-PROMPT
+Context: T04.2 O-1 handoff. PR #32 head d5fab4f: 3 new commits (ce3ca0c kokoro split fix, 0eda6c1 thresholds, d5fab4f the Appendix 3 row); contains master 9e34144; mergeable clean. CI is all green on both OSes (core, worker, app, validate catalog).
+O-1 results (N=5, seeds 1001–1005; worst → threshold; arithmetic re-checked):
+ - es: 0.1319 → 0.1209 worst, threshold 0.19.
+ - fr: 0.1340 → 0.1237, threshold 0.19.
+ - hi: 0.3333 → 0.3063, threshold 0.46.
+ - pt-br: 0.1647 → 0.1412, threshold 0.22.
+ - it: 0.1507 → 0.1644, threshold 0.25. The rise is explained: with V. M. no longer split, Whisper merges "v m" → "wm" on 5/5 seeds, +1 token.
+ - en-us and en-gb are unchanged (0).
+ - Transcripts confirm the fixes: pt "lei no 1425"; fr "de salvieux"; es "baldomero".
+Hindi analysis: about 80 % of errors come from Whisper or the source (Latin transliteration of Mr/Ms names, matra/chandrabindu/numeral variants, word merges, OCR punctuation in the Wikisource text). About 15 % are espeak-ng/our G2P:
+ - मि० (U+0966 as an abbreviation mark) is read as "shunya";
+ - ड़ comes out as "r." — the ASCII "." is a Kokoro vocab token, so a pause may be inserted mid-word;
+ - फ → pʰ;
+ - an explicit n after nasal ũ.
+Decision: [REVIEW] gate — the Orchestrator APPROVES every selftest/thresholds.json value:
+ - en-us 0.05, en-gb 0.05, es 0.19, fr 0.19, hi 0.46, it 0.25, pt-br 0.25 → CORRECTION: pt-br is 0.22;
+ - with the Whisper sizes/revisions and reference_cps as committed.
+ The sign-off row goes into Appendix 3 via the next PR that touches SPEC (or this PR's next round, if there is one).
+Carries:
+ - Next task touching kokoro.py (or a Kokoro G2P follow-up before T08.3): the Hindi "r." from ड़ (strip or map "." inside espeak phoneme words); मि० / U+0966 used as an abbreviation mark. T08.3 listens for both.
+ - T05.5: the short-chunk duration-ratio allowance (E-0206).
+ - After merge: the owner dispatches cpu-models.yml once.
+Reviewer: fresh Claude Opus, prompt issued.
