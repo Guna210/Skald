@@ -7,6 +7,7 @@ import json
 import logging
 import os
 import platform
+import shutil
 import subprocess
 import sys
 import threading
@@ -31,6 +32,8 @@ from skald_core.rpc import INVALID_PARAMS, RpcServer, SkaldError
 from skald_core.rpc.methods import register_all
 from skald_core.voices import (
     CONSENT_STATEMENT,
+    MAX_CLONE_FILE_BYTES,
+    PRESET_FAILURE_RETRY_SECONDS,
     PREVIEW_SAMPLES,
     VOICE_ID_RE,
     VoiceLibrary,
@@ -691,7 +694,11 @@ def test_clone_respects_custom_adapter_clone_reference_and_rejects_non_clone(
                 consent=True,
             )
         assert exc_info.value.kind == "unsupported_format"
-        assert [p.name for p in voices_root_dir(data_dir).iterdir()] == [profile.id]
+        assert [
+            p.name
+            for p in voices_root_dir(data_dir).iterdir()
+            if p.is_dir() and VOICE_ID_RE.fullmatch(p.name)
+        ] == [profile.id]
     finally:
         wm.shutdown()
 
@@ -1320,3 +1327,484 @@ def test_voice_rpc_subprocess_stdout_purity(tmp_path: Path) -> None:
         if child.poll() is None:
             child.kill()
             child.wait(timeout=5.0)
+
+
+def test_clone_consent_rechecked_on_preview_and_design_source_exempt(
+    rpc_env: tuple[RpcServer, JobManager, WorkerManager, _RecordingNotifier, Path, Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _require_vendored_ffmpeg()
+    server, _jm, wm, _notifier, data_dir, storage_dir = rpc_env
+    clip = _make_sine_wav(
+        tmp_path / "consent.wav", sample_rate=24000, segments=[(6.0, 330.0, 0.08)]
+    )
+    create_resp = _rpc_call(
+        server,
+        1,
+        "voices.create",
+        {
+            "name": "Consented Clone",
+            "model_id": "fake-tts",
+            "checkpoint_id": "default",
+            "spec": {"kind": "clone", "reference_wav": str(clip)},
+            "consent": True,
+        },
+    )
+    assert "result" in create_resp, create_resp
+    vid = create_resp["result"]["id"]
+    profile_path = data_dir / "voices" / vid / "voice.json"
+
+    worker_calls: list[str] = []
+
+    def fail_load(*_args: Any, **_kwargs: Any) -> Any:
+        worker_calls.append("load")
+        raise AssertionError("worker.load must not be called without consent")
+
+    def fail_synth(*_args: Any, **_kwargs: Any) -> Any:
+        worker_calls.append("synthesize")
+        raise AssertionError("worker.synthesize must not be called without consent")
+
+    monkeypatch.setattr(wm, "load", fail_load)
+    monkeypatch.setattr(wm, "synthesize", fail_synth)
+
+    lib = VoiceLibrary(
+        worker_manager=wm,
+        data_dir=data_dir,
+        storage_dir=storage_dir,
+        adapter_versions={"fake": "0.1.0"},
+    )
+    for req_id, bad_consent in enumerate(
+        [
+            None,
+            {"granted": False, "at": "2026-12-19T00:00:00Z", "statement": CONSENT_STATEMENT},
+        ],
+        start=2,
+    ):
+        raw = json.loads(profile_path.read_text(encoding="utf-8"))
+        raw["consent"] = bad_consent
+        profile_path.write_text(json.dumps(raw, indent=2), encoding="utf-8")
+
+        resp = _rpc_call(server, req_id, "voices.preview", {"voice_id": vid, "language": "en"})
+        assert resp["error"]["code"] == INVALID_PARAMS
+        assert "consent" in resp["error"]["message"].lower()
+        assert worker_calls == []
+
+        with pytest.raises(SkaldError) as exc_info:
+            lib.load_usable_profile(vid)
+        assert exc_info.value.code == INVALID_PARAMS
+        assert "consent" in exc_info.value.message.lower()
+
+        dummy_ctx = SimpleNamespace(checkpoint=lambda: None, progress=lambda *_a, **_kw: None)
+        with pytest.raises(SkaldError) as exc_info:
+            lib.preview_voice(dummy_ctx, voice_id=vid, language="en")  # type: ignore[arg-type]
+        assert exc_info.value.code == INVALID_PARAMS
+        assert worker_calls == []
+
+    # Design-derived frozen clones (T05.2) are exempt when design_source is set.
+    raw = json.loads(profile_path.read_text(encoding="utf-8"))
+    raw["consent"] = None
+    raw["design_source"] = {
+        "description": "Warm narrator",
+        "seed": 42,
+        "checkpoint_id": "default",
+    }
+    profile_path.write_text(json.dumps(raw, indent=2), encoding="utf-8")
+    loaded = lib.load_usable_profile(vid)
+    assert loaded.id == vid
+    assert loaded.consent is None
+    assert loaded.design_source is not None
+
+
+def test_bundled_preview_verifies_files_at_most_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import skald_core.models.bundled as bundled_mod
+
+    data_dir = tmp_path / "userdata"
+    bundled_models_dir = tmp_path / "bundled_models"
+    bundled_weights = b"bundled-preview-weights"
+    bundled_dir = bundled_models_dir / "bundled-fake" / "cp1" / "r1"
+    bundled_dir.mkdir(parents=True, exist_ok=True)
+    (bundled_dir / "model.onnx").write_bytes(bundled_weights)
+
+    _write_fake_catalog(
+        data_dir,
+        models=[
+            {
+                "id": "bundled-fake",
+                "name": "Bundled Fake",
+                "status": "active",
+                "family_adapter": "fake",
+                "pack": None,
+                "summary": "Bundled preview hash-count test.",
+                "license": {
+                    "name": "Apache-2.0",
+                    "url": "https://example.com/license",
+                    "commercial": True,
+                    "acknowledgement": None,
+                },
+                "languages": ["en"],
+                "capabilities": ["presets"],
+                "hardware": {"cpu": {"min_ram_gb": 1.0, "rtf_reference": 0.1}, "cuda": None},
+                "notes": {"watermark": None},
+                "checkpoints": [
+                    {
+                        "id": "cp1",
+                        "max_chars": 500,
+                        "default_revision": "r1",
+                        "revisions": [
+                            {
+                                "id": "r1",
+                                "bundled": True,
+                                "min_adapter_version": "0.1.0",
+                                "source": {
+                                    "host": "huggingface",
+                                    "repo": "example/bundled",
+                                    "ref": _VALID_HF_REF,
+                                },
+                                "files": [
+                                    {
+                                        "path": "model.onnx",
+                                        "format": "onnx",
+                                        "size": len(bundled_weights),
+                                        "sha256": _sha256_bytes(bundled_weights),
+                                        "approved_exception": None,
+                                    }
+                                ],
+                                "changelog": "r1",
+                            }
+                        ],
+                    }
+                ],
+            }
+        ],
+    )
+    adapters_file = _write_adapters_file(tmp_path / "adapters.py", {"fake": "0.1.0"})
+    monkeypatch.setattr("skald_core.catalog.client.get_adapters_path", lambda: adapters_file)
+
+    real_resolve = bundled_mod.resolve_bundled_revision_dir
+
+    def fake_resolve(
+        model_id: str,
+        checkpoint_id: str,
+        revision_id: str,
+        *,
+        bundled_models_dir: Path | None = None,
+    ) -> Path:
+        return real_resolve(
+            model_id,
+            checkpoint_id,
+            revision_id,
+            bundled_models_dir=tmp_path / "bundled_models"
+            if bundled_models_dir is None
+            else bundled_models_dir,
+        )
+
+    monkeypatch.setattr(bundled_mod, "resolve_bundled_revision_dir", fake_resolve)
+    monkeypatch.setattr("skald_core.voices.library.resolve_bundled_revision_dir", fake_resolve)
+
+    notifier = _RecordingNotifier()
+    jm = JobManager(max_workers=2, notify_fn=notifier)
+    wm = WorkerManager()
+    server = RpcServer(stdin=sys.stdin.buffer, stdout=sys.stdout.buffer)
+    register_all(server, job_manager=jm, worker_manager=wm)
+    try:
+        create_resp = _rpc_call(
+            server,
+            1,
+            "voices.create",
+            {
+                "name": "Bundled Voice",
+                "model_id": "bundled-fake",
+                "checkpoint_id": "cp1",
+                "spec": {"kind": "preset", "id": "fake_narrator"},
+            },
+        )
+        assert "result" in create_resp, create_resp
+        vid = create_resp["result"]["id"]
+
+        verify_calls = 0
+        real_verify = bundled_mod.verify_revision_files
+
+        def spy_verify(*args: Any, **kwargs: Any) -> Any:
+            nonlocal verify_calls
+            verify_calls += 1
+            return real_verify(*args, **kwargs)
+
+        monkeypatch.setattr(bundled_mod, "verify_revision_files", spy_verify)
+
+        prev_resp = _rpc_call(
+            server, 2, "voices.preview", {"voice_id": vid, "language": "en", "seed": 42}
+        )
+        assert "result" in prev_resp, prev_resp
+        finished = notifier.wait_finished(prev_resp["result"]["job_id"])
+        assert finished["status"] == "succeeded", finished
+        assert verify_calls == 1
+    finally:
+        jm.shutdown(timeout=3.0)
+        wm.shutdown(timeout_s=3.0)
+
+
+def test_clone_reference_cached_with_presets(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _require_vendored_ffmpeg()
+    clip = _make_sine_wav(
+        tmp_path / "cache_ref.wav", sample_rate=24000, segments=[(6.0, 440, 0.08)]
+    )
+
+    # Part 1: voices.list populates clone_reference so create_voice makes 0 worker.load calls.
+    data1 = tmp_path / "data1"
+    storage1 = tmp_path / "storage1"
+    _write_fake_catalog(data1)
+    _mark_installed(storage1)
+
+    wm1 = WorkerManager()
+    load_calls_1 = 0
+    real_load_1 = wm1.load
+
+    def spy_load_1(*args: Any, **kwargs: Any) -> Any:
+        nonlocal load_calls_1
+        load_calls_1 += 1
+        return real_load_1(*args, **kwargs)
+
+    monkeypatch.setattr(wm1, "load", spy_load_1)
+    lib1 = VoiceLibrary(
+        worker_manager=wm1,
+        data_dir=data1,
+        storage_dir=storage1,
+        adapter_versions={"fake": "0.1.0"},
+    )
+    try:
+        listed = lib1.list_voices()
+        assert len(listed.presets) == 3
+        assert load_calls_1 == 1
+
+        cache_files = list(presets_cache_dir(data1).glob("*.json"))
+        assert len(cache_files) == 1
+        cache_json = json.loads(cache_files[0].read_text(encoding="utf-8"))
+        assert cache_json["clone_reference"] == {
+            "sample_rate": 24000,
+            "min_seconds": 5.0,
+            "max_seconds": 30.0,
+        }
+
+        prof = lib1.create_voice(
+            name="Cached Ref Clone",
+            model_id="fake-tts",
+            checkpoint_id="default",
+            spec={"kind": "clone", "reference_wav": str(clip)},  # type: ignore[arg-type]
+            consent=True,
+        )
+        assert prof.reference_sha256 is not None
+        assert load_calls_1 == 1
+    finally:
+        wm1.shutdown()
+
+    # Part 2: create_voice first caches clone_reference; subsequent voices.list preserves it.
+    data2 = tmp_path / "data2"
+    storage2 = tmp_path / "storage2"
+    _write_fake_catalog(data2)
+    _mark_installed(storage2)
+
+    wm2 = WorkerManager()
+    load_calls_2 = 0
+    voices_calls_2 = 0
+    real_load_2 = wm2.load
+    real_voices_2 = wm2.voices
+
+    def spy_load_2(*args: Any, **kwargs: Any) -> Any:
+        nonlocal load_calls_2
+        load_calls_2 += 1
+        return real_load_2(*args, **kwargs)
+
+    def spy_voices_2(*args: Any, **kwargs: Any) -> Any:
+        nonlocal voices_calls_2
+        voices_calls_2 += 1
+        return real_voices_2(*args, **kwargs)
+
+    monkeypatch.setattr(wm2, "load", spy_load_2)
+    monkeypatch.setattr(wm2, "voices", spy_voices_2)
+    lib2 = VoiceLibrary(
+        worker_manager=wm2,
+        data_dir=data2,
+        storage_dir=storage2,
+        adapter_versions={"fake": "0.1.0"},
+    )
+    try:
+        lib2.create_voice(
+            name="Clone First",
+            model_id="fake-tts",
+            checkpoint_id="default",
+            spec={"kind": "clone", "reference_wav": str(clip)},  # type: ignore[arg-type]
+            consent=True,
+        )
+        assert load_calls_2 == 1
+        assert voices_calls_2 == 0
+
+        listed2 = lib2.list_voices()
+        assert len(listed2.presets) == 3
+        assert voices_calls_2 == 1
+
+        cache_files2 = list(presets_cache_dir(data2).glob("*.json"))
+        cache_json2 = json.loads(cache_files2[0].read_text(encoding="utf-8"))
+        assert cache_json2["clone_reference"]["sample_rate"] == 24000
+        assert len(cache_json2["presets"]) == 3
+
+        loads_before = load_calls_2
+        lib2.create_voice(
+            name="Clone Second",
+            model_id="fake-tts",
+            checkpoint_id="default",
+            spec={"kind": "clone", "reference_wav": str(clip)},  # type: ignore[arg-type]
+            consent=True,
+        )
+        assert load_calls_2 == loads_before
+    finally:
+        wm2.shutdown()
+
+
+def test_voices_list_negative_caches_worker_failures(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    data_dir = tmp_path / "userdata"
+    storage_dir = tmp_path / "storage"
+    _write_fake_catalog(data_dir)
+    _mark_installed(storage_dir)
+
+    clock = [100.0]
+    should_fail = [True]
+    load_attempts = 0
+    wm = WorkerManager()
+    real_load = wm.load
+
+    def flaky_load(*args: Any, **kwargs: Any) -> Any:
+        nonlocal load_attempts
+        load_attempts += 1
+        if should_fail[0]:
+            raise SkaldError("worker_crashed", "boom")
+        return real_load(*args, **kwargs)
+
+    monkeypatch.setattr(wm, "load", flaky_load)
+    lib = VoiceLibrary(
+        worker_manager=wm,
+        data_dir=data_dir,
+        storage_dir=storage_dir,
+        adapter_versions={"fake": "0.1.0"},
+        time_fn=lambda: clock[0],
+    )
+    try:
+        res1 = lib.list_voices()
+        assert res1.presets == []
+        assert load_attempts == 1
+
+        clock[0] = 100.0 + PRESET_FAILURE_RETRY_SECONDS - 0.1
+        res2 = lib.list_voices()
+        assert res2.presets == []
+        assert load_attempts == 1
+
+        should_fail[0] = False
+        clock[0] = 100.0 + PRESET_FAILURE_RETRY_SECONDS
+        res3 = lib.list_voices()
+        assert len(res3.presets) == 3
+        assert load_attempts == 2
+        assert not lib._preset_failures
+    finally:
+        wm.shutdown()
+
+
+def test_clone_rejects_file_over_1gib_before_copy(
+    rpc_env: tuple[RpcServer, JobManager, WorkerManager, _RecordingNotifier, Path, Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    server, _jm, _wm, _notifier, data_dir, _storage_dir = rpc_env
+    huge_file = tmp_path / "huge.wav"
+    with huge_file.open("wb") as fh:
+        fh.seek(MAX_CLONE_FILE_BYTES)
+        fh.write(b"\0")
+
+    copy_calls: list[tuple[Any, Any]] = []
+
+    def spy_copyfile(src: Any, dst: Any) -> Any:
+        copy_calls.append((src, dst))
+        raise AssertionError("shutil.copyfile must not be called for files > 1 GiB")
+
+    monkeypatch.setattr(shutil, "copyfile", spy_copyfile)
+
+    resp = _rpc_call(
+        server,
+        1,
+        "voices.create",
+        {
+            "name": "Too Large",
+            "model_id": "fake-tts",
+            "checkpoint_id": "default",
+            "spec": {"kind": "clone", "reference_wav": str(huge_file)},
+            "consent": True,
+        },
+    )
+    assert resp["error"]["data"]["kind"] == "unsupported_format"
+    assert "1 GiB" in resp["error"]["message"]
+    assert copy_calls == []
+    assert not (data_dir / "voices").exists() or list((data_dir / "voices").iterdir()) == []
+
+
+def test_unc_paths_rejected_before_stat(monkeypatch: pytest.MonkeyPatch) -> None:
+    stat_calls: list[str] = []
+    real_stat = Path.stat
+
+    def spy_stat(self: Path, *args: Any, **kwargs: Any) -> os.stat_result:
+        stat_calls.append(str(self))
+        return real_stat(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "stat", spy_stat)
+
+    for unc in (
+        r"\\server\share\voice.wav",
+        "//server/share/voice.wav",
+        "  //server/share/voice.wav",
+        r"\\?\UNC\server\share\voice.wav",
+    ):
+        with pytest.raises(SkaldError) as exc_info:
+            validate_local_audio_file(unc)
+        assert exc_info.value.kind == "unsupported_format"
+        assert "UNC" in exc_info.value.message
+    assert stat_calls == []
+
+    for win_path in (r"C:\x.wav", "D:/x.wav"):
+        with pytest.raises(SkaldError) as exc_info:
+            validate_local_audio_file(win_path)
+        assert exc_info.value.kind == "unsupported_format"
+        assert "UNC" not in exc_info.value.message
+        assert "URLs are not allowed" not in exc_info.value.message
+    assert len(stat_calls) == 2
+
+
+def test_delete_voice_removes_orphan_folder_and_refuses_symlink(
+    rpc_env: tuple[RpcServer, JobManager, WorkerManager, _RecordingNotifier, Path, Path],
+    tmp_path: Path,
+) -> None:
+    server, _jm, _wm, _notifier, data_dir, _storage_dir = rpc_env
+    orphan_dir = data_dir / "voices" / "v_orphan01"
+    orphan_dir.mkdir(parents=True, exist_ok=True)
+    (orphan_dir / "reference.wav").write_bytes(b"orphan")
+
+    del_resp = _rpc_call(server, 1, "voices.delete", {"voice_id": "v_orphan01"})
+    assert del_resp["result"] == {"id": "v_orphan01", "deleted": True}
+    assert not orphan_dir.exists()
+
+    outside = tmp_path / "outside_dir"
+    outside.mkdir()
+    keep_file = outside / "keep.txt"
+    keep_file.write_text("do not delete", encoding="utf-8")
+    link_path = data_dir / "voices" / "v_symlink1"
+    try:
+        link_path.symlink_to(outside, target_is_directory=True)
+    except OSError:
+        pytest.skip("OS does not permit creating directory symlinks in this environment")
+
+    err_resp = _rpc_call(server, 2, "voices.delete", {"voice_id": "v_symlink1"})
+    assert err_resp["error"]["data"]["kind"] == "unsupported_format"
+    assert keep_file.read_text(encoding="utf-8") == "do not delete"

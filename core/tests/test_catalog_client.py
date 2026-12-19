@@ -22,13 +22,13 @@ from skald_core.catalog import client as catalog_client
 from skald_core.catalog.client import (
     DEFAULT_CATALOG_URL,
     MAX_CATALOG_BYTES,
-    _is_safe_id_segment,
     annotate_catalog,
     get_adapters_path,
     get_bundled_catalog_path,
     get_catalog,
     get_catalog_cache_path,
     get_resource_root,
+    is_safe_id_segment,
     parse_catalog_json,
     resolve_catalog_url,
     submit_catalog_refresh,
@@ -700,7 +700,7 @@ def test_compatibility_and_update_matrix(tmp_path: Path) -> None:
     ],
 )
 def test_is_safe_id_segment(segment: str, expected: bool) -> None:
-    assert _is_safe_id_segment(segment) is expected
+    assert is_safe_id_segment(segment) is expected
 
 
 def test_parse_catalog_json_deep_recursion_and_unsafe_id_segments(tmp_path: Path) -> None:

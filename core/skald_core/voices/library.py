@@ -6,12 +6,14 @@ import hashlib
 import json
 import logging
 import math
+import os
 import re
 import shutil
 import stat
 import tempfile
 import threading
-from collections.abc import Mapping
+import time
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -23,12 +25,11 @@ from pydantic import ValidationError
 from skald_core import __version__
 from skald_core.audio.ffmpeg import run_ffmpeg
 from skald_core.catalog import client as catalog_client
-from skald_core.catalog.client import _is_safe_id_segment
+from skald_core.catalog.client import is_safe_id_segment
 from skald_core.catalog.validate import load_adapter_versions
 from skald_core.jobs.manager import JobContext, JobManager
-from skald_core.models.bundled import resolve_bundled_revision_dir, verify_revision_files
-from skald_core.models.installer import COMPLETE_MARKER_FILENAME
-from skald_core.packs.manager import _rmtree
+from skald_core.models.bundled import resolve_bundled_revision_dir
+from skald_core.packs.manager import rmtree
 from skald_core.project.store import atomic_write_bytes, atomic_write_json, new_id
 from skald_core.rpc.server import INVALID_PARAMS, SkaldError
 from skald_core.schemas import (
@@ -64,6 +65,8 @@ DEFAULT_CLONE_MIN_SECONDS = 5.0
 DEFAULT_CLONE_MAX_SECONDS = 30.0
 DEFAULT_PREVIEW_SEED = 42
 FFMPEG_CLONE_TIMEOUT_S = 60.0
+MAX_CLONE_FILE_BYTES = 1024 * 1024 * 1024  # 1 GiB
+PRESET_FAILURE_RETRY_SECONDS = 60.0
 
 VOICE_ID_RE = re.compile(r"^v_[a-z0-9]{8}$")
 # Require 2+ scheme chars so single-letter Windows drive paths (e.g. C:\...) are not matched.
@@ -109,7 +112,7 @@ def validate_voice_id(voice_id: str) -> str:
 
 
 def validate_local_audio_file(raw_path: str) -> Path:
-    """Verify ``raw_path`` is a local existing regular file and not a URL scheme."""
+    """Verify ``raw_path`` is a local existing regular file (<= 1 GiB) and not a URL/UNC path."""
     if not raw_path or not raw_path.strip() or "\x00" in raw_path:
         raise SkaldError(
             "unsupported_format",
@@ -118,7 +121,16 @@ def validate_local_audio_file(raw_path: str) -> Path:
             hint="Choose a local audio file on this computer.",
         )
 
-    if _URL_SCHEME_RE.match(raw_path.lstrip()):
+    stripped = raw_path.lstrip()
+    if stripped.startswith(("\\\\", "//")):
+        raise SkaldError(
+            "unsupported_format",
+            f"Network (UNC) paths are not allowed for voice cloning: {raw_path!r}",
+            details={"reference_wav": raw_path},
+            hint="Copy the audio file to a local drive before cloning.",
+        )
+
+    if _URL_SCHEME_RE.match(stripped):
         raise SkaldError(
             "unsupported_format",
             f"URLs are not allowed for voice cloning: {raw_path!r}",
@@ -143,6 +155,21 @@ def validate_local_audio_file(raw_path: str) -> Path:
             f"Reference audio path must be a regular file: {raw_path}",
             details={"reference_wav": raw_path},
             hint="Choose a regular audio file rather than a folder or special device.",
+        )
+
+    if st.st_size > MAX_CLONE_FILE_BYTES:
+        raise SkaldError(
+            "unsupported_format",
+            (
+                f"Reference audio file exceeds the 1 GiB ({MAX_CLONE_FILE_BYTES} bytes) limit "
+                f"({st.st_size} bytes): {raw_path}"
+            ),
+            details={
+                "reference_wav": raw_path,
+                "size_bytes": st.st_size,
+                "max_bytes": MAX_CLONE_FILE_BYTES,
+            },
+            hint="Use a shorter local audio clip under 1 GiB.",
         )
 
     return candidate.resolve()
@@ -452,20 +479,19 @@ def _preset_cache_filename(
     return f"{safe_model}_{safe_cp}_{digest}.json"
 
 
-def _clone_reference_bounds(hello: Mapping[str, Any]) -> tuple[int, float, float]:
-    caps = hello.get("capabilities")
-    if not isinstance(caps, list) or "clone" not in caps:
-        raise SkaldError(
-            "unsupported_format",
-            f"Adapter {hello.get('adapter')!r} does not support voice cloning.",
-            details={"capabilities": caps},
-        )
-    clone_ref = hello.get("clone_reference")
+@dataclass(frozen=True)
+class _CheckpointCache:
+    presets: list[PresetVoice] | None
+    has_clone_reference: bool
+    clone_reference: dict[str, Any] | None
+
+
+def _parse_clone_reference_spec(clone_ref: Any, *, adapter: Any = None) -> tuple[int, float, float]:
     if not isinstance(clone_ref, dict):
         raise SkaldError(
             "internal",
             "Clone-capable worker did not declare clone_reference requirements.",
-            details={"adapter": hello.get("adapter")},
+            details={"adapter": adapter},
         )
     sample_rate = clone_ref.get("sample_rate")
     min_s = clone_ref.get("min_seconds", DEFAULT_CLONE_MIN_SECONDS)
@@ -491,6 +517,17 @@ def _clone_reference_bounds(hello: Mapping[str, Any]) -> tuple[int, float, float
     return sample_rate, float(min_s), float(max_s)
 
 
+def _clone_reference_bounds(hello: Mapping[str, Any]) -> tuple[int, float, float]:
+    caps = hello.get("capabilities")
+    if not isinstance(caps, list) or "clone" not in caps:
+        raise SkaldError(
+            "unsupported_format",
+            f"Adapter {hello.get('adapter')!r} does not support voice cloning.",
+            details={"capabilities": caps},
+        )
+    return _parse_clone_reference_spec(hello.get("clone_reference"), adapter=hello.get("adapter"))
+
+
 class VoiceLibrary:
     """Manages `<userData>/voices/` profiles, installed preset caching, clones, and previews."""
 
@@ -507,6 +544,7 @@ class VoiceLibrary:
         bundled_models_dir: Path | None = None,
         ffmpeg_path: Path | None = None,
         ffmpeg_timeout_s: float = FFMPEG_CLONE_TIMEOUT_S,
+        time_fn: Callable[[], float] | None = None,
     ) -> None:
         self._lock = threading.RLock()
         self._owns_worker_manager = worker_manager is None
@@ -520,6 +558,8 @@ class VoiceLibrary:
         self._bundled_models_dir = bundled_models_dir
         self._ffmpeg_path = ffmpeg_path
         self._ffmpeg_timeout_s = ffmpeg_timeout_s
+        self._time_fn: Callable[[], float] = time.monotonic if time_fn is None else time_fn
+        self._preset_failures: dict[tuple[str, str, str, str], float] = {}
 
     @property
     def worker_manager(self) -> WorkerManager:
@@ -561,52 +601,20 @@ class VoiceLibrary:
             if self._adapters_path is None
             else self._adapters_path
         )
-
-        if self._adapter_versions is None:
-            adapters_map = dict(load_adapter_versions(target_adapters))
-            view = catalog_client.get_catalog(
-                data_dir=self._data_dir,
-                models_root=m_root,
-                bundled_path=self._bundled_path,
-                adapters_path=target_adapters,
-                app_version=__version__,
-                hardware=self._hardware,
-            )
-            return view, adapters_map, m_root
-
-        adapters_map = dict(self._adapter_versions)
-        cache_path = catalog_client.get_catalog_cache_path(self._data_dir)
-        if cache_path.is_file():
-            try:
-                cached = catalog_client.parse_catalog_json(cache_path.read_text(encoding="utf-8"))
-                view = catalog_client.annotate_catalog(
-                    cached,
-                    source="cache",
-                    adapter_versions=adapters_map,
-                    app_version=__version__,
-                    models_root=m_root,
-                    hardware=self._hardware,
-                )
-                return view, adapters_map, m_root
-            except (OSError, UnicodeDecodeError, SkaldError) as exc:
-                logger.warning(
-                    "Cached catalog at %s is invalid (%s); falling back", cache_path, exc
-                )
-
-        fallback_path = (
-            catalog_client.get_bundled_catalog_path()
-            if self._bundled_path is None
-            else self._bundled_path
+        adapters_map = (
+            dict(load_adapter_versions(target_adapters))
+            if self._adapter_versions is None
+            else dict(self._adapter_versions)
         )
-        raw_bundled = fallback_path.read_text(encoding="utf-8")
-        bundled_cat = catalog_client.parse_catalog_json(raw_bundled)
-        view = catalog_client.annotate_catalog(
-            bundled_cat,
-            source="bundled",
+        view = catalog_client.get_catalog(
+            data_dir=self._data_dir,
+            models_root=m_root,
+            bundled_path=self._bundled_path,
+            adapters_path=target_adapters,
             adapter_versions=adapters_map,
             app_version=__version__,
-            models_root=m_root,
             hardware=self._hardware,
+            bundled_models_dir=self._bundled_models_dir,
         )
         return view, adapters_map, m_root
 
@@ -617,6 +625,7 @@ class VoiceLibrary:
         rev: AnnotatedCatalogRevision,
         models_root: Path,
     ) -> Path | None:
+        # Trust get_catalog's rev.installed (already verified once) and only resolve the path.
         if rev.bundled:
             candidates = (
                 resolve_bundled_revision_dir(
@@ -628,27 +637,12 @@ class VoiceLibrary:
                 models_root / model_id / checkpoint_id / rev.id,
             )
             for candidate in candidates:
-                if not candidate.is_dir():
-                    continue
-                try:
-                    verify_revision_files(rev, candidate)  # type: ignore[arg-type]
+                if candidate.is_dir() and all((candidate / f.path).is_file() for f in rev.files):
                     return candidate
-                except SkaldError as exc:
-                    logger.warning(
-                        "Bundled revision %s/%s/%s at %s failed verification (%s): %s",
-                        model_id,
-                        checkpoint_id,
-                        rev.id,
-                        candidate,
-                        exc.kind,
-                        exc.message,
-                    )
             return None
 
         rev_dir = models_root / model_id / checkpoint_id / rev.id
-        if (rev_dir / COMPLETE_MARKER_FILENAME).is_file():
-            return rev_dir
-        return None
+        return rev_dir if rev_dir.is_dir() else None
 
     def _resolve_installed_checkpoint(
         self,
@@ -663,7 +657,7 @@ class VoiceLibrary:
         default_revs = [r for r in cp.revisions if r.id == cp.default_revision]
         other_revs = [r for r in reversed(cp.revisions) if r.id != cp.default_revision]
         for rev in (*default_revs, *other_revs):
-            if not rev.compatible:
+            if not rev.compatible or not rev.installed:
                 continue
             files_dir = self._resolve_revision_dir(model.id, cp.id, rev, models_root)
             if files_dir is not None:
@@ -723,7 +717,13 @@ class VoiceLibrary:
             logger.warning("Ignoring corrupt voice profile %s (%s)", profile_path, exc)
             return None
 
-    def _get_profile(self, voice_id: str) -> tuple[VoiceProfile, Path]:
+    def load_usable_profile(self, voice_id: str) -> VoiceProfile:
+        """Load a voice profile and verify it is usable for preview or synthesis.
+
+        Every later synthesis path (T05.2, T05.3, T05.5, and T07) must call this
+        helper rather than reading ``voice.json`` directly so hand-edited clone
+        profiles without recorded consent (D15) are refused.
+        """
         vdir = self._voice_dir(voice_id)
         profile_path = vdir / "voice.json"
         if not vdir.is_dir() or not profile_path.is_file():
@@ -733,19 +733,66 @@ class VoiceLibrary:
                 hint="Select an existing voice profile from voices.list.",
             )
         try:
-            profile = VoiceProfile.model_validate_json(profile_path.read_text(encoding="utf-8"))
-        except (OSError, UnicodeDecodeError, ValidationError, ValueError) as exc:
+            raw_data = json.loads(profile_path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
             raise SkaldError(
                 "internal",
                 f"Voice profile {voice_id!r} is corrupt or unreadable.",
                 details={"voice_id": voice_id, "error": str(exc)},
                 hint="Delete the corrupt voice profile and recreate it.",
             ) from exc
-        return profile, vdir
+        if not isinstance(raw_data, dict):
+            raise SkaldError(
+                "internal",
+                f"Voice profile {voice_id!r} is corrupt or unreadable.",
+                details={"voice_id": voice_id, "error": "expected JSON object"},
+                hint="Delete the corrupt voice profile and recreate it.",
+            )
 
-    def _read_cached_presets(
+        raw_spec = raw_data.get("spec")
+        is_raw_clone = isinstance(raw_spec, dict) and raw_spec.get("kind") == "clone"
+        # T05.2 saves frozen voice-design outputs as clones with design_source set;
+        # those are synthetic model outputs, not recordings of a person's voice.
+        if is_raw_clone and raw_data.get("design_source") is None:
+            raw_consent = raw_data.get("consent")
+            if not isinstance(raw_consent, dict) or raw_consent.get("granted") is not True:
+                raise _invalid_params(
+                    "voice_id",
+                    "This cloned voice has no recorded consent and cannot be used.",
+                    hint="Delete this voice and re-import it with explicit consent.",
+                )
+
+        try:
+            profile = VoiceProfile.model_validate(raw_data)
+        except (ValidationError, ValueError) as exc:
+            raise SkaldError(
+                "internal",
+                f"Voice profile {voice_id!r} is corrupt or unreadable.",
+                details={"voice_id": voice_id, "error": str(exc)},
+                hint="Delete the corrupt voice profile and recreate it.",
+            ) from exc
+
+        if (
+            isinstance(profile.spec.root, CloneVoiceSpec)
+            and profile.design_source is None
+            and (profile.consent is None or profile.consent.granted is not True)
+        ):
+            raise _invalid_params(
+                "voice_id",
+                "This cloned voice has no recorded consent and cannot be used.",
+                hint="Delete this voice and re-import it with explicit consent.",
+            )
+        return profile
+
+    def _cache_key(self, item: _InstalledCheckpoint) -> tuple[str, str, str, str]:
+        return (item.model.id, item.checkpoint.id, item.revision.id, item.adapter_version)
+
+    def _preset_cache_path(self, item: _InstalledCheckpoint) -> Path:
+        return self._presets_dir() / _preset_cache_filename(*self._cache_key(item))
+
+    def _read_checkpoint_cache(
         self, cache_path: Path, item: _InstalledCheckpoint
-    ) -> list[PresetVoice] | None:
+    ) -> _CheckpointCache | None:
         if not cache_path.is_file():
             return None
         try:
@@ -763,27 +810,60 @@ class VoiceLibrary:
             or data.get("adapter_version") != item.adapter_version
         ):
             return None
-        raw_presets = data.get("presets")
-        if not isinstance(raw_presets, list):
-            return None
-        try:
-            return [PresetVoice.model_validate(entry) for entry in raw_presets]
-        except ValidationError as exc:
-            logger.warning("Invalid preset entries in %s (%s); refreshing", cache_path, exc)
-            return None
+
+        presets: list[PresetVoice] | None = None
+        if "presets" in data and data["presets"] is not None:
+            raw_presets = data["presets"]
+            if not isinstance(raw_presets, list):
+                logger.warning("Invalid presets field in %s; refreshing", cache_path)
+                return None
+            try:
+                presets = [PresetVoice.model_validate(entry) for entry in raw_presets]
+            except ValidationError as exc:
+                logger.warning("Invalid preset entries in %s (%s); refreshing", cache_path, exc)
+                return None
+
+        has_clone_ref = "clone_reference" in data
+        clone_ref: dict[str, Any] | None = None
+        if has_clone_ref:
+            raw_clone_ref = data["clone_reference"]
+            if raw_clone_ref is not None and not isinstance(raw_clone_ref, dict):
+                logger.warning("Invalid clone_reference field in %s; refreshing", cache_path)
+                return None
+            clone_ref = raw_clone_ref
+
+        return _CheckpointCache(
+            presets=presets,
+            has_clone_reference=has_clone_ref,
+            clone_reference=clone_ref,
+        )
+
+    def _write_checkpoint_cache(
+        self,
+        cache_path: Path,
+        item: _InstalledCheckpoint,
+        cache: _CheckpointCache,
+    ) -> None:
+        payload: dict[str, Any] = {
+            "schema_version": _PRESET_CACHE_SCHEMA_VERSION,
+            "model_id": item.model.id,
+            "checkpoint_id": item.checkpoint.id,
+            "revision_id": item.revision.id,
+            "adapter_version": item.adapter_version,
+        }
+        if cache.presets is not None:
+            payload["presets"] = [p.model_dump(mode="json") for p in cache.presets]
+        if cache.has_clone_reference:
+            payload["clone_reference"] = cache.clone_reference
+        atomic_write_json(cache_path, payload)
 
     def _get_checkpoint_presets(self, item: _InstalledCheckpoint) -> list[PresetVoice]:
-        cache_name = _preset_cache_filename(
-            item.model.id,
-            item.checkpoint.id,
-            item.revision.id,
-            item.adapter_version,
-        )
-        cache_path = self._presets_dir() / cache_name
-        cached = self._read_cached_presets(cache_path, item)
-        if cached is not None:
-            return cached
+        cache_path = self._preset_cache_path(item)
+        cached = self._read_checkpoint_cache(cache_path, item)
+        if cached is not None and cached.presets is not None:
+            return cached.presets
 
+        load_info = self.worker_manager.load(item.target)
         raw_voices = self.worker_manager.voices(item.target)
         presets: list[PresetVoice] = []
         for entry in raw_voices:
@@ -807,16 +887,51 @@ class VoiceLibrary:
                 )
             )
 
-        payload = {
-            "schema_version": _PRESET_CACHE_SCHEMA_VERSION,
-            "model_id": item.model.id,
-            "checkpoint_id": item.checkpoint.id,
-            "revision_id": item.revision.id,
-            "adapter_version": item.adapter_version,
-            "presets": [p.model_dump(mode="json") for p in presets],
-        }
-        atomic_write_json(cache_path, payload)
+        hello = load_info.hello if isinstance(getattr(load_info, "hello", None), Mapping) else {}
+        caps = hello.get("capabilities")
+        raw_clone_ref = hello.get("clone_reference")
+        clone_ref: dict[str, Any] | None = (
+            dict(raw_clone_ref)
+            if isinstance(caps, list) and "clone" in caps and isinstance(raw_clone_ref, dict)
+            else None
+        )
+        has_clone_ref = True
+        if clone_ref is None and cached is not None and cached.has_clone_reference:
+            clone_ref = cached.clone_reference
+
+        self._write_checkpoint_cache(
+            cache_path,
+            item,
+            _CheckpointCache(
+                presets=presets,
+                has_clone_reference=has_clone_ref,
+                clone_reference=clone_ref,
+            ),
+        )
         return presets
+
+    def _get_clone_reference(self, item: _InstalledCheckpoint) -> tuple[int, float, float]:
+        cache_path = self._preset_cache_path(item)
+        cached = self._read_checkpoint_cache(cache_path, item)
+        if cached is not None and cached.has_clone_reference and cached.clone_reference is not None:
+            return _parse_clone_reference_spec(
+                cached.clone_reference, adapter=item.model.family_adapter
+            )
+
+        load_info = self.worker_manager.load(item.target)
+        sample_rate, min_s, max_s = _clone_reference_bounds(load_info.hello)
+        raw_clone_ref = load_info.hello.get("clone_reference")
+        cached_ref = dict(raw_clone_ref) if isinstance(raw_clone_ref, dict) else None
+        self._write_checkpoint_cache(
+            cache_path,
+            item,
+            _CheckpointCache(
+                presets=cached.presets if cached is not None else None,
+                has_clone_reference=True,
+                clone_reference=cached_ref,
+            ),
+        )
+        return sample_rate, min_s, max_s
 
     def list_voices(self) -> VoiceListResult:
         """Return saved library profiles and preset voices for installed checkpoints."""
@@ -832,12 +947,20 @@ class VoiceLibrary:
         profiles.sort(key=lambda p: (p.created_at, p.id))
 
         presets: list[PresetVoice] = []
+        now = self._time_fn()
         for item in self._discover_installed_checkpoints():
             if "presets" not in item.model.capabilities:
+                continue
+            key = self._cache_key(item)
+            with self._lock:
+                failed_at = self._preset_failures.get(key)
+            if failed_at is not None and (now - failed_at) < PRESET_FAILURE_RETRY_SECONDS:
                 continue
             try:
                 presets.extend(self._get_checkpoint_presets(item))
             except SkaldError as exc:
+                with self._lock:
+                    self._preset_failures[key] = self._time_fn()
                 logger.warning(
                     "Failed to query presets for %s/%s (%s): %s",
                     item.model.id,
@@ -845,6 +968,9 @@ class VoiceLibrary:
                     exc.kind,
                     exc.message,
                 )
+            else:
+                with self._lock:
+                    self._preset_failures.pop(key, None)
         return VoiceListResult(profiles=profiles, presets=presets)
 
     def create_voice(
@@ -861,9 +987,9 @@ class VoiceLibrary:
         clean_name = name.strip()
         if not clean_name:
             raise _invalid_params("name", "Voice name must not be empty or whitespace-only.")
-        if not _is_safe_id_segment(model_id):
+        if not is_safe_id_segment(model_id):
             raise _invalid_params("model_id", f"Invalid model_id: {model_id!r}")
-        if not _is_safe_id_segment(checkpoint_id):
+        if not is_safe_id_segment(checkpoint_id):
             raise _invalid_params("checkpoint_id", f"Invalid checkpoint_id: {checkpoint_id!r}")
 
         normalized_spec = spec if isinstance(spec, VoiceSpec) else VoiceSpec.model_validate(spec)
@@ -882,7 +1008,7 @@ class VoiceLibrary:
         style_dict = dict(style_params) if style_params is not None else {}
 
         if isinstance(spec_root, CloneVoiceSpec):
-            # Step (a): local regular file only (reject URLs before touching disk).
+            # Step (a): local regular file only (reject URLs and UNC paths before touching disk).
             source_file = validate_local_audio_file(spec_root.reference_wav)
             # Step (b): explicit consent is required (D15).
             if consent is not True:
@@ -898,8 +1024,7 @@ class VoiceLibrary:
                     details={"model_id": model_id, "checkpoint_id": checkpoint_id},
                     hint="Install the model before cloning a voice with it.",
                 )
-            load_info = self.worker_manager.load(installed.target)
-            sample_rate, min_s, max_s = _clone_reference_bounds(load_info.hello)
+            sample_rate, min_s, max_s = self._get_clone_reference(installed)
 
             # Steps (c)-(f): convert, trim at -50 dBFS, check length,
             # and loudness-normalize to -18 LUFS / -3 dBTP.
@@ -944,7 +1069,7 @@ class VoiceLibrary:
                     atomic_write_bytes(vdir / "reference.wav", wav_bytes)
                     atomic_write_json(vdir / "voice.json", profile.model_dump(mode="json"))
                 except BaseException:
-                    _rmtree(vdir)
+                    rmtree(vdir)
                     raise
                 return profile
 
@@ -967,22 +1092,38 @@ class VoiceLibrary:
             try:
                 atomic_write_json(vdir / "voice.json", profile.model_dump(mode="json"))
             except BaseException:
-                _rmtree(vdir)
+                rmtree(vdir)
                 raise
             return profile
 
     def delete_voice(self, voice_id: str) -> VoiceDeleteResult:
-        """Remove ``<userData>/voices/<voice_id>`` or raise ``INVALID_PARAMS`` if unknown."""
+        """Remove ``<userData>/voices/<voice_id>`` (including orphans) or raise if unknown."""
         validate_voice_id(voice_id)
         with self._lock:
+            voices_root = self._voices_dir()
             vdir = self._voice_dir(voice_id)
-            if not vdir.is_dir() or not (vdir / "voice.json").is_file():
+            if vdir.is_symlink() or (hasattr(os.path, "isjunction") and os.path.isjunction(vdir)):
+                raise SkaldError(
+                    "unsupported_format",
+                    f"Refusing to delete symlink or junction voice folder: {voice_id}",
+                    details={"voice_id": voice_id, "path": str(vdir)},
+                    hint="Remove the link manually if you intend to delete it.",
+                )
+            if not vdir.is_dir():
                 raise _invalid_params(
                     "voice_id",
                     f"Unknown voice id: {voice_id}",
                     hint="Select an existing voice profile from voices.list.",
                 )
-            _rmtree(vdir)
+            try:
+                vdir.resolve().relative_to(voices_root.resolve())
+            except (OSError, ValueError) as exc:
+                raise SkaldError(
+                    "unsupported_format",
+                    f"Voice folder resolves outside the voices directory: {voice_id}",
+                    details={"voice_id": voice_id, "path": str(vdir)},
+                ) from exc
+            rmtree(vdir)
         return VoiceDeleteResult(id=voice_id, deleted=True)
 
     def _resolve_clone_reference_path(self, voice_id: str, vdir: Path, stored_ref: str) -> Path:
@@ -1020,7 +1161,8 @@ class VoiceLibrary:
     ) -> tuple[VoiceProfile, Path, str, str, _InstalledCheckpoint]:
         """Validate ``voice_id``, preview ``language``, and installed model availability."""
         canonical_lang, sample_text = get_preview_sample(language)
-        profile, vdir = self._get_profile(voice_id)
+        profile = self.load_usable_profile(voice_id)
+        vdir = self._voice_dir(profile.id)
         model, _cp, installed = self._find_checkpoint(profile.model_id, profile.checkpoint_id)
         supported_langs = {lang.strip().lower() for lang in model.languages}
         if supported_langs and canonical_lang not in supported_langs:
@@ -1048,12 +1190,19 @@ class VoiceLibrary:
         voice_id: str,
         language: str,
         seed: int = DEFAULT_PREVIEW_SEED,
+        _installed: _InstalledCheckpoint | None = None,
     ) -> VoicePreviewResult:
         """Render ``preview.wav`` for a voice profile and record calibrated chars/s."""
         ctx.checkpoint()
-        profile, vdir, canonical_lang, sample_text, installed = self.validate_preview_request(
-            voice_id, language
-        )
+        if _installed is None:
+            profile, vdir, canonical_lang, sample_text, installed = self.validate_preview_request(
+                voice_id, language
+            )
+        else:
+            canonical_lang, sample_text = get_preview_sample(language)
+            profile = self.load_usable_profile(voice_id)
+            vdir = self._voice_dir(profile.id)
+            installed = _installed
         ctx.progress(0.1, f"Preparing preview for {profile.name}", "prepare")
 
         spec_root = profile.spec.root
@@ -1152,11 +1301,14 @@ class VoiceLibrary:
         seed: int = DEFAULT_PREVIEW_SEED,
     ) -> str:
         """Validate params synchronously (-32602 on invalid input) and submit ``voices.preview``."""
-        self.validate_preview_request(voice_id, language)
+        _profile, _vdir, _lang, _sample, installed = self.validate_preview_request(
+            voice_id, language
+        )
         return job_manager.submit(
             "voices.preview",
             self.preview_voice,
             voice_id=voice_id,
             language=language,
             seed=seed,
+            _installed=installed,
         )

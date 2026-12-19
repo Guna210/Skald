@@ -1684,7 +1684,7 @@ def test_remove_renames_to_removing_before_rmtree_and_scan_skips_removing(
     assert [r.revision_id for r in listed.revisions] == ["r1"]
 
     rmtree_targets: list[tuple[Path, bool, bool]] = []
-    real_rmtree = installer._rmtree
+    real_rmtree = installer.rmtree
 
     def spy_rmtree(path: Path) -> None:
         rmtree_targets.append(
@@ -1692,7 +1692,7 @@ def test_remove_renames_to_removing_before_rmtree_and_scan_skips_removing(
         )
         real_rmtree(path)
 
-    monkeypatch.setattr(installer, "_rmtree", spy_rmtree)
+    monkeypatch.setattr(installer, "rmtree", spy_rmtree)
     notifier = _RecordingNotifier()
     jm = JobManager(max_workers=1, notify_fn=notifier)
     try:

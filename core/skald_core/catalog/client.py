@@ -127,7 +127,8 @@ def parse_catalog_json(raw_text: str) -> Catalog:
         ) from exc
 
 
-def _is_safe_id_segment(segment: str) -> bool:
+def is_safe_id_segment(segment: str) -> bool:
+    """Return True if ``segment`` is a safe path segment for model/checkpoint/revision ids."""
     return bool(
         segment
         and segment not in {".", ".."}
@@ -143,11 +144,13 @@ def _is_revision_installed(
     checkpoint_id: str,
     revision_id: str,
     rev: CatalogRevision | None = None,
+    *,
+    bundled_models_dir: Path | None = None,
 ) -> bool:
     if not (
-        _is_safe_id_segment(model_id)
-        and _is_safe_id_segment(checkpoint_id)
-        and _is_safe_id_segment(revision_id)
+        is_safe_id_segment(model_id)
+        and is_safe_id_segment(checkpoint_id)
+        and is_safe_id_segment(revision_id)
     ):
         return False
 
@@ -156,7 +159,12 @@ def _is_revision_installed(
         from skald_core.models.bundled import resolve_bundled_revision_dir, verify_revision_files
 
         for candidate in (
-            resolve_bundled_revision_dir(model_id, checkpoint_id, revision_id),
+            resolve_bundled_revision_dir(
+                model_id,
+                checkpoint_id,
+                revision_id,
+                bundled_models_dir=bundled_models_dir,
+            ),
             models_root / model_id / checkpoint_id / revision_id,
         ):
             if not candidate.is_dir():
@@ -206,6 +214,7 @@ def annotate_catalog(
     models_root: Path | None = None,
     hardware: HardwareInfo | None = None,
     char_count: int | None = None,
+    bundled_models_dir: Path | None = None,
 ) -> CatalogView:
     """Annotate a validated `Catalog` with compatibility, install, update, and fit state."""
     if adapter_versions is None:
@@ -242,6 +251,7 @@ def annotate_catalog(
                     cp.id,
                     rev.id,
                     rev=rev,
+                    bundled_models_dir=bundled_models_dir,
                 )
                 state = (compat, reason, rev_installed)
                 rev_states.append(state)
@@ -328,9 +338,11 @@ def get_catalog(
     models_root: Path | None = None,
     bundled_path: Path | None = None,
     adapters_path: Path | None = None,
+    adapter_versions: Mapping[str, str] | None = None,
     app_version: str = __version__,
     hardware: HardwareInfo | None = None,
     char_count: int | None = None,
+    bundled_models_dir: Path | None = None,
 ) -> CatalogView:
     """Return the cached catalog if valid, otherwise fall back to the bundled catalog."""
     cache_path = get_catalog_cache_path(data_dir)
@@ -341,11 +353,13 @@ def get_catalog(
             return annotate_catalog(
                 cached_catalog,
                 source="cache",
+                adapter_versions=adapter_versions,
                 adapters_path=adapters_path,
                 app_version=app_version,
                 models_root=models_root,
                 hardware=hardware,
                 char_count=char_count,
+                bundled_models_dir=bundled_models_dir,
             )
         except (OSError, UnicodeDecodeError, SkaldError) as exc:
             logger.warning(
@@ -369,11 +383,13 @@ def get_catalog(
     return annotate_catalog(
         bundled_catalog,
         source="bundled",
+        adapter_versions=adapter_versions,
         adapters_path=adapters_path,
         app_version=app_version,
         models_root=models_root,
         hardware=hardware,
         char_count=char_count,
+        bundled_models_dir=bundled_models_dir,
     )
 
 
