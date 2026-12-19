@@ -424,3 +424,35 @@ Findings and decisions:
  - R2-1 [Minor] the design_source exemption is self-attested: a well-formed design_source + consent: null on a real recording passes. That is acceptable for T05.1, since consent is a user attestation and VoiceCreateParams has no design_source field, so only hand-editing can set it → CARRY to T05.2: tie the exemption to the server-side design job (voices.create sets design_source only from that job, never from client params), and require reference_sha256 to match the stored reference.wav.
  - R2-2 [Nit] add a comment on preview_voice's private _installed keyword → CARRY to the next task touching voices/library.py (T05.2).
 Decision: told the owner to merge PR #31 (normal merge; CI green on c133373, 13/13 success). The T03.8 manager carries are still pending (manager.py untouched). After the merge, T05.2 and T05.3 are available (T05.3 also needs T02.7, already merged).
+
+### E-0218 · 2026-12-19 (Asia/Colombo) · T05.1 + T04.3 + T06.2 · MERGED + TASK-ASSIGNED + CORRECTION
+Context: Owner: "Merged 31. gimme prompts for T04.3 and T06.2."
+ - master is now 4ef48da = "Merge pull request #31 from Guna210/task/T05.1-voice-library" (normal merge). T05.1 DONE. No open PRs.
+ - Available: T04.3, T06.2, T05.2, T05.3.
+CORRECTION to E-0217: CI on c133373 had 12/12 check-runs success, not "13/13".
+Checked on master: there is no core/skald_core/cli.py and no CONTRIBUTING.md; selftest/ has passages/ and thresholds.json; packs/torch-cu12-smoke has check.py and locks; the core emits job.progress / job.log / job.finished.
+Builders: any strong non-Opus agent; Reviewers will be fresh Opus for both (T04.3: packs/GPU/notebook safety; T06.2: process management and security).
+Decisions in the prompts:
+ - T04.3:
+   - `python -m skald_core.cli selftest` reuses verify/intelligibility (with the lazy whisper import kept; the guard tests still pass).
+   - The CUDA smoke pack has no model, so the selftest takes `--packs <name…>`: install exactly as the app does, run the pack's check, record install time, torch/CUDA versions and the device. PASS = CUDA visible on GPU runs.
+   - `all-gpu` with no GPU models in the catalog gives an empty set plus a clear message, not an error.
+   - Kokoro runs on CPU even in Colab.
+   - Peak VRAM is reported by the worker (torch.cuda.max_memory_allocated) where torch exists; null for Kokoro.
+   - The notebook bootstraps with scripts/setup.sh (core venv incl. [dev]) + fetch_deps.py, never Colab's preinstalled torch. No Drive, no tokens, outputs cleared; CI validates the JSON and the cleared outputs.
+   - CONTRIBUTING.md with an Open in Colab badge for Guna210/Skald master and the Kaggle alternative.
+   - The T03.8 carries apply if manager.py is touched.
+   - After the PR, the owner runs the notebook on a Colab T4 (Kokoro + torch-cu12-smoke) and pastes the report.
+ - T06.2:
+   - core.ts per the spec;
+   - the dev command is core/.venv python -m skald_core (no args = the stdio server);
+   - env per F1/E-0119;
+   - stderr → <logs>/core.log with a simple size cap;
+   - spawn with windowsHide; on quit, system.shutdown then kill the whole process tree after 3 s (Windows taskkill /T /F; POSIX process group), so workers are not orphaned; no new npm dependency;
+   - powerSaveBlocker tracks job ids returned by `render.*` method calls, released on job.finished or a core crash.
+   - Carries:
+     - T06.1 R1-5: setPermissionRequestHandler deny-by-default + a will-attach-webview block;
+     - T06.1 R2-1: only top-level user navigation and window.open may call openExternal; will-redirect and subframe will-frame-navigate are block-only; decide and test main-frame will-frame-navigate.
+   - Nothing is exposed to the renderer yet (T06.3).
+   - The owner's Windows check after the PR: the app starts, the core log shows system.info, and killing python.exe gives exactly one restart.
+ - Both PRs append to Appendix 3, so whichever merges second gets a rebase-only prompt.

@@ -1,18 +1,18 @@
 # Orchestrator state — snapshot
 
-Last updated: 2026-12-19 (Asia/Colombo) · last entry: E-0217
+Last updated: 2026-12-19 (Asia/Colombo) · last entry: E-0218
 Current log file: `CONTEXT4.md` (E-0191 onward). Older: `CONTEXT3.md` (E-0118 … E-0190), `CONTEXT2.md` (E-0058 … E-0117), `CONTEXT.md` (E-0001 … E-0057). Grep the older files for history.
 
 ## Where the project is
-- **Phases 0–3 complete:** T00.1–T00.4 (E-0046), T01.1–T01.6 (E-0096), T02.1–T02.8 (E-0172), T03.1–T03.9 (E-0191). Phase 4: T04.1 merged (#29, E-0198); T04.2 merged (#32, E-0211). Phase 6: T06.1 merged (#30, E-0204).
-- `master` at `138aa1e` (PR #32 merge). Default branch `master`. Merge method: **normal merge** (E-0021) — never tell the owner to squash.
-- Open PRs: #31 T05.1 — rebased (head a0637bc, CI green; the T04.2 [REVIEW] sign-off row is included); **APPROVED round 2 (E-0217) → owner merging.** T04.2 merged; its first "CPU Model Intelligibility" run passed 7/7 languages on both OSes (E-0212); approved thresholds (E-0207): en-us/en-gb 0.05, es 0.19, fr 0.19, hi 0.46, it 0.25, pt-br 0.22.
+- **Phases 0–3 complete:** T00.1–T00.4 (E-0046), T01.1–T01.6 (E-0096), T02.1–T02.8 (E-0172), T03.1–T03.9 (E-0191). Phase 4: T04.1 (#29), T04.2 (#32) merged. Phase 5: T05.1 merged (#31, E-0218). Phase 6: T06.1 merged (#30, E-0204).
+- `master` at `4ef48da` (PR #31 merge). Default branch `master`. Merge method: **normal merge** (E-0021) — never tell the owner to squash.
+- Open PRs: none yet. **In progress (E-0218): T04.3 and T06.2, round 1, prompts issued.** Reviewers will be fresh Opus for both. T04.3 needs an owner Colab T4 run (Kokoro + torch-cu12-smoke) before merge; T06.2 needs an owner Windows check.
 - CI: ci.yml (core/worker/app on windows-latest + ubuntu-latest; en-us Kokoro intelligibility every commit), cpu-models.yml "CPU Model Intelligibility" (weekly Mon 05:00 UTC + dispatch; 7 Kokoro languages), catalog.yml (PRs on catalog/** + weekly), slow.yml (weekly + workflow_dispatch; real CPU smoke-pack install).
 - Releases/tags: `deps-v1` (Pre-release, 8 assets, verified E-0036); `deps-v2` (Pre-release, espeak-ng 1.52.0 ×3, verified E-0195). The next mirror tag is deps-v3. Milestones: none yet (M1 after T05.8).
-- Merged PRs: T00.1 #2 · T00.2 #3 · T00.3 #4 · T00.4 #5 · T01.1 #6 · T01.2 #7 · T02.1 #8 · T01.6 #9 · T01.4 #10 · T03.4 #11 · T01.5 #12 · T01.3 #13 · T02.2 #14 · T03.1 #15 · T03.5 #16 · T03.2 #17 · T02.3 #18 · T02.4 #19 · T02.5 #20 · T02.6 #21 · T03.3 #22 · T02.7 #23 · T03.6 #24 · T02.8 #25 · T03.7 #26 · T03.8 #27 · T03.9 #28 · T04.1 #29 · T06.1 #30 · T04.2 #32.
+- Merged PRs: T00.1 #2 · T00.2 #3 · T00.3 #4 · T00.4 #5 · T01.1 #6 · T01.2 #7 · T02.1 #8 · T01.6 #9 · T01.4 #10 · T03.4 #11 · T01.5 #12 · T01.3 #13 · T02.2 #14 · T03.1 #15 · T03.5 #16 · T03.2 #17 · T02.3 #18 · T02.4 #19 · T02.5 #20 · T02.6 #21 · T03.3 #22 · T02.7 #23 · T03.6 #24 · T02.8 #25 · T03.7 #26 · T03.8 #27 · T03.9 #28 · T04.1 #29 · T06.1 #30 · T04.2 #32 · T05.1 #31.
 
 ## Available, not started (prompt only when the owner asks; E-0057)
-- **T06.2** (core process manager; carries T06.1 R1-5/R2-1, see below) and **T04.3** (self-test command + GPU notebook; deps all merged). T05.1 is in progress.
+- **T05.2** (voice design; carries T05.1 R2-1/R2-2) and **T05.3** (voice assignments). T04.3 and T06.2 are in progress.
 - Next unlocks: T04.3 ← T04.2 (+T03.8, T03.6, T03.5); T04.4–T04.7 ← T04.3; T05.2/T05.3 ← T05.1; T06.2 ← T06.1 + T01.3; T05.8 needs T04.1.
 
 ## Waiting on the owner
@@ -134,4 +134,4 @@ None. `core/requirements.lock` (B3) → owned by T09.1 (E-0193).
   - fetch_deps.py's redundant except classes (E-0031).
 
 ## Recommended next step
-Owner merges #31. Then available: T04.3, T06.2, T05.2, T05.3. T04.3 and T06.2 are available on request (E-0057).
+Wait for the T04.3 and T06.2 handoffs. T04.3 → owner Colab steps + an Opus Reviewer; T06.2 → an Opus Reviewer + an owner Windows check. Whichever merges second gets a rebase-only prompt. T05.2/T05.3 on request. T04.3 and T06.2 are available on request (E-0057).
