@@ -284,3 +284,22 @@ Carries:
  - T05.5: the short-chunk duration-ratio allowance (E-0206).
  - After merge: the owner dispatches cpu-models.yml once.
 Reviewer: fresh Claude Opus, prompt issued.
+
+### E-0208 · 2026-12-19 (Asia/Colombo) · T04.2 · VERDICT + FIX-PROMPT + CORRECTION
+Context: Reviewer (fresh Claude Opus) round 1 on PR #32 @d5fab4f: CHANGES REQUESTED, with 1 Major, 1 Minor and 1 Nit. Everything else was verified met:
+ - thresholds.json matches the approved table; max_error_rate and the duration band are enforced; the noise test fails on WER;
+ - the normalizer (NFC → lower → strip P*, dashes → spaces, matras kept) is neutral; the isolation guards hold; the pins are exact;
+ - the QC maths is correct and reusable; CI and cpu-models.yml are valid; R1-1…R1-7 landed with tests.
+ - The Reviewer ran es with the slow marker (pass). Premchand/Pullè provenance was checked from SOURCES.md only (Wikisource not reachable).
+CORRECTION to E-0206: the O-1 abbreviation rule I specified ("1–3 letters, capitalised, + whitespace + word") is wrong. It cannot tell an abbreviation from a short sentence-final word, so it falsely joins sentences, and the "." is lost as a prosody token. The Reviewer's exact inputs: "o plano B. Depois partimos", "Luís XIV. O rei", "Dom Pedro I. Depois", "Vi Ana. Eles", "Ele e Ana. Ela", "Eu vi o Sol. Ele", "Vá. Sim. Ok", "Ele disse a Ed. Sim"; also Sim./Non./Oui./Sí./Sì./Não. and names like Ana/Eva/Rui. The Builder implemented my rule faithfully; the defect is mine.
+Decisions:
+ - R1-1 [Major] FIX NOW:
+   - replace the length rule with a CLOSED per-language abbreviation list, matched case-sensitively as a whole token immediately before ".", followed by whitespace + a word (lists in the fix prompt);
+   - the numeric rule is unchanged;
+   - negative tests with ALL the Reviewer's strings (they must split) and positive tests for the list;
+   - update the Appendix 3 O-1 row to name the lists;
+   - compare the espeak span lists for each of the 5 non-English passages under the old and new rules. If identical, the thresholds stand with no re-measure; if any differ, run N=5 for that language, report it and do NOT change thresholds.json without Orchestrator approval.
+ - R1-2 [Minor] FIX NOW: load/warm the Whisper model outside the timed block (a fixture), so a cache-miss download can't fail the < 60 s budget.
+ - R1-3 [Nit] FIX NOW (one-line comment): why evaluate_passage computes the speech-only duration ratio inline.
+ - Nit "U.S.A. foi" split → DROPPED (rare outside English; English uses misaki).
+Round 2 → the same Opus Reviewer.
