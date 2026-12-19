@@ -384,3 +384,27 @@ Decision: Reviewer prompt to a fresh Claude Opus (the Builder was Antigravity/Ge
  - schema changes (VoiceProfile fields, TS types regenerated later at T06.3);
  - the defaults in docs/defaults.md (preview seed 42, loudnorm LRA 11);
  - Ponytail on library.py (1162 lines).
+
+### E-0215 · 2026-12-19 (Asia/Colombo) · T05.1 · VERDICT + FIX-PROMPT
+Context: Reviewer (fresh Claude Opus) round 1 on PR #31 @a0637bc: CHANGES REQUESTED, with 1 Major, 5 Minor and 3 Nit.
+Verified by the Reviewer's probes (with the system ffmpeg symlinked, so all 11 voice tests ran):
+ - consent missing/false/"yes"/1 → −32602 with no dir created; URL schemes rejected; dir, /dev/zero, /dev/stdin and FIFO rejected;
+ - odd file names are safe (the input is staged under a fixed name); non-audio/corrupt → ffmpeg_failed; 2-hour inputs rejected quickly; no temp leftovers;
+ - edited reference paths are refused; bad ids → −32602; delete through a symlink removes only the link;
+ - argv-only ffmpeg with -protocol_whitelist file; robust loudnorm JSON parsing; atomic writes; ids retried under a lock;
+ - calibration = normalized chars ÷ full duration (consistent with C1.4); the sample sentences are original text.
+Findings and decisions:
+ - R1-1 [Major] consent is checked only at creation; a hand-edited clone with consent: null still previews → FIX NOW: one helper that returns a usable profile only if a clone spec has consent.granted True (exempt when design_source is set, for T05.2's design-derived clones, with a comment). Used by preview_voice and validate_preview_request, and reused by later synthesis (T05.2/T05.3/T05.5/T07). Test with a hand-edited consent: null clone.
+ - R1-2 [Minor] bundled files are re-hashed (about 4 times per preview) → FIX NOW: trust get_catalog's rev.installed and resolve only the directory; remove the duplicate discovery.
+ - R1-3 [Minor] heavy work on the serial RPC loop → FIX PART:
+   - cache clone_reference with the presets cache entry (same key), so create_voice doesn't load the model just to read hello;
+   - cache a voices.list worker failure for 60 s (like T03.3's GPU probe);
+   - record "sync voices.create may block the RPC loop for pathological inputs (bounded by the caps)" as a known limit in Appendix 3. Revisit if the UI (T06.x/T07.x) shows it.
+ - R1-4 [Minor] no size cap before the copy → FIX NOW: reject st_size > 1 GiB in validate_local_audio_file (the error names the limit), plus defaults.md.
+ - R1-5 [Minor] UNC paths reach stat() (SMB) → FIX NOW: reject paths starting with "\\\\" or "//" (D15 "local"), plus a test.
+ - R1-6 [Minor] an orphan folder (reference.wav without voice.json) can't be deleted → FIX NOW: delete removes any well-formed v_xxxxxxxx folder under voices/.
+ - R1-7 [Nit] defaults.md is missing the input-duration cap, the 60 s ffmpeg timeout and the preview language keys → FIX NOW.
+ - R1-8 [Nit] about −18.8 LUFS from loudnorm's dynamic mode on high-LRA input → FIX NOW (doc only): document the tolerance the tests use.
+ - R1-9 [Nit] private cross-module imports (_rmtree, _is_safe_id_segment) → FIX NOW: make them public (no underscore) where they live; no new module.
+ - NOTE → T05.3/T05.5: the book-language → model-language mapping must pass Kokoro's exact codes (en-us/en-gb), not "en".
+Round 2 → the same Opus Reviewer.
