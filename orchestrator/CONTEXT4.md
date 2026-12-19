@@ -365,3 +365,22 @@ Decision: rebase-only prompt.
  - Also append ONE Appendix 3 row recording the T04.2 [REVIEW] sign-off (the thresholds approved by the Orchestrator, E-0207, with the values). This is the "next SPEC-touching PR" from E-0210.
  - force-with-lease; report the head, the range-diff and CI.
 Then a fresh Opus Reviewer (consent, untrusted audio, ffmpeg).
+
+### E-0214 · 2026-12-19 (Asia/Colombo) · T05.1 · REVIEW-PROMPT
+Context: T05.1 rebase report. PR #31 head a0637bc, which contains master 138aa1e; mergeable clean; check-runs app, core and worker on ubuntu and windows all success.
+Verified:
+ - range-diff: commits 1 and 3 identical (=); commit 2 changed (the audio/__init__.py merge of the qc + ffmpeg exports); commit 4 changed (SPEC/defaults context);
+ - the SPEC diff vs master: B6 clone_reference, the T05.1 tick and 6 added Appendix 3 rows (5 for T05.1 + the T04.2 [REVIEW] sign-off row, with the E-0207 values).
+ - The Builder's local results: core 542 passed; worker 50 passed.
+Decision: Reviewer prompt to a fresh Claude Opus (the Builder was Antigravity/Gemini). FOCUS:
+ - consent (D15) and local-file-only;
+ - ffmpeg as an untrusted-input boundary (argv only, timeouts, exit codes, parsing loudnorm's first-pass JSON, the input cap);
+ - the stored reference path resolved inside voice_dir (traversal via an edited voice.json);
+ - atomic writes and ids;
+ - the presets cache key and invalidation;
+ - the preview job's use of WorkerManager (cancel/terminate, device);
+ - calibration maths; the sample-sentence provenance;
+ - the clone_reference contract;
+ - schema changes (VoiceProfile fields, TS types regenerated later at T06.3);
+ - the defaults in docs/defaults.md (preview seed 42, loudnorm LRA 11);
+ - Ponytail on library.py (1162 lines).
