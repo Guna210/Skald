@@ -18,10 +18,10 @@ from pydantic import ValidationError
 
 from skald_core import __version__, net
 from skald_core.catalog import schema as catalog_schema
-from skald_core.catalog.client import _is_safe_id_segment, get_catalog
+from skald_core.catalog.client import get_catalog, is_safe_id_segment
 from skald_core.catalog.schema import CatalogFile
 from skald_core.jobs.manager import JobCancelled, JobContext, JobManager
-from skald_core.packs.manager import PackManager, _rmtree, parse_lockfile
+from skald_core.packs.manager import PackManager, parse_lockfile, rmtree
 from skald_core.project.store import MANIFEST_FILENAME, ProjectStore, atomic_write_json
 from skald_core.rpc.server import INVALID_PARAMS, SkaldError
 from skald_core.schemas import (
@@ -59,7 +59,7 @@ def _utc_now_iso() -> str:
 
 
 def _validate_id_segment(segment: str, label: str) -> str:
-    if not _is_safe_id_segment(segment):
+    if not is_safe_id_segment(segment):
         raise SkaldError(
             "internal",
             "Invalid params",
@@ -425,7 +425,7 @@ def _replace_dir_with_retry(
     retry_delays: Sequence[float] = _REPLACE_RETRY_DELAYS,
 ) -> None:
     if dst.exists():
-        _rmtree(dst)
+        rmtree(dst)
     for attempt in range(len(retry_delays) + 1):
         try:
             os.replace(src, dst)
@@ -832,16 +832,16 @@ def _scan_installed_revisions(models_root: Path) -> list[tuple[str, str, str, Pa
         return []
     found: list[tuple[str, str, str, Path]] = []
     for model_entry in sorted(models_root.iterdir()):
-        if not model_entry.is_dir() or not _is_safe_id_segment(model_entry.name):
+        if not model_entry.is_dir() or not is_safe_id_segment(model_entry.name):
             continue
         for cp_entry in sorted(model_entry.iterdir()):
-            if not cp_entry.is_dir() or not _is_safe_id_segment(cp_entry.name):
+            if not cp_entry.is_dir() or not is_safe_id_segment(cp_entry.name):
                 continue
             for rev_entry in sorted(cp_entry.iterdir()):
                 if (
                     not rev_entry.is_dir()
                     or rev_entry.name.endswith((".part", ".removing"))
-                    or not _is_safe_id_segment(rev_entry.name)
+                    or not is_safe_id_segment(rev_entry.name)
                 ):
                     continue
                 if (rev_entry / COMPLETE_MARKER_FILENAME).is_file():
@@ -953,11 +953,11 @@ def remove_model(
         was_present = rev_dir.exists() or part_dir.exists() or removing_dir.exists()
         if rev_dir.exists():
             _replace_dir_with_retry(rev_dir, removing_dir)
-            _rmtree(removing_dir)
+            rmtree(removing_dir)
         elif removing_dir.exists():
-            _rmtree(removing_dir)
+            rmtree(removing_dir)
         if part_dir.exists():
-            _rmtree(part_dir)
+            rmtree(part_dir)
         _prune_empty_ancestors(models_root / model_id / checkpoint_id, models_root / model_id)
 
         removed_packs: list[str] = []

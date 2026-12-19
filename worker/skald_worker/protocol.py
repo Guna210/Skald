@@ -18,7 +18,14 @@ from typing import IO, Annotated, Any, ClassVar, Literal
 import numpy as np
 import numpy.typing as npt
 import soundfile as sf
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 
 from skald_worker import __version__
 
@@ -28,6 +35,9 @@ METHOD_NOT_FOUND = -32601
 INVALID_PARAMS = -32602
 INTERNAL_ERROR = -32603
 APP_ERROR = -32000
+
+DEFAULT_CLONE_MIN_SECONDS = 5.0
+DEFAULT_CLONE_MAX_SECONDS = 30.0
 
 logger = logging.getLogger(__name__)
 
@@ -141,6 +151,22 @@ class VoiceInfo(BaseModel):
     gender: str | None = None
 
 
+class CloneReferenceSpec(BaseModel):
+    """Clone reference audio requirements declared by clone-capable adapters."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    sample_rate: int = Field(gt=0)
+    min_seconds: float = Field(default=DEFAULT_CLONE_MIN_SECONDS, gt=0.0, allow_inf_nan=False)
+    max_seconds: float = Field(default=DEFAULT_CLONE_MAX_SECONDS, gt=0.0, allow_inf_nan=False)
+
+    @model_validator(mode="after")
+    def _validate_bounds(self) -> CloneReferenceSpec:
+        if self.min_seconds > self.max_seconds:
+            raise ValueError("min_seconds must be <= max_seconds.")
+        return self
+
+
 class HelloResult(BaseModel):
     """Response payload for `worker.hello`."""
 
@@ -157,6 +183,7 @@ class HelloResult(BaseModel):
     languages: list[str]
     deterministic_cpu: bool
     params_schema: dict[str, Any]
+    clone_reference: CloneReferenceSpec | None = None
 
 
 class LoadParams(BaseModel):
@@ -276,6 +303,7 @@ class Adapter(ABC):
     languages: ClassVar[tuple[str, ...]]
     deterministic_cpu: ClassVar[bool]
     params_model: ClassVar[type[BaseModel]] = EmptyParamsModel
+    clone_reference: ClassVar[CloneReferenceSpec | None] = None
 
     def torch_version(self) -> str | None:
         return None
@@ -479,6 +507,7 @@ class WorkerRpcServer:
             languages=list(self._adapter.languages),
             deterministic_cpu=self._adapter.deterministic_cpu,
             params_schema=self._adapter.params_model.model_json_schema(),
+            clone_reference=self._adapter.clone_reference,
         )
 
     def _handle_load(self, params: LoadParams) -> LoadResponse:

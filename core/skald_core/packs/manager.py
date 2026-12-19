@@ -230,7 +230,8 @@ def _lp(path: Path) -> str:
     return str(path)
 
 
-def _rmtree(path: Path) -> None:
+def rmtree(path: Path) -> None:
+    """Recursively remove a directory tree, clearing read-only bits before retrying."""
     target = _lp(path)
     if not os.path.exists(target):
         return
@@ -394,7 +395,7 @@ class PackManager:
                     raise
         finally:
             if tmp_dir.exists():
-                _rmtree(tmp_dir)
+                rmtree(tmp_dir)
         return dest_exe, dest_dir, pbs_version
 
     def resolve_lockfile(
@@ -732,7 +733,7 @@ class PackManager:
         # Clean up any half-built directory (missing or invalid pack.json) before rebuilding.
         if pack_dir.exists():
             ctx.log("warning", f"Removing half-built or invalid pack folder: {pack_dir}")
-            _rmtree(pack_dir)
+            rmtree(pack_dir)
 
         storage.mkdir(parents=True, exist_ok=True)
         free_bytes = shutil.disk_usage(storage).free
@@ -874,7 +875,7 @@ class PackManager:
             return {"pack_dir": str(pack_dir), "metadata": meta.model_dump(mode="json")}
         finally:
             if not completed and pack_dir.exists():
-                _rmtree(pack_dir)
+                rmtree(pack_dir)
 
     def repair_job(
         self,
@@ -899,7 +900,7 @@ class PackManager:
         with self._pack_op_lock(storage, family, lock_info.accel):
             if pack_dir.exists():
                 ctx.log("info", f"Removing pack folder for repair: {pack_dir}")
-                _rmtree(pack_dir)
+                rmtree(pack_dir)
             return self._install_locked(
                 ctx,
                 family,
@@ -948,7 +949,7 @@ class PackManager:
                     if matches:
                         if meta is not None:
                             removed_packages.update(meta.packages)
-                        _rmtree(entry)
+                        rmtree(entry)
                         removed_dirs.append(entry)
 
             other_active = self._has_other_active_ops(storage, family, accel)
@@ -964,7 +965,7 @@ class PackManager:
                         entry.is_dir()
                         and os.path.normcase(os.path.abspath(entry)) not in used_python_dirs
                     ):
-                        _rmtree(entry)
+                        rmtree(entry)
                         removed_pythons.append(entry)
 
             cache_cleaned: str = "none"

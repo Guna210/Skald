@@ -19,6 +19,7 @@ from skald_worker.protocol import (
     AudioResult,
     BlendVoiceSpec,
     Capability,
+    CloneReferenceSpec,
     CloneVoiceSpec,
     LoadResult,
     PresetVoiceSpec,
@@ -119,6 +120,11 @@ class FakeAdapter(Adapter):
     )
     deterministic_cpu: ClassVar[bool] = True
     params_model: ClassVar[type[BaseModel]] = FakeParams
+    clone_reference: ClassVar[CloneReferenceSpec | None] = CloneReferenceSpec(
+        sample_rate=_SAMPLE_RATE,
+        min_seconds=5.0,
+        max_seconds=30.0,
+    )
 
     def __init__(self) -> None:
         self._checkpoint_id: str | None = None
