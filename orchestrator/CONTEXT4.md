@@ -337,3 +337,10 @@ Context: Owner: "merged #32" (plus a screenshot of the Actions sidebar asking wh
  - cpu-models.yml on master is named "CPU Model Intelligibility", triggered by schedule (Mon 05:00 UTC) + workflow_dispatch → confirmed to the owner that this is the one to run.
 Next unlocks: T04.3 (needs T04.2, T03.8, T03.6, T03.5, all merged) is now available, alongside T06.2 and T05.1 (in progress, PR #31).
 Follow-up: the owner runs it once and pastes the run link; the Orchestrator checks all 7 languages on both OSes.
+
+### E-0212 · 2026-12-19 (Asia/Colombo) · T04.2 · OWNER-ACTION (done)
+Context: the owner dispatched "CPU Model Intelligibility": run https://github.com/Guna210/Skald/actions/runs/50516337426 (workflow_dispatch on master 138aa1e).
+Result: conclusion success. Job logs read by the Orchestrator:
+ - ubuntu-latest: test_kokoro_all_languages_intelligibility en-us, en-gb, es, fr, hi, it and pt-br all PASSED; 7 passed, 5 deselected, 202 s.
+ - windows-latest: the same 7 PASSED, 153 s. This is the first real Windows run of all 7 languages against the approved thresholds.
+No skips. The weekly schedule (Mon 05:00 UTC) now takes over.
