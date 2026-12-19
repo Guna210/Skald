@@ -436,6 +436,7 @@ def evaluate_passage(
         sf.write(str(combined_wav), combined, sample_rate, subtype="PCM_16")
 
         combined_qc = check_audio_qc(combined, sample_rate)
+        # Ratio uses speech-only duration (inserted pauses excluded), not combined audio.
         expected_duration_s: float | None = None
         duration_ratio: float | None = None
         reasons = list(combined_qc.reasons)

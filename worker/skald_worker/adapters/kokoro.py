@@ -124,6 +124,30 @@ _E2M_NON_EN: tuple[tuple[str, str], ...] = tuple(
 
 _PUNCT_SPLIT_RE = re.compile(r"([,;:.!?¡¿।…—–\"«»()\[\]{}“”]+)")
 _WS_WORD_RE = re.compile(r"\s+[^\W\d_]")
+_NON_EN_ABBREVS: dict[str, frozenset[str]] = {
+    "fr": frozenset({"M", "MM", "Mme", "Mlle", "Mgr", "Dr", "St", "Ste"}),
+    "es": frozenset({"Sr", "Sra", "Srta", "D", "Dª", "Dr", "Dra", "Ud", "Uds", "Sto", "Sta"}),
+    "pt-br": frozenset(
+        {
+            "Sr",
+            "Sra",
+            "Srta",
+            "D",
+            "Dr",
+            "Dra",
+            "V",
+            "Ex",
+            "Exmo",
+            "Exma",
+            "Prof",
+            "Profa",
+            "Sto",
+            "Sta",
+        }
+    ),
+    "it": frozenset({"Sig", "Dott", "Prof", "S", "V", "On"}),
+    "hi": frozenset(),
+}
 _LANG_FLAG_RE = re.compile(r"\([a-z]{2,3}(?:-[a-z]{2,4})?\)")
 
 # Excluded at launch per G-K4: jf_*, jm_* (ja), zf_*, zm_* (zh).
@@ -286,8 +310,9 @@ def _apply_e2m_non_en(raw: str) -> str:
     return ps.replace("^", "").replace("-", "")
 
 
-def _split_non_english_punct(text: str) -> list[str]:
-    """Split text on `_PUNCT_SPLIT_RE`, keeping numeric `.`/`,` and short abbreviations intact."""
+def _split_non_english_punct(text: str, lang: str) -> list[str]:
+    """Split text on `_PUNCT_SPLIT_RE`, keeping numeric `.`/`,` and listed abbreviations intact."""
+    abbrevs = _NON_EN_ABBREVS.get(lang, frozenset())
     parts: list[str] = []
     last = 0
     for match in _PUNCT_SPLIT_RE.finditer(text):
@@ -297,7 +322,7 @@ def _split_non_english_punct(text: str) -> list[str]:
         if tok in (".", ",") and start > 0 and end < len(text):
             if text[start - 1].isdigit() and text[end].isdigit():
                 keep_inside = True
-        if not keep_inside and tok == ".":
+        if not keep_inside and tok == "." and abbrevs:
             w_start = start
             while w_start > 0 and text[w_start - 1].isalpha():
                 w_start -= 1
@@ -305,12 +330,7 @@ def _split_non_english_punct(text: str) -> list[str]:
             boundary_ok = w_start == 0 or not (
                 text[w_start - 1].isalnum() or text[w_start - 1] == "_"
             )
-            if (
-                boundary_ok
-                and 1 <= len(word) <= 3
-                and word[0].isupper()
-                and _WS_WORD_RE.match(text, end) is not None
-            ):
+            if boundary_ok and word in abbrevs and _WS_WORD_RE.match(text, end) is not None:
                 keep_inside = True
         if keep_inside:
             continue
@@ -526,7 +546,7 @@ class KokoroAdapter(Adapter):
         wrapped = (
             text.replace("«", chr(8220)).replace("»", chr(8221)).replace("(", "«").replace(")", "»")
         )
-        parts = _split_non_english_punct(wrapped)
+        parts = _split_non_english_punct(wrapped, lang)
         span_indices = [idx for idx, part in enumerate(parts) if idx % 2 == 0 and part.strip()]
         spans = [parts[idx].strip() for idx in span_indices]
         if not spans:

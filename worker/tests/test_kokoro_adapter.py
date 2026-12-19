@@ -18,6 +18,7 @@ import pytest
 
 from skald_worker.adapters import ADAPTER_VERSIONS, load_adapter
 from skald_worker.adapters.kokoro import (
+    _NON_EN_ABBREVS,
     KokoroAdapter,
     KokoroParams,
     _apply_e2m_fallback,
@@ -555,6 +556,7 @@ def test_non_english_punct_splitting_numbers_and_abbreviations(
     adapter.check_dependencies()
 
     cases: list[tuple[str, str, list[str], str]] = [
+        # Positive passage/example cases and numeric separators.
         (
             "pt-br",
             "pela lei no 1.425, de 30 de Setembro",
@@ -564,28 +566,44 @@ def test_non_english_punct_splitting_numbers_and_abbreviations(
         ("fr", "dit M. de Salvieux", ["dit M. de Salvieux"], ""),
         ("fr", "3,5 et 1.000.000 et 12,345", ["3,5 et 1.000.000 et 12,345"], ""),
         ("pt-br", "Sr. Silva chegou ao fim.", ["Sr. Silva chegou ao fim"], "."),
-        (
-            "it",
-            "— Dio conservi a lungo V. M. — sclamò",
-            ["Dio conservi a lungo V. M", "sclamò"],
-            "",
-        ),
+        ("es", "Sra. Gómez y Sto. Tomás.", ["Sra. Gómez y Sto. Tomás"], "."),
         (
             "es",
             "—¡El Banco a 175...! —exclamó D. Baldomero",
             ["El Banco a 175", "exclamó D. Baldomero"],
             "",
         ),
-        ("es", "Sra. Gómez y Sto. Tomás.", ["Sra. Gómez y Sto. Tomás"], "."),
-        ("it", "A. B.", ["A. B"], "."),
-        ("it", "A. B. C.", ["A. B. C"], "."),
-        ("it", "A. B. disse.", ["A. B. disse"], "."),
-        # Negative edge cases that must still split.
+        (
+            "it",
+            "— Dio conservi a lungo V. M. — sclamò",
+            ["Dio conservi a lungo V. M", "sclamò"],
+            "",
+        ),
+        ("it", "Prof. Rossi arrivò.", ["Prof. Rossi arrivò"], "."),
+        ("es", "Dª. María llegó.", ["Dª. María llegó"], "."),
+        # Exact R1-1 negative sentence-final word cases that must split at every ".".
+        ("pt-br", "o plano B. Depois partimos", ["o plano B", "Depois partimos"], ""),
+        ("pt-br", "Luís XIV. O rei", ["Luís XIV", "O rei"], ""),
+        ("pt-br", "Dom Pedro I. Depois", ["Dom Pedro I", "Depois"], ""),
+        ("pt-br", "Vi Ana. Eles", ["Vi Ana", "Eles"], ""),
+        ("pt-br", "Ele e Ana. Ela", ["Ele e Ana", "Ela"], ""),
+        ("pt-br", "Eu vi o Sol. Ele", ["Eu vi o Sol", "Ele"], ""),
+        ("pt-br", "Vá. Sim. Ok", ["Vá", "Sim", "Ok"], ""),
+        ("pt-br", "Ele disse a Ed. Sim", ["Ele disse a Ed", "Sim"], ""),
+        ("fr", "Oui. Non. Bon", ["Oui", "Non", "Bon"], ""),
+        ("es", "Sí. Vamos", ["Sí", "Vamos"], ""),
+        ("it", "Sì. Andiamo", ["Sì", "Andiamo"], ""),
+        # Case sensitivity, language scoping, boundary, sentence-final, and ellipsis checks.
+        ("fr", "m. de Salvieux", ["m", "de Salvieux"], ""),
+        ("pt-br", "M. de Salvieux", ["M", "de Salvieux"], ""),
+        ("fr", "2Dr. next", ["2Dr", "next"], ""),
         ("pt-br", "fim.", ["fim"], "."),
-        ("fr", "Abcd. Next", ["Abcd", "Next"], ""),
-        ("fr", "2A. next", ["2A", "next"], ""),
-        ("fr", "A... B", ["A", "B"], ""),
+        ("fr", "M... B", ["M", "B"], ""),
     ]
+    # Every closed-list entry joins in its own language when followed by whitespace and a word.
+    for lang, abbrevs in _NON_EN_ABBREVS.items():
+        for abbr in sorted(abbrevs):
+            cases.append((lang, f"{abbr}. Word", [f"{abbr}. Word"], ""))
 
     for lang, text, expected_spans, expected_suffix in cases:
         captured: list[tuple[list[str], str]] = []
@@ -607,7 +625,7 @@ def test_non_english_punct_splitting_numbers_and_abbreviations(
             assert out.endswith(expected_suffix), f"{text!r} -> {out!r}"
 
     # Ensure raw splitter preserves alternating span/punct structure.
-    parts = _split_non_english_punct("pela lei no 1.425, de 30 de Setembro")
+    parts = _split_non_english_punct("pela lei no 1.425, de 30 de Setembro", "pt-br")
     assert parts == ["pela lei no 1.425", ",", " de 30 de Setembro"]
 
     # Exercise real vendored espeak-ng binary when present (verify 1:1 alignment & pt-br number).
@@ -629,9 +647,9 @@ def test_non_english_punct_splitting_numbers_and_abbreviations(
         ("fr", "dit M. de Salvieux"),
         ("fr", "3,5"),
         ("pt-br", "Sr. Silva chegou ao fim."),
-        ("it", "A. B."),
-        ("it", "A. B. disse."),
+        ("it", "Prof. Rossi arrivò."),
         ("it", "— Dio conservi a lungo V. M. — sclamò"),
+        ("pt-br", "o plano B. Depois partimos"),
     ]
     for lang, text in real_cases:
         phonemes = real_adapter._phonemize(text, lang)

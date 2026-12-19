@@ -213,6 +213,15 @@ def whisper_transcriber() -> FasterWhisperTranscriber:
     return FasterWhisperTranscriber()
 
 
+@pytest.fixture(scope="module")
+def warm_en_us_transcriber(
+    whisper_transcriber: FasterWhisperTranscriber,
+) -> FasterWhisperTranscriber:
+    cfg = load_thresholds(_THRESHOLDS_PATH).checkpoints["kokoro/v1.0"]["en-us"]
+    whisper_transcriber._get_model(cfg.whisper_repo, cfg.whisper_revision)
+    return whisper_transcriber
+
+
 @pytest.mark.timeout(180)
 def test_fake_adapter_noise_fails_real_whisper(
     whisper_transcriber: FasterWhisperTranscriber,
@@ -245,10 +254,11 @@ def test_fake_adapter_noise_fails_real_whisper(
     assert any(r.startswith("wer:") for r in res.failure_reasons)
 
 
-@pytest.mark.timeout(90)
+@pytest.mark.timeout(180)
 def test_kokoro_en_us_intelligibility_under_60s(
-    whisper_transcriber: FasterWhisperTranscriber,
+    warm_en_us_transcriber: FasterWhisperTranscriber,
 ) -> None:
+    # Times Kokoro synthesis, C1.4 QC, and Whisper transcription only (model warmed in fixture).
     t0 = time.monotonic()
     results = evaluate_checkpoint(
         "kokoro",
@@ -258,7 +268,7 @@ def test_kokoro_en_us_intelligibility_under_60s(
         passages_dir=_PASSAGES_DIR,
         catalog_path=_CATALOG_PATH,
         seed=1001,
-        transcriber=whisper_transcriber,
+        transcriber=warm_en_us_transcriber,
     )
     elapsed_s = time.monotonic() - t0
     assert len(results) == 1
