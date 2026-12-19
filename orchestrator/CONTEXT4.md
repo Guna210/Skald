@@ -408,3 +408,9 @@ Findings and decisions:
  - R1-9 [Nit] private cross-module imports (_rmtree, _is_safe_id_segment) → FIX NOW: make them public (no underscore) where they live; no new module.
  - NOTE → T05.3/T05.5: the book-language → model-language mapping must pass Kokoro's exact codes (en-us/en-gb), not "en".
 Round 2 → the same Opus Reviewer.
+
+### E-0216 · 2026-12-19 (Asia/Colombo) · T05.1 · REVIEW-PROMPT (round 2)
+Context: T05.1 Builder round-2 handoff. PR #31 head c133373: one new commit on a0637bc, 11 files (+821/−159); contains master 138aa1e; mergeable clean; CI is all success on both OSes (the Builder reports 549 core tests passed with 0 skipped on both OSes; 18/18 voice tests).
+ - The Orchestrator read load_usable_profile (library.py:720): it reads the raw JSON first. When spec.kind == "clone" and design_source is None, consent must be a dict with granted is True, else INVALID_PARAMS. Then it validates the model. Matches E-0215.
+ - Scope note for the Reviewer: R1-2 added optional parameters bundled_models_dir / adapter_versions to catalog.client.get_catalog / annotate_catalog / _is_revision_installed (shared code, outside voices/). submit_preview passes a private `_installed` keyword into preview_voice. Both need checking.
+Decision: round-2 prompt to the SAME Opus Reviewer.

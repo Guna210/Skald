@@ -1,12 +1,12 @@
 # Orchestrator state — snapshot
 
-Last updated: 2026-12-19 (Asia/Colombo) · last entry: E-0215
+Last updated: 2026-12-19 (Asia/Colombo) · last entry: E-0216
 Current log file: `CONTEXT4.md` (E-0191 onward). Older: `CONTEXT3.md` (E-0118 … E-0190), `CONTEXT2.md` (E-0058 … E-0117), `CONTEXT.md` (E-0001 … E-0057). Grep the older files for history.
 
 ## Where the project is
 - **Phases 0–3 complete:** T00.1–T00.4 (E-0046), T01.1–T01.6 (E-0096), T02.1–T02.8 (E-0172), T03.1–T03.9 (E-0191). Phase 4: T04.1 merged (#29, E-0198); T04.2 merged (#32, E-0211). Phase 6: T06.1 merged (#30, E-0204).
 - `master` at `138aa1e` (PR #32 merge). Default branch `master`. Merge method: **normal merge** (E-0021) — never tell the owner to squash.
-- Open PRs: #31 T05.1 — rebased (head a0637bc, CI green; the T04.2 [REVIEW] sign-off row is included); round 1 CHANGES REQUESTED (E-0215: R1-1 consent enforced at use; R1-2, R1-3 part, R1-4…R1-9) → round 2 with the same Opus Reviewer. T04.2 merged; its first "CPU Model Intelligibility" run passed 7/7 languages on both OSes (E-0212); approved thresholds (E-0207): en-us/en-gb 0.05, es 0.19, fr 0.19, hi 0.46, it 0.25, pt-br 0.22.
+- Open PRs: #31 T05.1 — rebased (head a0637bc, CI green; the T04.2 [REVIEW] sign-off row is included); round 2 IN REVIEW (head c133373, CI green; same Opus Reviewer, E-0216). T04.2 merged; its first "CPU Model Intelligibility" run passed 7/7 languages on both OSes (E-0212); approved thresholds (E-0207): en-us/en-gb 0.05, es 0.19, fr 0.19, hi 0.46, it 0.25, pt-br 0.22.
 - CI: ci.yml (core/worker/app on windows-latest + ubuntu-latest; en-us Kokoro intelligibility every commit), cpu-models.yml "CPU Model Intelligibility" (weekly Mon 05:00 UTC + dispatch; 7 Kokoro languages), catalog.yml (PRs on catalog/** + weekly), slow.yml (weekly + workflow_dispatch; real CPU smoke-pack install).
 - Releases/tags: `deps-v1` (Pre-release, 8 assets, verified E-0036); `deps-v2` (Pre-release, espeak-ng 1.52.0 ×3, verified E-0195). The next mirror tag is deps-v3. Milestones: none yet (M1 after T05.8).
 - Merged PRs: T00.1 #2 · T00.2 #3 · T00.3 #4 · T00.4 #5 · T01.1 #6 · T01.2 #7 · T02.1 #8 · T01.6 #9 · T01.4 #10 · T03.4 #11 · T01.5 #12 · T01.3 #13 · T02.2 #14 · T03.1 #15 · T03.5 #16 · T03.2 #17 · T02.3 #18 · T02.4 #19 · T02.5 #20 · T02.6 #21 · T03.3 #22 · T02.7 #23 · T03.6 #24 · T02.8 #25 · T03.7 #26 · T03.8 #27 · T03.9 #28 · T04.1 #29 · T06.1 #30 · T04.2 #32.
@@ -133,4 +133,4 @@ None. `core/requirements.lock` (B3) → owned by T09.1 (E-0193).
   - fetch_deps.py's redundant except classes (E-0031).
 
 ## Recommended next step
-Wait for the T05.1 round-2 handoff. T04.3 and T06.2 are available on request (E-0057).
+Wait for the T05.1 round-2 verdict. T04.3 and T06.2 are available on request (E-0057).
