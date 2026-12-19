@@ -99,6 +99,30 @@ jobs:
           & .\core\.venv\Scripts\python.exe scripts\make_locks.py --check
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      - name: Cache Kokoro bundled model files
+        uses: actions/cache@v6
+        with:
+          path: .cache/kokoro-models
+          key: kokoro-models-${{ hashFiles('catalog/catalog.json') }}
+
+      - name: Fetch and SHA-verify Kokoro bundled files (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: core/.venv/bin/python -m skald_core.models.bundled --model kokoro --dest .cache/kokoro-models
+
+      - name: Fetch and SHA-verify Kokoro bundled files (Windows)
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          & .\core\.venv\Scripts\python.exe -m skald_core.models.bundled --model kokoro --dest .cache\kokoro-models
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Cache Whisper model (en-us)
+        uses: actions/cache@v6
+        with:
+          path: .cache/whisper
+          key: ${{ runner.os }}-whisper-en-us-536b0662742c02347bc0e980a01041f333bce120
+
       - name: Run core checks (Linux)
         if: runner.os == 'Linux'
         shell: bash
@@ -107,11 +131,12 @@ jobs:
             echo "core/pyproject.toml not found, skipping core checks"
             exit 0
           fi
+          REPO_ROOT="$PWD"
           cd core
           .venv/bin/python -m ruff check .
           .venv/bin/python -m ruff format --check .
           .venv/bin/python -m mypy skald_core
-          .venv/bin/python -m pytest -m "not network and not slow and not torch and not gpu"
+          SKALD_VENDOR="$REPO_ROOT/vendor" SKALD_KOKORO_DIR="$REPO_ROOT/.cache/kokoro-models" SKALD_WHISPER_CACHE="$REPO_ROOT/.cache/whisper" .venv/bin/python -m pytest -m "not network and not slow and not torch and not gpu"
 
       - name: Run core checks (Windows)
         if: runner.os == 'Windows'
@@ -121,6 +146,10 @@ jobs:
             Write-Host "core/pyproject.toml not found, skipping core checks"
             exit 0
           }
+          $RepoRoot = (Get-Location).Path
+          $VendorDir = Join-Path $RepoRoot "vendor"
+          $KokoroDir = Join-Path $RepoRoot ".cache\kokoro-models"
+          $WhisperDir = Join-Path $RepoRoot ".cache\whisper"
           Push-Location core
           try {
             & .venv\Scripts\python.exe -m ruff check .
@@ -129,6 +158,9 @@ jobs:
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
             & .venv\Scripts\python.exe -m mypy skald_core
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            $env:SKALD_VENDOR = $VendorDir
+            $env:SKALD_KOKORO_DIR = $KokoroDir
+            $env:SKALD_WHISPER_CACHE = $WhisperDir
             & .venv\Scripts\python.exe -m pytest -m "not network and not slow and not torch and not gpu"
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           } finally {
@@ -200,7 +232,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: .cache/kokoro-models
-          key: kokoro-models-f3a290d384fb-bca610b8308e
+          key: kokoro-models-${{ hashFiles('catalog/catalog.json') }}
 
       - name: Fetch and SHA-verify Kokoro bundled files (Linux)
         if: runner.os == 'Linux'

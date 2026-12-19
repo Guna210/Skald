@@ -1,0 +1,111 @@
+{
+  "schema_version": 1,
+  "whisper_settings": {
+    "device": "cpu",
+    "compute_type": "int8",
+    "temperature": 0.0,
+    "language_forced": true,
+    "vad_filter": false,
+    "seeds": [
+      1001,
+      1002,
+      1003,
+      1004,
+      1005
+    ],
+    "formula": "ceil_0.01(max(worst_of_5 + 0.05, worst_of_5 * 1.5))"
+  },
+  "whisper_models": {
+    "small": {
+      "repo": "Systran/faster-whisper-small",
+      "revision": "536b0662742c02347bc0e980a01041f333bce120",
+      "license": "MIT"
+    },
+    "medium": {
+      "repo": "Systran/faster-whisper-medium",
+      "revision": "08e178d48790749d25932bbc082711ddcfdfbc4f",
+      "license": "MIT"
+    }
+  },
+  "checkpoints": {
+    "kokoro/v1.0": {
+      "en-us": {
+        "voice": "af_heart",
+        "metric": "wer",
+        "max_error_rate": 0.05,
+        "whisper_size": "small",
+        "whisper_repo": "Systran/faster-whisper-small",
+        "whisper_revision": "536b0662742c02347bc0e980a01041f333bce120",
+        "reference_cps": 14.98,
+        "duration_ratio_min": 0.5,
+        "duration_ratio_max": 2.0
+      },
+      "en-gb": {
+        "voice": "bf_emma",
+        "metric": "wer",
+        "max_error_rate": 0.05,
+        "whisper_size": "small",
+        "whisper_repo": "Systran/faster-whisper-small",
+        "whisper_revision": "536b0662742c02347bc0e980a01041f333bce120",
+        "reference_cps": 15.3,
+        "duration_ratio_min": 0.5,
+        "duration_ratio_max": 2.0
+      },
+      "es": {
+        "voice": "ef_dora",
+        "metric": "wer",
+        "max_error_rate": 0.19,
+        "whisper_size": "small",
+        "whisper_repo": "Systran/faster-whisper-small",
+        "whisper_revision": "536b0662742c02347bc0e980a01041f333bce120",
+        "reference_cps": 16.19,
+        "duration_ratio_min": 0.5,
+        "duration_ratio_max": 2.0
+      },
+      "fr": {
+        "voice": "ff_siwis",
+        "metric": "wer",
+        "max_error_rate": 0.19,
+        "whisper_size": "small",
+        "whisper_repo": "Systran/faster-whisper-small",
+        "whisper_revision": "536b0662742c02347bc0e980a01041f333bce120",
+        "reference_cps": 17.47,
+        "duration_ratio_min": 0.5,
+        "duration_ratio_max": 2.0
+      },
+      "hi": {
+        "voice": "hf_alpha",
+        "metric": "wer",
+        "max_error_rate": 0.46,
+        "whisper_size": "medium",
+        "whisper_repo": "Systran/faster-whisper-medium",
+        "whisper_revision": "08e178d48790749d25932bbc082711ddcfdfbc4f",
+        "reference_cps": 11.46,
+        "duration_ratio_min": 0.5,
+        "duration_ratio_max": 2.0
+      },
+      "it": {
+        "voice": "if_sara",
+        "metric": "wer",
+        "max_error_rate": 0.25,
+        "whisper_size": "small",
+        "whisper_repo": "Systran/faster-whisper-small",
+        "whisper_revision": "536b0662742c02347bc0e980a01041f333bce120",
+        "reference_cps": 15.08,
+        "duration_ratio_min": 0.5,
+        "duration_ratio_max": 2.0
+      },
+      "pt-br": {
+        "voice": "pf_dora",
+        "metric": "wer",
+        "max_error_rate": 0.22,
+        "whisper_size": "small",
+        "whisper_repo": "Systran/faster-whisper-small",
+        "whisper_revision": "536b0662742c02347bc0e980a01041f333bce120",
+        "reference_cps": 16.23,
+        "duration_ratio_min": 0.5,
+        "duration_ratio_max": 2.0
+      }
+    }
+  }
+}

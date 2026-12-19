@@ -34,7 +34,11 @@ def check_forbidden_packages() -> None:
     """Fail if any forbidden GPL/in-process-espeak package or module is installed."""
     found: list[str] = []
     for dist in importlib.metadata.distributions():
-        raw_name = dist.metadata.get("Name")
+        try:
+            meta = dist.metadata
+            raw_name = meta.get("Name") if meta is not None else None
+        except (UnicodeDecodeError, OSError):
+            continue
         if raw_name is None:
             continue
         norm = _normalize_dist_name(raw_name)

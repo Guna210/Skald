@@ -18,12 +18,14 @@ import pytest
 
 from skald_worker.adapters import ADAPTER_VERSIONS, load_adapter
 from skald_worker.adapters.kokoro import (
+    _NON_EN_ABBREVS,
     KokoroAdapter,
     KokoroParams,
     _apply_e2m_fallback,
     _apply_e2m_non_en,
     _detect_platform,
     _resolve_espeak_ng,
+    _split_non_english_punct,
 )
 from skald_worker.protocol import (
     BlendPart,
@@ -82,11 +84,9 @@ def _install_fake_ort(
     monkeypatch: pytest.MonkeyPatch,
     *,
     recorded_calls: list[dict[str, Any]] | None = None,
+    vocab_chars: str = "abcdefghijklmnopqrstuvwxyz ˈˌː.,!?əɪɛæɑɔʌʊɹɾʃʒʤʧθðŋɡAIOWYQ()",
 ) -> None:
-    vocab = {
-        ch: idx + 1
-        for idx, ch in enumerate("abcdefghijklmnopqrstuvwxyz ˈˌː.,!?əɪɛæɑɔʌʊɹɾʃʒʤʧθðŋɡAIOWYQ()")
-    }
+    vocab = {ch: idx + 1 for idx, ch in enumerate(vocab_chars)}
 
     class _FakeOpts:
         def __init__(self) -> None:
@@ -201,6 +201,25 @@ def test_forbidden_packages_rejected(tmp_path: Path, monkeypatch: pytest.MonkeyP
             adapter.check_dependencies()
         assert exc_info.value.kind == "adapter_unavailable"
         assert pkg in exc_info.value.message
+
+    # R1-4: corrupt non-UTF-8 or unreadable dist-info METADATA is skipped cleanly.
+    site_dir = tmp_path / "site_pkgs"
+    bad_dist_info = site_dir / "corrupt_pkg-0.1.dist-info"
+    bad_dist_info.mkdir(parents=True)
+    (bad_dist_info / "METADATA").write_bytes(b"Name: bad\xff\xfe\x80\x81\n")
+    monkeypatch.undo()
+    _setup_fake_espeak(tmp_path / "r14", monkeypatch)
+    monkeypatch.syspath_prepend(str(site_dir))
+    adapter.check_dependencies()
+
+    class _BrokenDist:
+        @property
+        def metadata(self) -> Any:
+            raise OSError("unreadable METADATA")
+
+    monkeypatch.setattr(importlib.metadata, "distributions", lambda: [_BrokenDist()])
+    monkeypatch.setattr(importlib.util, "find_spec", lambda _name: None)
+    adapter.check_dependencies()
 
 
 def test_load_enforces_allow_pickle_false_and_filters_cjk_voices(
@@ -447,3 +466,195 @@ def test_real_vendored_espeak_g2p_seven_languages_and_spaces_path(
     # Sanity-check pure E2M conversions do not leave tie bars.
     assert "^" not in _apply_e2m_fallback("hˈa^ɪd", british=False)
     assert "^" not in _apply_e2m_non_en("(es)a^ɪ-b")
+
+
+def test_espeak_batch_replaces_nul_bytes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _setup_fake_espeak(tmp_path, monkeypatch)
+    adapter = KokoroAdapter()
+    adapter.check_dependencies()
+
+    captured_inputs: list[str] = []
+
+    def fake_run(cmd: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        payload = str(kwargs["input"])
+        captured_inputs.append(payload)
+        assert "\x00" not in payload
+        lines = ["p k t m n s", "həloʊ wɜːld", "p k t m n s", "sɛkənd", "p k t m n s"]
+        return subprocess.CompletedProcess(cmd, 0, stdout="\n".join(lines) + "\n", stderr="")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    groups = adapter._run_espeak_batch(["hello\x00world", "second"], "en-us")
+    assert len(groups) == 2
+    assert len(captured_inputs) == 1
+    assert "hello world" in captured_inputs[0]
+
+    # Exercise real vendored espeak-ng binary when available (used to fail alignment on NUL).
+    monkeypatch.undo()
+    plat = _detect_platform()
+    if plat is None:
+        return
+    bin_name = "espeak-ng.exe" if plat == "win64" else "espeak-ng"
+    vendored_dir = _REPO_ROOT / "vendor" / "espeak-ng" / plat
+    if not (vendored_dir / bin_name).is_file():
+        return
+    monkeypatch.setenv("SKALD_ESPEAK_NG", str(vendored_dir / bin_name))
+    monkeypatch.setenv("SKALD_ESPEAK_DATA_PATH", str(vendored_dir / "espeak-ng-data"))
+    real_adapter = KokoroAdapter()
+    real_adapter.check_dependencies()
+    real_groups = real_adapter._run_espeak_batch(["hello\x00world", "second"], "en-us")
+    assert len(real_groups) == 2
+    assert all(g.strip() for g in real_groups)
+    fr_phonemes = real_adapter._phonemize("bonjour\x00monde, salut !", "fr")
+    assert fr_phonemes.strip()
+
+
+def test_number_heavy_350_char_chunk_splits_every_ort_call_under_510_tokens(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _setup_fake_espeak(tmp_path, monkeypatch)
+    real_vocab_chars = (
+        ' !"(),.:;?AIOQSTWYabcdefhijklmnopqrstuvwxyz'
+        "æçðøŋœɐɑɒɔɕɖəɚɛɜɟɡɣɤɥɨɪɯɰɲɳɴɸɹɻɽɾʁʂʃʈʊʋʌʎʒʔʝʣʤʥʦʧʨ"
+        "ʰʲˈˌː̃βθχᵊᵝᵻ—“”…→↓↗↘ꭧ"
+    )
+    calls: list[dict[str, Any]] = []
+    _install_fake_ort(monkeypatch, recorded_calls=calls, vocab_chars=real_vocab_chars)
+    files_dir = _make_fake_onnx_files(tmp_path / "model_files")
+
+    adapter = KokoroAdapter()
+    adapter.load("v1.0", files_dir, "cpu", "auto", threads=None)
+
+    text = (
+        "At 8 o'clock on April 17, 1924, the 1,478-ton vessel cleared pier 39 carrying "
+        "2,369 crates valued at 84,752 dollars, 1,935 barrels of oil, and 46,829 pounds "
+        "of copper wire for 185,432 miles of line across 37 districts between 1924 and "
+        "1929, leaving 14,682 pounds in reserve at warehouse 28 on 54th Street near North "
+        "Dock, Berth 12."
+    )
+    assert 330 <= len(text) <= 350
+
+    res = adapter.synthesize(
+        text=text,
+        language="en-us",
+        voice=PresetVoiceSpec(id="af_heart"),
+        params=KokoroParams(),
+        seed=1,
+    )
+    assert res.sample_rate == 24000
+    assert len(calls) >= 2
+    token_counts = [int(c["input_ids"].shape[1]) - 2 for c in calls]
+    assert sum(token_counts) > 510
+    assert all(1 <= count <= 510 for count in token_counts)
+    assert all(int(c["input_ids"].shape[1]) <= 512 for c in calls)
+
+
+def test_non_english_punct_splitting_numbers_and_abbreviations(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _setup_fake_espeak(tmp_path, monkeypatch)
+    adapter = KokoroAdapter()
+    adapter.check_dependencies()
+
+    cases: list[tuple[str, str, list[str], str]] = [
+        # Positive passage/example cases and numeric separators.
+        (
+            "pt-br",
+            "pela lei no 1.425, de 30 de Setembro",
+            ["pela lei no 1.425", "de 30 de Setembro"],
+            "",
+        ),
+        ("fr", "dit M. de Salvieux", ["dit M. de Salvieux"], ""),
+        ("fr", "3,5 et 1.000.000 et 12,345", ["3,5 et 1.000.000 et 12,345"], ""),
+        ("pt-br", "Sr. Silva chegou ao fim.", ["Sr. Silva chegou ao fim"], "."),
+        ("es", "Sra. Gómez y Sto. Tomás.", ["Sra. Gómez y Sto. Tomás"], "."),
+        (
+            "es",
+            "—¡El Banco a 175...! —exclamó D. Baldomero",
+            ["El Banco a 175", "exclamó D. Baldomero"],
+            "",
+        ),
+        (
+            "it",
+            "— Dio conservi a lungo V. M. — sclamò",
+            ["Dio conservi a lungo V. M", "sclamò"],
+            "",
+        ),
+        ("it", "Prof. Rossi arrivò.", ["Prof. Rossi arrivò"], "."),
+        ("es", "Dª. María llegó.", ["Dª. María llegó"], "."),
+        # Exact R1-1 negative sentence-final word cases that must split at every ".".
+        ("pt-br", "o plano B. Depois partimos", ["o plano B", "Depois partimos"], ""),
+        ("pt-br", "Luís XIV. O rei", ["Luís XIV", "O rei"], ""),
+        ("pt-br", "Dom Pedro I. Depois", ["Dom Pedro I", "Depois"], ""),
+        ("pt-br", "Vi Ana. Eles", ["Vi Ana", "Eles"], ""),
+        ("pt-br", "Ele e Ana. Ela", ["Ele e Ana", "Ela"], ""),
+        ("pt-br", "Eu vi o Sol. Ele", ["Eu vi o Sol", "Ele"], ""),
+        ("pt-br", "Vá. Sim. Ok", ["Vá", "Sim", "Ok"], ""),
+        ("pt-br", "Ele disse a Ed. Sim", ["Ele disse a Ed", "Sim"], ""),
+        ("fr", "Oui. Non. Bon", ["Oui", "Non", "Bon"], ""),
+        ("es", "Sí. Vamos", ["Sí", "Vamos"], ""),
+        ("it", "Sì. Andiamo", ["Sì", "Andiamo"], ""),
+        # Case sensitivity, language scoping, boundary, sentence-final, and ellipsis checks.
+        ("fr", "m. de Salvieux", ["m", "de Salvieux"], ""),
+        ("pt-br", "M. de Salvieux", ["M", "de Salvieux"], ""),
+        ("fr", "2Dr. next", ["2Dr", "next"], ""),
+        ("pt-br", "fim.", ["fim"], "."),
+        ("fr", "M... B", ["M", "B"], ""),
+    ]
+    # Every closed-list entry joins in its own language when followed by whitespace and a word.
+    for lang, abbrevs in _NON_EN_ABBREVS.items():
+        for abbr in sorted(abbrevs):
+            cases.append((lang, f"{abbr}. Word", [f"{abbr}. Word"], ""))
+
+    for lang, text, expected_spans, expected_suffix in cases:
+        captured: list[tuple[list[str], str]] = []
+
+        def fake_batch(
+            items: list[str],
+            espeak_lang: str,
+            _cap: list[tuple[list[str], str]] = captured,
+        ) -> list[str]:
+            _cap.append((list(items), espeak_lang))
+            return [f"ph{idx}" for idx in range(len(items))]
+
+        monkeypatch.setattr(adapter, "_run_espeak_batch", fake_batch)
+        out = adapter._phonemize_non_english(text, lang)
+        assert len(captured) == 1
+        assert captured[0][0] == expected_spans, f"{lang}: {text!r} -> {captured[0][0]!r}"
+        assert captured[0][1] == ("fr-fr" if lang == "fr" else lang)
+        if expected_suffix:
+            assert out.endswith(expected_suffix), f"{text!r} -> {out!r}"
+
+    # Ensure raw splitter preserves alternating span/punct structure.
+    parts = _split_non_english_punct("pela lei no 1.425, de 30 de Setembro", "pt-br")
+    assert parts == ["pela lei no 1.425", ",", " de 30 de Setembro"]
+
+    # Exercise real vendored espeak-ng binary when present (verify 1:1 alignment & pt-br number).
+    monkeypatch.undo()
+    plat = _detect_platform()
+    if plat is None:
+        return
+    bin_name = "espeak-ng.exe" if plat == "win64" else "espeak-ng"
+    vendored_dir = _REPO_ROOT / "vendor" / "espeak-ng" / plat
+    if not (vendored_dir / bin_name).is_file():
+        return
+    monkeypatch.setenv("SKALD_ESPEAK_NG", str(vendored_dir / bin_name))
+    monkeypatch.setenv("SKALD_ESPEAK_DATA_PATH", str(vendored_dir / "espeak-ng-data"))
+    real_adapter = KokoroAdapter()
+    real_adapter.check_dependencies()
+
+    real_cases = [
+        ("pt-br", "pela lei no 1.425, de 30 de Setembro"),
+        ("fr", "dit M. de Salvieux"),
+        ("fr", "3,5"),
+        ("pt-br", "Sr. Silva chegou ao fim."),
+        ("it", "Prof. Rossi arrivò."),
+        ("it", "— Dio conservi a lungo V. M. — sclamò"),
+        ("pt-br", "o plano B. Depois partimos"),
+    ]
+    for lang, text in real_cases:
+        phonemes = real_adapter._phonemize(text, lang)
+        assert phonemes.strip(), f"Empty phonemes for {lang}: {text!r}"
+        assert "^" not in phonemes
+        if text == "pela lei no 1.425, de 30 de Setembro":
+            assert "mˈi" in phonemes, f"Expected 'mil' in pt-br 1.425 phonemes, got {phonemes!r}"
+            assert "ˈũŋ." not in phonemes

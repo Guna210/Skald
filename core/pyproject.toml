@@ -31,6 +31,8 @@ dev = [
   "ruff==0.17.5",
   "mypy==2.4.1",
   "types-requests==2.33.0.20261030",
+  "faster-whisper==1.2.1",
+  "av==18.1.1",
 ]
 
 [tool.setuptools.packages.find]
