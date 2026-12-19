@@ -344,3 +344,24 @@ Result: conclusion success. Job logs read by the Orchestrator:
  - ubuntu-latest: test_kokoro_all_languages_intelligibility en-us, en-gb, es, fr, hi, it and pt-br all PASSED; 7 passed, 5 deselected, 202 s.
  - windows-latest: the same 7 PASSED, 153 s. This is the first real Windows run of all 7 languages against the approved thresholds.
 No skips. The weekly schedule (Mon 05:00 UTC) now takes over.
+
+### E-0213 · 2026-12-19 (Asia/Colombo) · T05.1 · FIX-PROMPT (rebase)
+Context: T05.1 Builder handoff, round 1 (AGENT: Antigravity/Gemini). PR #31 (Guna210/Skald) head fb846ee: 4 commits, 18 files (+3150/−46); CI green on both OSes (on the old base 9e34144).
+ - Contents:
+   - worker.hello clone_reference (fake adapter + contract + B6);
+   - core/skald_core/audio/ffmpeg.py (a shared resolver, reused by rpc/system.py);
+   - schemas: VoiceProfile amended (calibration, consent, reference_sha256), plus new result models;
+   - voices/ library, rpc and samples; voices.list/create/delete/preview;
+   - two-pass loudnorm −18 LUFS / −3 dBTP / LRA 11; the silenceremove/areverse input cap max(300, max_seconds×10) s;
+   - the URL-scheme regex keeps drive letters; preview params validated synchronously (−32602); default preview seed 42;
+   - calibration chars = len(normalize(text)).
+ - manager.py is untouched, so the T03.8 carries stay pending.
+Check: PR #31 is now behind master 138aa1e (#32 merged) and CONFLICTS in:
+ - SPEC.md (Part D ticks and Appendix 3 rows from both PRs);
+ - core/skald_core/audio/__init__.py (add/add: T04.2 created it with the qc exports, T05.1 with the ffmpeg exports).
+ - docs/defaults.md auto-merges.
+Decision: rebase-only prompt.
+ - Keep both sides: both ticks; master's T04.2 rows, then the T05.1 rows; audio/__init__.py re-exports both qc and ffmpeg (sorted, one __all__).
+ - Also append ONE Appendix 3 row recording the T04.2 [REVIEW] sign-off (the thresholds approved by the Orchestrator, E-0207, with the values). This is the "next SPEC-touching PR" from E-0210.
+ - force-with-lease; report the head, the range-diff and CI.
+Then a fresh Opus Reviewer (consent, untrusted audio, ffmpeg).
