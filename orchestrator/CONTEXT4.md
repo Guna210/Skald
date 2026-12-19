@@ -317,3 +317,16 @@ Orchestrator smoke test (my own pre-check, on the extracted branch code with min
  - The caller passes Skald language codes (fr, pt-br), which match the dict keys.
 CI on 842ac20 was still running at prompt time (app ubuntu success; the rest in progress); the Reviewer checks it.
 Decision: round-2 prompt to the SAME Opus Reviewer.
+
+### E-0210 · 2026-12-19 (Asia/Colombo) · T04.2 · VERDICT
+Context: Reviewer (same Opus session) round 2 on PR #32 @842ac20: APPROVED, with 2 Nits.
+ - The Reviewer's 32-case probe: all negatives split, including wrong-language entries, an unknown language code and the case variants ("sr.", "SR."); positives join ("Dª. Ana", "Sr.\nSilva", numbers); an abbreviation as the last token splits; alignment lists are odd-length; the real espeak test is kept.
+ - "falou com o Sr. Ele" joins (inherent ambiguity, accepted).
+ - R1-2 and R1-3 met. CI on 842ac20 is all success.
+Findings and decisions:
+ - R2-1 [Nit] the it list lacks "M", so "V. M. disse" splits after the second "." → CARRY to the next task touching kokoro.py (add "M" to it, plus a test); the passage is unaffected.
+ - R2-2 [Nit] etc./p. ex. are not covered; they fail safe → DROPPED.
+Decision:
+ - Told the owner to merge PR #32 (normal merge), then dispatch cpu-models.yml once on master (Actions → "…" workflow → Run workflow) and paste the result.
+ - The [REVIEW] gate for T04.2 is signed off (thresholds approved, E-0207). The sign-off row goes into Appendix 3 via the next SPEC-touching PR (T05.1's rebase is the natural place).
+ - PR #31 (T05.1) will likely need a rebase after #32 (Appendix 3; possibly protocol/contract files).
