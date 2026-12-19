@@ -330,3 +330,10 @@ Decision:
  - Told the owner to merge PR #32 (normal merge), then dispatch cpu-models.yml once on master (Actions → "…" workflow → Run workflow) and paste the result.
  - The [REVIEW] gate for T04.2 is signed off (thresholds approved, E-0207). The sign-off row goes into Appendix 3 via the next SPEC-touching PR (T05.1's rebase is the natural place).
  - PR #31 (T05.1) will likely need a rebase after #32 (Appendix 3; possibly protocol/contract files).
+
+### E-0211 · 2026-12-19 (Asia/Colombo) · T04.2 · MERGED + OWNER-ACTION
+Context: Owner: "merged #32" (plus a screenshot of the Actions sidebar asking whether "CPU Model Intelligibility" is the new workflow).
+ - master is now 138aa1e = "Merge pull request #32 from Guna210/task/T04.2-intelligibility-harness" (normal merge). T04.2 DONE.
+ - cpu-models.yml on master is named "CPU Model Intelligibility", triggered by schedule (Mon 05:00 UTC) + workflow_dispatch → confirmed to the owner that this is the one to run.
+Next unlocks: T04.3 (needs T04.2, T03.8, T03.6, T03.5, all merged) is now available, alongside T06.2 and T05.1 (in progress, PR #31).
+Follow-up: the owner runs it once and pastes the run link; the Orchestrator checks all 7 languages on both OSes.
