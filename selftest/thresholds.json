@@ -54,29 +54,29 @@
       "es": {
         "voice": "ef_dora",
         "metric": "wer",
-        "max_error_rate": 0.2,
+        "max_error_rate": 0.19,
         "whisper_size": "small",
         "whisper_repo": "Systran/faster-whisper-small",
         "whisper_revision": "536b0662742c02347bc0e980a01041f333bce120",
-        "reference_cps": 16.15,
+        "reference_cps": 16.19,
         "duration_ratio_min": 0.5,
         "duration_ratio_max": 2.0
       },
       "fr": {
         "voice": "ff_siwis",
         "metric": "wer",
-        "max_error_rate": 0.21,
+        "max_error_rate": 0.19,
         "whisper_size": "small",
         "whisper_repo": "Systran/faster-whisper-small",
         "whisper_revision": "536b0662742c02347bc0e980a01041f333bce120",
-        "reference_cps": 17.39,
+        "reference_cps": 17.47,
         "duration_ratio_min": 0.5,
         "duration_ratio_max": 2.0
       },
       "hi": {
         "voice": "hf_alpha",
         "metric": "wer",
-        "max_error_rate": 0.5,
+        "max_error_rate": 0.46,
         "whisper_size": "medium",
         "whisper_repo": "Systran/faster-whisper-medium",
         "whisper_revision": "08e178d48790749d25932bbc082711ddcfdfbc4f",
@@ -87,22 +87,22 @@
       "it": {
         "voice": "if_sara",
         "metric": "wer",
-        "max_error_rate": 0.23,
+        "max_error_rate": 0.25,
         "whisper_size": "small",
         "whisper_repo": "Systran/faster-whisper-small",
         "whisper_revision": "536b0662742c02347bc0e980a01041f333bce120",
-        "reference_cps": 15.11,
+        "reference_cps": 15.08,
         "duration_ratio_min": 0.5,
         "duration_ratio_max": 2.0
       },
       "pt-br": {
         "voice": "pf_dora",
         "metric": "wer",
-        "max_error_rate": 0.25,
+        "max_error_rate": 0.22,
         "whisper_size": "small",
         "whisper_repo": "Systran/faster-whisper-small",
         "whisper_revision": "536b0662742c02347bc0e980a01041f333bce120",
-        "reference_cps": 16.15,
+        "reference_cps": 16.23,
         "duration_ratio_min": 0.5,
         "duration_ratio_max": 2.0
       }
