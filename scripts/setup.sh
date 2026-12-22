@@ -34,25 +34,27 @@ if [ -z "$PYTHON_BIN" ]; then
   exit 1
 fi
 
-# Check that Node 22.x or 24.x is on PATH
-if ! command -v node >/dev/null 2>&1; then
-  echo "Error: Node.js was not found on PATH." >&2
-  echo "Skald requires Node.js 22.x or 24.x LTS." >&2
-  echo "Please install Node.js from https://nodejs.org/" >&2
-  exit 1
-fi
-
-NODE_VER="$(node -v 2>/dev/null || true)"
-case "$NODE_VER" in
-  v22.*|v24.*)
-    ;;
-  *)
-    echo "Error: Node.js version $NODE_VER is not supported." >&2
+# Check that Node 22.x or 24.x is on PATH (unless skipping app setup)
+if [ "${SKALD_SKIP_APP:-0}" != "1" ]; then
+  if ! command -v node >/dev/null 2>&1; then
+    echo "Error: Node.js was not found on PATH." >&2
     echo "Skald requires Node.js 22.x or 24.x LTS." >&2
     echo "Please install Node.js from https://nodejs.org/" >&2
     exit 1
-    ;;
-esac
+  fi
+
+  NODE_VER="$(node -v 2>/dev/null || true)"
+  case "$NODE_VER" in
+    v22.*|v24.*)
+      ;;
+    *)
+      echo "Error: Node.js version $NODE_VER is not supported." >&2
+      echo "Skald requires Node.js 22.x or 24.x LTS." >&2
+      echo "Please install Node.js from https://nodejs.org/" >&2
+      exit 1
+      ;;
+  esac
+fi
 
 # 3. Create core/.venv if missing or broken (must contain working pip)
 VENV_DIR="$REPO_ROOT/core/.venv"

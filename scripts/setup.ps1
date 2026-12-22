@@ -62,21 +62,23 @@ if (-not $PythonCmd) {
     exit 1
 }
 
-# Check that Node 22.x or 24.x is on PATH
-$NodeCmd = Get-Command node -ErrorAction SilentlyContinue
-if (-not $NodeCmd) {
-    Write-Host "Error: Node.js was not found on PATH." -ForegroundColor Red
-    Write-Host "Skald requires Node.js 22.x or 24.x LTS."
-    Write-Host "Please install Node.js from https://nodejs.org/"
-    exit 1
-}
+# Check that Node 22.x or 24.x is on PATH (unless skipping app setup)
+if ($env:SKALD_SKIP_APP -ne "1") {
+    $NodeCmd = Get-Command node -ErrorAction SilentlyContinue
+    if (-not $NodeCmd) {
+        Write-Host "Error: Node.js was not found on PATH." -ForegroundColor Red
+        Write-Host "Skald requires Node.js 22.x or 24.x LTS."
+        Write-Host "Please install Node.js from https://nodejs.org/"
+        exit 1
+    }
 
-$NodeVer = & node -v 2>$null
-if ($NodeVer -notmatch '^v(22|24)\.') {
-    Write-Host "Error: Node.js version $NodeVer is not supported." -ForegroundColor Red
-    Write-Host "Skald requires Node.js 22.x or 24.x LTS."
-    Write-Host "Please install Node.js from https://nodejs.org/"
-    exit 1
+    $NodeVer = & node -v 2>$null
+    if ($NodeVer -notmatch '^v(22|24)\.') {
+        Write-Host "Error: Node.js version $NodeVer is not supported." -ForegroundColor Red
+        Write-Host "Skald requires Node.js 22.x or 24.x LTS."
+        Write-Host "Please install Node.js from https://nodejs.org/"
+        exit 1
+    }
 }
 
 # 3. Create core\.venv if missing or broken (must contain working pip)

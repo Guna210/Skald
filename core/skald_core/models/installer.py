@@ -572,6 +572,7 @@ def install_model(
     app_version: str = __version__,
     hardware: HardwareInfo | None = None,
     pack_manager: PackManager | None = None,
+    use_cache: bool = True,
 ) -> ModelInstallResult:
     """Install a model revision: validate, check disk, ensure pack, download, verify, finalize."""
     _validate_id_segment(model_id, "model_id")
@@ -590,6 +591,7 @@ def install_model(
         adapters_path=adapters_path,
         app_version=app_version,
         hardware=hardware,
+        use_cache=use_cache,
     )
     model, cp, rev = _lookup_catalog_target(view.models, model_id, checkpoint_id, revision_id)
 

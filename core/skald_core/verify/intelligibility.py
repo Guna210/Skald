@@ -303,6 +303,7 @@ class PassageEvalResult:
     normalized_transcript: str
     passed: bool
     failure_reasons: list[str]
+    peak_vram_mb: float | None = None
 
 
 def load_passages(passages_dir: Path, language: str) -> list[Path]:
@@ -376,6 +377,7 @@ def evaluate_passage(
     speech_duration_s = 0.0
     total_chars = 0
     synth_wall_s = 0.0
+    peak_vram_mb: float | None = None
 
     with tempfile.TemporaryDirectory(prefix="skald-v4-") as tmp_dir:
         tmp_root = Path(tmp_dir)
@@ -396,6 +398,10 @@ def evaluate_passage(
                     out_path=chunk_wav,
                 )
                 synth_wall_s += time.monotonic() - t0
+                raw_vram = synth_res.get("peak_vram_mb")
+                if isinstance(raw_vram, (int, float)) and not isinstance(raw_vram, bool):
+                    vram_val = float(raw_vram)
+                    peak_vram_mb = vram_val if peak_vram_mb is None else max(peak_vram_mb, vram_val)
 
                 chunk_qc = check_wav_qc(chunk_wav)
                 if not chunk_qc.passed:
@@ -506,6 +512,7 @@ def evaluate_passage(
         normalized_transcript=normalize_for_eval(transcript),
         passed=not failure_reasons,
         failure_reasons=failure_reasons,
+        peak_vram_mb=peak_vram_mb,
     )
 
 
