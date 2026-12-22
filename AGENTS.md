@@ -174,6 +174,6 @@ Filled in by later tasks as the tooling appears.
 | Run worker contract tests | `core\.venv\Scripts\python -m pytest worker\tests\contract --adapter fake` | `core/.venv/bin/python -m pytest worker/tests/contract --adapter fake` |
 | Validate the catalog | `core\.venv\Scripts\python -m skald_core.catalog.validate catalog\catalog.json` | `core/.venv/bin/python -m skald_core.catalog.validate catalog/catalog.json` |
 | Regenerate pack lockfiles | `core\.venv\Scripts\python scripts\make_locks.py` (add `--check` in CI) | `core/.venv/bin/python scripts/make_locks.py` (add `--check` in CI) |
-| Run the self-test (CPU) | *(added by T04.3)* | *(added by T04.3)* |
+| Run the self-test (CPU) | `core\.venv\Scripts\python -m skald_core.cli selftest --models kokoro --report .cache\selftest\report.json` | `core/.venv/bin/python -m skald_core.cli selftest --models kokoro --report .cache/selftest/report.json` |
 | Run app tests | `npm --prefix app test` | `npm --prefix app test` |
 | Regenerate TypeScript types | *(added by T06.3)* | *(added by T06.3)* |
