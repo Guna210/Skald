@@ -311,3 +311,13 @@ def test_core_cli_and_kokoro_worker_never_load_whisper_deps(tmp_path: Path) -> N
     rc = int((tmp_path / "kokoro_rc.txt").read_text(encoding="utf-8"))
     if (repo_root / "vendor" / "espeak-ng").is_dir() or os.environ.get("CI") == "true":
         assert rc == 0, proc3.stderr
+
+    p4 = tmp_path / "import_cli.json"
+    proc4 = _run_whisper_module_probe(
+        "import skald_core.cli\n",
+        p4,
+        env=env,
+    )
+    assert proc4.returncode == 0, proc4.stderr
+    assert proc4.stdout == ""
+    assert json.loads(p4.read_text(encoding="utf-8")) == []
