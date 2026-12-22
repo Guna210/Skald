@@ -64,6 +64,7 @@ export type GuardedWebContents = Pick<WebContents, 'setWindowOpenHandler'> & {
     event: 'will-redirect',
     listener: (details: Event<WebContentsWillRedirectEventParams>) => void
   ): unknown
+  on(event: 'will-attach-webview', listener: (event: Event) => void): unknown
 }
 
 export function applyNavigationGuards(
@@ -76,18 +77,25 @@ export function applyNavigationGuards(
     return { action: 'deny' }
   })
 
-  const guardNavigation = (
-    details: Event<{
-      url: string
-    }>
-  ): void => {
+  webContents.on('will-attach-webview', (event) => {
+    event.preventDefault()
+  })
+
+  webContents.on('will-navigate', (details) => {
     if (!isAllowedNavigationUrl(details.url, scope)) {
       details.preventDefault()
       void openAllowedExternalUrl(details.url, openExternal).catch(() => {})
     }
+  })
+
+  // Block-only: Electron 45 routes script-driven main-frame navigations (no user gesture)
+  // and subframe navigations through will-frame-navigate; neither may open the OS browser.
+  const blockExternalNavigation = (details: Event<{ url: string }>): void => {
+    if (!isAllowedNavigationUrl(details.url, scope)) {
+      details.preventDefault()
+    }
   }
 
-  webContents.on('will-navigate', guardNavigation)
-  webContents.on('will-frame-navigate', guardNavigation)
-  webContents.on('will-redirect', guardNavigation)
+  webContents.on('will-frame-navigate', blockExternalNavigation)
+  webContents.on('will-redirect', blockExternalNavigation)
 }
