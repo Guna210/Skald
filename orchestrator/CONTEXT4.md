@@ -533,3 +533,17 @@ Findings and decisions:
  - R1-8 [Nit] document the per-passage report keys; "except (SkaldError, Exception)" → "except Exception" → FIX NOW.
  - NOTE for T04.4: a checkpoint with no thresholds.json entry fails before synthesis, so the first GPU run needs placeholder thresholds committed (then replaced from the first run + margin, C3.5). Put it in the T04.4 prompt.
 The notebook must NOT change in round 2, so no Colab re-run (R1-1/R1-5 are CLI-only; the smoke + Kokoro results are unaffected). Round 2 → the same Opus Reviewer.
+
+### E-0227 · 2026-12-23 (Asia/Colombo) · T04.3 · REVIEW-PROMPT (round 2)
+Context: T04.3 Builder round-2 handoff. PR #34 head 63298c7: one commit on f66e49c, 6 files (+307/−119); contains master 4ef48da; mergeable clean; check-runs 12/12 success.
+ - selftest.ipynb is byte-identical to f66e49c (git diff --quiet, verified), so the owner's Colab run (E-0225) stays valid. The Builder's handoff still lists "GPU SELF-TEST NEEDED": that is already satisfied by E-0225, so no re-run.
+ - Fixes:
+   - R1-1: a cuda-capable model on a GPU host whose chosen device is cpu → FAILED with fit_reason, plus the exact probe test;
+   - R1-3: main() exit-code test;
+   - R1-4: an unmocked cached-catalog-vs---catalog test;
+   - R1-5: environment.driver_cuda, per-target torch/torch_cuda, the report.md columns;
+   - R1-6: default_bundled_dest_dir in models/bundled.py, shared;
+   - R1-7: Appendix 3 pipe escaped, the order fixed in Appendix 3 and CONTRIBUTING.md;
+   - R1-8: docstring keys, except Exception.
+   - R1-2: deferral row added.
+Decision: round-2 prompt to the SAME Opus Reviewer.
