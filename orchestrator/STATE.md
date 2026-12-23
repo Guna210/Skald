@@ -1,12 +1,12 @@
 # Orchestrator state — snapshot
 
-Last updated: 2026-12-23 (Asia/Colombo) · last entry: E-0224
+Last updated: 2026-12-23 (Asia/Colombo) · last entry: E-0225
 Current log file: `CONTEXT4.md` (E-0191 onward). Older: `CONTEXT3.md` (E-0118 … E-0190), `CONTEXT2.md` (E-0058 … E-0117), `CONTEXT.md` (E-0001 … E-0057). Grep the older files for history.
 
 ## Where the project is
 - **Phases 0–3 complete:** T00.1–T00.4 (E-0046), T01.1–T01.6 (E-0096), T02.1–T02.8 (E-0172), T03.1–T03.9 (E-0191). Phase 4: T04.1 (#29), T04.2 (#32) merged. Phase 5: T05.1 merged (#31, E-0218). Phase 6: T06.1 merged (#30, E-0204).
 - `master` at `4ef48da` (PR #31 merge). Default branch `master`. Merge method: **normal merge** (E-0021) — never tell the owner to squash.
-- Open PRs: #34 T04.3 (head f66e49c; O-1 + O-2 done, CI green, E-0224; the owner is RE-RUNNING Colab; then a fresh Opus Reviewer). #33 T06.2 (head 6721d07; handoff not yet pasted; Reviewer will be fresh Opus; owner Windows check needed).
+- Open PRs: #34 T04.3 (head f66e49c; CI green; owner Colab T4 run PASSED 2/2 (cu12 smoke on cuda:0 + Kokoro 7 languages), E-0225; round 1 IN REVIEW with a fresh Opus). #33 T06.2 (head 6721d07; handoff not yet pasted; Reviewer will be fresh Opus; owner Windows check needed).
 - CI: ci.yml (core/worker/app on windows-latest + ubuntu-latest; en-us Kokoro intelligibility every commit), cpu-models.yml "CPU Model Intelligibility" (weekly Mon 05:00 UTC + dispatch; 7 Kokoro languages), catalog.yml (PRs on catalog/** + weekly), slow.yml (weekly + workflow_dispatch; real CPU smoke-pack install).
 - Releases/tags: `deps-v1` (Pre-release, 8 assets, verified E-0036); `deps-v2` (Pre-release, espeak-ng 1.52.0 ×3, verified E-0195). The next mirror tag is deps-v3. Milestones: none yet (M1 after T05.8).
 - Merged PRs: T00.1 #2 · T00.2 #3 · T00.3 #4 · T00.4 #5 · T01.1 #6 · T01.2 #7 · T02.1 #8 · T01.6 #9 · T01.4 #10 · T03.4 #11 · T01.5 #12 · T01.3 #13 · T02.2 #14 · T03.1 #15 · T03.5 #16 · T03.2 #17 · T02.3 #18 · T02.4 #19 · T02.5 #20 · T02.6 #21 · T03.3 #22 · T02.7 #23 · T03.6 #24 · T02.8 #25 · T03.7 #26 · T03.8 #27 · T03.9 #28 · T04.1 #29 · T06.1 #30 · T04.2 #32 · T05.1 #31.

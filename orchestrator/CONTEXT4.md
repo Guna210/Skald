@@ -503,3 +503,12 @@ Context: T04.3 O-1 + O-2 report. PR #34 head f66e49c; mergeable clean; check-run
  - The Builder simulated a 3.13-only PATH locally: fetch_deps ran, setup.sh created the venv on the vendored 3.12.16.
  - The Orchestrator read cell 2 from the branch: it matches, and outputs are cleared.
 Decision: the owner re-runs Colab on branch task/T04.3-selftest-notebook, re-opening the notebook from GitHub so the new version loads. Then the Reviewer (fresh Opus) with the report.
+
+### E-0225 · 2026-12-23 (Asia/Colombo) · T04.3 · GPU-RUN (PASSED) + REVIEW-PROMPT
+Context: the owner's Colab T4 run of selftest.ipynb on task/T04.3-selftest-notebook @ f66e49c (report generated 2026-12-23T08:05:45Z).
+Environment: Tesla T4, driver 580.82.07, CUDA 12.6, Python 3.12.16 (vendored), PyTorch 2.14.1+cu126 (from our hash-locked pack, not Colab's), ONNX Runtime 1.32.0; 2 logical cores, 12.67 GB RAM.
+Results — Overall PASS (2/2):
+ - torch-cu12-smoke (pack cu12): device cuda:0, install 88.05 s, torch=2.14.1+cu126 cuda=12.6 → PASS. This is the first real GPU-pack install, and it proves the B5 GPU path on a T4.
+ - kokoro/v1.0 (cpu): install 2.46 s, load 2.68 s, RTF 0.93 (Colab's 2-core CPU; 0.36 locally on 4 cores) → PASS. WER: en-us 0, en-gb 0, es 0.1099, fr 0.1237, hi 0.2883 (worst), it 0.1644, pt-br 0.0706, all under the E-0207 thresholds; duration ratio 1.00; QC PASS.
+ - Audio players were shown in the notebook.
+Decision: the T04.3 acceptance criterion "the notebook runs end to end on a Colab T4 with Kokoro and the CUDA smoke pack" is MET. Reviewer prompt to a fresh Claude Opus with the GPU report.
