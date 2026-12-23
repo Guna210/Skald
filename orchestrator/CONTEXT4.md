@@ -493,3 +493,13 @@ Context: the T04.3 Builder's O-1 report (sent before the Colab failure reached i
  - 27868cc fixes a second Windows-only test issue exposed after the path guard passed: the fake vendor python.exe was b"fake", so the venv launcher exited 101; the test now copies/symlinks the real interpreter, like test_packs.py.
  - Test-only. CI run 51263618021 is all success on both OSes (verified: check-runs on 27868cc all success).
 Owner asked whether to send the O-2 Colab fix now → yes; O-2 (E-0222) is still needed and builds on 27868cc.
+
+### E-0224 · 2026-12-23 (Asia/Colombo) · T04.3 · OWNER-ACTION (Colab re-run)
+Context: T04.3 O-1 + O-2 report. PR #34 head f66e49c; mergeable clean; check-runs 12/12 success (verified).
+ - O-2 (notebook + test only; setup.sh unchanged):
+   - one streaming run_step helper (stdout+stderr into the cell; the error names the step and exit code); no subprocess.run left;
+   - cell 2 order: clone → `python3 -I scripts/fetch_deps.py` → assert vendor/python/linux64/bin/python3.12 and prepend it to PATH → setup.sh → assert the venv is Python 3.12.16;
+   - notebook test assertions on the order, with negative tests.
+ - The Builder simulated a 3.13-only PATH locally: fetch_deps ran, setup.sh created the venv on the vendored 3.12.16.
+ - The Orchestrator read cell 2 from the branch: it matches, and outputs are cleared.
+Decision: the owner re-runs Colab on branch task/T04.3-selftest-notebook, re-opening the notebook from GitHub so the new version loads. Then the Reviewer (fresh Opus) with the report.
