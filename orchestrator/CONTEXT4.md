@@ -558,3 +558,13 @@ Findings and decisions (all → T04.4, together with the R1-2 prerequisite):
  - R2-2 [Nit] a dead "torch_cuda" branch (HelloResult has no such field) → call _cuda_from_torch_version directly.
  - R2-3 [Nit] a failed pack's multi-line reasons go into a report.md table cell → put "failed" in the cell (the reasons are already under Failures).
 Decision: told the owner to merge PR #34 (normal merge; CI green; the GPU self-test passed, E-0225). After the merge: T04.4–T04.7 unlocked; T04.4 has the prerequisites listed in STATE. PR #33 (T06.2) will probably need a rebase (Appendix 3).
+
+### E-0229 · 2026-12-23 (Asia/Colombo) · T04.3 + T06.2 · MERGED + FIX-PROMPT (rebase)
+Context: Owner: "Merged #34". master is now 41e0130 = "Merge pull request #34 from Guna210/task/T04.3-selftest-notebook" (normal merge). T04.3 DONE → T04.4–T04.7 unlocked (T04.4 carries the E-0226/E-0228 prerequisites).
+T06.2 Builder handoff, round 1 (AGENT: Gemini/Antigravity). PR #33 head 6721d07: 3 commits, 9 files (+1681/−20), app/ + SPEC only; CI green on the old base 9e34144…4ef48da.
+ - core.ts (810 lines): CoreProcessManager, resolveCoreCommand, buildCoreEnv, RotatingLogWriter (appendFileSync, 5 MiB → core.log.1), killProcessTree (taskkill /T /F with windowsHide; POSIX detached + kill(-pid)), RenderPowerSaveGuard (with a bounded early-finished set of 256).
+ - permissions.ts: deny-by-default handlers; will-attach-webview blocked; will-redirect and will-frame-navigate (incl. isMainFrame true) block-only.
+ - app.log in <userData>/logs, plus stderr, never stdout. 46 tests, including a real dev-core system.info test that skips when core/.venv is absent (as in CI's app job).
+ - No new npm dependencies.
+Check: PR #33 is behind master 41e0130 and CONFLICTS in SPEC.md only (the Part D ticks and the Appendix 3 rows from T04.3).
+Decision: rebase-only prompt: keep both sides (master's T04.3 rows, then the T06.2 rows; both ticks); force-with-lease; report. Then a fresh Opus Reviewer, plus the owner's Windows check. The laptop needs core/.venv for the dev core, so the owner steps include scripts/setup.ps1 (Python 3.12 required; if it's missing, the owner tells the Orchestrator before installing anything, C4.1/CLEANUP.md).
