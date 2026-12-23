@@ -512,3 +512,24 @@ Results — Overall PASS (2/2):
  - kokoro/v1.0 (cpu): install 2.46 s, load 2.68 s, RTF 0.93 (Colab's 2-core CPU; 0.36 locally on 4 cores) → PASS. WER: en-us 0, en-gb 0, es 0.1099, fr 0.1237, hi 0.2883 (worst), it 0.1644, pt-br 0.0706, all under the E-0207 thresholds; duration ratio 1.00; QC PASS.
  - Audio players were shown in the notebook.
 Decision: the T04.3 acceptance criterion "the notebook runs end to end on a Colab T4 with Kokoro and the CUDA smoke pack" is MET. Reviewer prompt to a fresh Claude Opus with the GPU report.
+
+### E-0226 · 2026-12-23 (Asia/Colombo) · T04.3 · VERDICT + FIX-PROMPT
+Context: Reviewer (fresh Claude Opus) round 1 on PR #34 @f66e49c: CHANGES REQUESTED, with 2 Major, 4 Minor and 2 Nit.
+ - The Reviewer ran setup, core 557 / worker 51 / scripts 18 / make_locks --check, and a local `selftest --models kokoro --packs torch-cpu-smoke`: PASS 2/2 (worst hi 0.3153).
+ - Notebook safety, lazy imports, the unchanged default use_cache, protocol.py not importing torch, lockfiles and the setup.sh/.ps1 skip: no findings.
+Findings and decisions:
+ - R1-1 [Major] a GPU checkpoint that doesn't fit silently runs on CPU and can PASS (probe: T4 15360 MiB with a model needing 16 GB → device cpu, overall PASS) → FIX NOW: if model.hardware.cuda is set, hw.gpus is non-empty and the chosen device is cpu, record a failure with the fit reason; Kokoro (cuda: null) is unaffected; plus a test.
+ - R1-2 [Major] nothing installs the skald_worker wheel into a pack (B5 step 3), so every real adapter pack (no check.py) fails at stage check with "No module named skald_worker". The installer.py side predates this PR (the T03.6/T03.7 seam) → DEFER, as the Reviewer offered, as an explicit T04.4 PREREQUISITE:
+   - a single function locates the skald_worker wheel (dev: build it from ./worker into .cache with the venv's pip/uv; production: the bundled resource, finalised at T09.x);
+   - models/installer.py passes worker_wheel to PackManager for model packs;
+   - the selftest CLI uses the same path;
+   - a test with a fake pack without check.py.
+   The Builder records the deferral in Appendix 3. T04.3 keeps its smoke-pack + Kokoro scope, so the Colab run stays valid.
+ - R1-3 [Minor] no test that main() returns non-zero on a failing report → FIX NOW.
+ - R1-4 [Minor] the use_cache threading is untested (submit_model_install is mocked) → FIX NOW: a test where a cached catalog exists and --catalog <path> wins.
+ - R1-5 [Minor] environment.cuda mixes the driver CUDA and the torch build CUDA → FIX NOW: environment.driver_cuda (nvidia-smi) and per-target torch / torch_cuda (from the pack check); update report.md.
+ - R1-6 [Minor] _bundled_dest_dir duplicates verify/intelligibility.py → FIX NOW: one shared helper.
+ - R1-7 [Nit] the unescaped "|" in Appendix 3 "<ids|all-gpu>" breaks the table row; the Appendix 3 notebook row and CONTRIBUTING.md:21 still say setup.sh before fetch_deps → FIX NOW (docs only).
+ - R1-8 [Nit] document the per-passage report keys; "except (SkaldError, Exception)" → "except Exception" → FIX NOW.
+ - NOTE for T04.4: a checkpoint with no thresholds.json entry fails before synthesis, so the first GPU run needs placeholder thresholds committed (then replaced from the first run + margin, C3.5). Put it in the T04.4 prompt.
+The notebook must NOT change in round 2, so no Colab re-run (R1-1/R1-5 are CLI-only; the smoke + Kokoro results are unaffected). Round 2 → the same Opus Reviewer.
