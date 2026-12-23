@@ -87,6 +87,11 @@ def validate_selftest_notebook(path: Path) -> list[str]:
             src = _cell_text(cell)
             if re.search(r"\bpip\s+install\b", src):
                 errors.append(f"Code cell {idx} must not run 'pip install' outside scripts.")
+            if "subprocess.run(" in src:
+                errors.append(
+                    f"Code cell {idx} must use the streaming Popen helper "
+                    "instead of subprocess.run."
+                )
 
     if not code_cells:
         errors.append("Notebook must contain at least one code cell.")
@@ -101,6 +106,29 @@ def validate_selftest_notebook(path: Path) -> list[str]:
         ):
             if expected.lower() not in cell1.lower():
                 errors.append(f"First code cell must contain {expected!r}.")
+
+        all_code = "\n".join(_cell_text(c) for c in code_cells)
+        fetch_idx = all_code.find("scripts/fetch_deps.py")
+        setup_idx = all_code.find("scripts/setup.sh")
+        if fetch_idx == -1:
+            errors.append("Notebook must call scripts/fetch_deps.py.")
+        if setup_idx == -1:
+            errors.append("Notebook must call scripts/setup.sh.")
+        if fetch_idx != -1 and setup_idx != -1 and fetch_idx >= setup_idx:
+            errors.append("Notebook must call scripts/fetch_deps.py before scripts/setup.sh.")
+
+        path_prepend_re = re.compile(
+            r'vendored_py_bin\s*=.*?"vendor"\s*/\s*"python"\s*/\s*"linux64"\s*/\s*"bin".*?'
+            r'clean_env\["PATH"\]\s*=\s*f"\{vendored_py_bin\}',
+            re.DOTALL,
+        )
+        prepend_match = path_prepend_re.search(all_code)
+        if prepend_match is None:
+            errors.append("Notebook must prepend vendored Python bin dir to clean_env['PATH'].")
+        elif setup_idx != -1 and prepend_match.start() >= setup_idx:
+            errors.append(
+                "Notebook must prepend vendored Python bin dir to PATH before scripts/setup.sh."
+            )
 
     return errors
 
@@ -151,3 +179,29 @@ def test_validate_selftest_notebook_catches_violations(tmp_path: Path) -> None:
     p = tmp_path / "bad_gpu.ipynb"
     p.write_text(json.dumps(bad_gpu), encoding="utf-8")
     assert any("accelerator == 'GPU'" in e for e in validate_selftest_notebook(p))
+
+    bad_order = json.loads(json.dumps(base))
+    cell2_text = "".join(bad_order["cells"][2]["source"])
+    cell2_text = (
+        cell2_text.replace("scripts/fetch_deps.py", "TMP_FETCH")
+        .replace("scripts/setup.sh", "scripts/fetch_deps.py")
+        .replace("TMP_FETCH", "scripts/setup.sh")
+    )
+    bad_order["cells"][2]["source"] = [line + "\n" for line in cell2_text.splitlines()]
+    p = tmp_path / "bad_order.ipynb"
+    p.write_text(json.dumps(bad_order), encoding="utf-8")
+    assert any("before scripts/setup.sh" in e for e in validate_selftest_notebook(p))
+
+    bad_path = json.loads(json.dumps(base))
+    bad_path["cells"][2]["source"] = [
+        line for line in bad_path["cells"][2]["source"] if 'clean_env["PATH"]' not in line
+    ]
+    p = tmp_path / "bad_path.ipynb"
+    p.write_text(json.dumps(bad_path), encoding="utf-8")
+    assert any("prepend vendored Python bin dir" in e for e in validate_selftest_notebook(p))
+
+    bad_subproc = json.loads(json.dumps(base))
+    bad_subproc["cells"][1]["source"].append("subprocess.run(['true'])\n")
+    p = tmp_path / "bad_subproc.ipynb"
+    p.write_text(json.dumps(bad_subproc), encoding="utf-8")
+    assert any("streaming Popen helper" in e for e in validate_selftest_notebook(p))
