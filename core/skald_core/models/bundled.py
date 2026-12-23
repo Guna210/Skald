@@ -86,6 +86,17 @@ def resolve_bundled_revision_dir(
     return base / model_id / checkpoint_id / revision_id
 
 
+def default_bundled_dest_dir(model_id: str) -> Path | None:
+    """Return the dev/CI destination override for a bundled model (e.g. Kokoro), or None."""
+    env_kokoro = os.environ.get("SKALD_KOKORO_DIR", "").strip()
+    env_bundled = os.environ.get("SKALD_BUNDLED_MODELS_DIR", "").strip()
+    if model_id == "kokoro" and env_kokoro:
+        return Path(env_kokoro)
+    if model_id == "kokoro" and not env_bundled and not getattr(sys, "_MEIPASS", None):
+        return _REPO_ROOT / ".cache" / "kokoro-models"
+    return None
+
+
 def verify_revision_files(rev: CatalogRevision, files_dir: Path) -> dict[str, str]:
     """Verify every file in `rev` exists inside `files_dir` and matches size + SHA-256."""
     if not files_dir.is_dir():

@@ -18,7 +18,7 @@ Skald uses a self-contained notebook at `selftest/selftest.ipynb` (see `SPEC.md`
    - `BRANCH`: `"master"` (or the PR branch to test — see below)
    - `MODELS`: e.g. `["kokoro"]` or `["all-gpu"]`
    - `PACKS`: e.g. `["torch-cu12-smoke"]`
-4. Run **Runtime → Run all**. The notebook clones the repo at `BRANCH`, runs `scripts/setup.sh` and `scripts/fetch_deps.py`, runs `python -m skald_core.cli selftest`, and displays `report.md` plus audio players for every sample.
+4. Run **Runtime → Run all**. The notebook clones the repo at `BRANCH`, runs `scripts/fetch_deps.py` with the runtime Python, prepends the vendored Python 3.12 to `PATH`, runs `scripts/setup.sh`, runs `python -m skald_core.cli selftest`, and displays `report.md` plus audio players for every sample.
 
 ### Testing a pull request branch
 

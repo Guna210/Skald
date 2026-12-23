@@ -380,7 +380,11 @@ def test_selftest_peak_vram_aggregation(tmp_path: Path) -> None:
         )
 
     assert report["overall_passed"] is True
-    assert report["environment"]["torch"] == "2.14.1+cu126"
+    assert "torch" not in report["environment"]
+    assert "cuda" not in report["environment"]
+    assert "driver_cuda" in report["environment"]
+    assert report["checkpoints"][0]["torch"] == "2.14.1+cu126"
+    assert report["checkpoints"][0]["torch_cuda"] == "12.6"
     assert report["checkpoints"][0]["device"] == "cuda:0"
     assert report["checkpoints"][0]["peak_vram_mb"] == pytest.approx(2048.5)
 
@@ -420,45 +424,83 @@ def test_selftest_all_gpu_empty_catalog_and_filter(
     assert [(m.id, cp.id) for m, cp in selected] == [("gpu-active", "v1")]
 
 
-def test_selftest_non_bundled_uses_install_model_without_cache(tmp_path: Path) -> None:
-    catalog_path = _write_synthetic_catalog(tmp_path / "catalog.json", bundled=False)
-    thresholds_path, passages_dir, text = _write_synthetic_thresholds_and_passages(tmp_path)
-    report_path = tmp_path / "non_bundled" / "report.json"
-    captured_kwargs: dict[str, Any] = {}
+def test_selftest_non_bundled_catalog_beats_cache(tmp_path: Path) -> None:
+    import hashlib
 
-    def _fake_submit(
-        jm: Any,
-        model_id: str,
-        checkpoint_id: str,
-        revision_id: str | None = None,
-        **kwargs: Any,
-    ) -> str:
-        captured_kwargs.update(kwargs)
-        return jm.submit(
-            "models.install",
-            lambda _ctx: {"path": str(tmp_path), "pack_dir": None},
-        )
+    from skald_core import net
+    from skald_core.catalog.client import get_catalog
 
-    with (
-        WorkerManager() as wm,
-        patch.object(cli, "submit_model_install", side_effect=_fake_submit),
-    ):
-        report = cli.run_selftest(
-            models=["fake"],
-            catalog_path=catalog_path,
-            report_path=report_path,
-            thresholds_path=thresholds_path,
-            passages_dir=passages_dir,
-            storage_dir=tmp_path / "storage",
-            data_dir=tmp_path / "data",
-            worker_manager=wm,
-            transcriber=lambda *_args: text,
-            hardware=_cpu_hw(),
+    payload_bytes = b"data"
+    payload_sha = hashlib.sha256(payload_bytes).hexdigest()
+
+    data_dir = tmp_path / "data"
+    data_dir.mkdir(parents=True)
+    storage_dir = tmp_path / "storage"
+    thresholds_path, passages_dir, text = _write_synthetic_thresholds_and_passages(
+        tmp_path, checkpoint_key="cache-test/v1"
+    )
+
+    def _make_catalog(path: Path, revision_id: str) -> Path:
+        _write_synthetic_catalog(
+            path,
+            model_id="cache-test",
+            family_adapter="kokoro",
+            checkpoint_id="v1",
+            bundled=False,
         )
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        cp = raw["models"][0]["checkpoints"][0]
+        cp["default_revision"] = revision_id
+        rev = cp["revisions"][0]
+        rev["id"] = revision_id
+        rev["source"]["ref"] = revision_id
+        rev["files"][0]["size"] = len(payload_bytes)
+        rev["files"][0]["sha256"] = payload_sha
+        path.write_text(json.dumps(raw), encoding="utf-8")
+        return path
+
+    _make_catalog(data_dir / "catalog.cache.json", "r_cached")
+    cli_catalog_path = _make_catalog(tmp_path / "cli_catalog.json", "r_cli")
+
+    # Confirm cache would normally win when use_cache=True.
+    assert get_catalog(data_dir=data_dir, bundled_path=cli_catalog_path).source == "cache"
+
+    requested_urls: list[str] = []
+
+    def _fake_download(url: str, dest: Path, **_kwargs: Any) -> Path:
+        requested_urls.append(url)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(payload_bytes)
+        return dest
+
+    wm = WorkerManager(
+        command_resolver=lambda _t: (
+            [sys.executable, "-m", "skald_worker", "--adapter", "fake"],
+            dict(os.environ),
+        )
+    )
+    try:
+        with patch.object(net, "download", side_effect=_fake_download):
+            report = cli.run_selftest(
+                models=["cache-test"],
+                catalog_path=cli_catalog_path,
+                report_path=tmp_path / "cache_test" / "report.json",
+                thresholds_path=thresholds_path,
+                passages_dir=passages_dir,
+                storage_dir=storage_dir,
+                data_dir=data_dir,
+                worker_manager=wm,
+                transcriber=lambda *_args: text,
+                hardware=_cpu_hw(),
+            )
+    finally:
+        wm.shutdown()
 
     assert report["overall_passed"] is True
-    assert captured_kwargs["use_cache"] is False
-    assert captured_kwargs["bundled_path"] == catalog_path
+    assert report["checkpoints"][0]["revision_id"] == "r_cli"
+    assert (storage_dir / "models" / "cache-test" / "v1" / "r_cli" / ".complete").is_file()
+    assert requested_urls
+    assert all("r_cli" in u and "r_cached" not in u for u in requested_urls)
 
 
 def test_selftest_packs_cpu_and_cuda_smoke(short_tmp: Path) -> None:
@@ -474,21 +516,25 @@ def test_selftest_packs_cpu_and_cuda_smoke(short_tmp: Path) -> None:
         ),
         vendor_dir=shared_vendor,
     )
-    cpu_report = cli.run_selftest(
-        packs=["torch-cpu-smoke"],
-        report_path=short_tmp / "cpu_report" / "report.json",
-        storage_dir=cpu_storage,
-        data_dir=cpu_data,
-        packs_source_dir=cpu_src,
-        pack_manager=cpu_pm,
-        hardware=_cpu_hw(),
-    )
+    with patch.object(cli, "_probe_driver_cuda_version", return_value=None):
+        cpu_report = cli.run_selftest(
+            packs=["torch-cpu-smoke"],
+            report_path=short_tmp / "cpu_report" / "report.json",
+            storage_dir=cpu_storage,
+            data_dir=cpu_data,
+            packs_source_dir=cpu_src,
+            pack_manager=cpu_pm,
+            hardware=_cpu_hw(),
+        )
     assert cpu_report["overall_passed"] is True
-    assert cpu_report["packs"][0]["torch_version"] == "2.14.1+cpu"
+    assert cpu_report["packs"][0]["torch"] == "2.14.1+cpu"
+    assert cpu_report["packs"][0]["torch_cuda"] is None
     assert cpu_report["packs"][0]["device"] == "cpu"
-    assert cpu_report["environment"]["torch"] == "2.14.1+cpu"
+    assert "torch" not in cpu_report["environment"]
+    assert "cuda" not in cpu_report["environment"]
+    assert cpu_report["environment"]["driver_cuda"] is None
 
-    # CUDA smoke pack passes when device is cuda:0.
+    # CUDA smoke pack passes when device is cuda:0; driver_cuda stays separate from torch_cuda.
     cu_ok_storage, cu_ok_src, cu_ok_data, cu_ok_pm = _make_fake_pack_env(
         short_tmp / "cu_ok",
         family="torch-cu12-smoke",
@@ -499,19 +545,26 @@ def test_selftest_packs_cpu_and_cuda_smoke(short_tmp: Path) -> None:
         ),
         vendor_dir=shared_vendor,
     )
-    cu_ok_report = cli.run_selftest(
-        packs=["torch-cu12-smoke"],
-        report_path=short_tmp / "cu_ok_report" / "report.json",
-        storage_dir=cu_ok_storage,
-        data_dir=cu_ok_data,
-        packs_source_dir=cu_ok_src,
-        pack_manager=cu_ok_pm,
-        hardware=_gpu_hw(),
-    )
+    with patch.object(cli, "_probe_driver_cuda_version", return_value="12.8"):
+        cu_ok_report = cli.run_selftest(
+            packs=["torch-cu12-smoke"],
+            report_path=short_tmp / "cu_ok_report" / "report.json",
+            storage_dir=cu_ok_storage,
+            data_dir=cu_ok_data,
+            packs_source_dir=cu_ok_src,
+            pack_manager=cu_ok_pm,
+            hardware=_gpu_hw(),
+        )
     assert cu_ok_report["overall_passed"] is True
     assert cu_ok_report["packs"][0]["device"] == "cuda:0"
-    assert cu_ok_report["packs"][0]["cuda_version"] == "12.6"
-    assert cu_ok_report["environment"]["cuda"] == "12.6"
+    assert cu_ok_report["packs"][0]["torch"] == "2.14.1+cu126"
+    assert cu_ok_report["packs"][0]["torch_cuda"] == "12.6"
+    assert cu_ok_report["environment"]["driver_cuda"] == "12.8"
+    assert "cuda" not in cu_ok_report["environment"]
+    assert "torch" not in cu_ok_report["environment"]
+    cu_md = (short_tmp / "cu_ok_report" / "report.md").read_text(encoding="utf-8")
+    assert "**Driver CUDA:** 12.8" in cu_md
+    assert "2.14.1+cu126 / 12.6" in cu_md
 
     # CUDA smoke pack FAILS when CUDA is not visible (reports device="cpu").
     cu_fail_storage, cu_fail_src, cu_fail_data, cu_fail_pm = _make_fake_pack_env(
@@ -549,6 +602,98 @@ def test_selftest_packs_cpu_and_cuda_smoke(short_tmp: Path) -> None:
     )
     assert miss_report["overall_passed"] is False
     assert miss_report["packs"][0]["passed"] is False
+
+
+def test_selftest_gpu_model_does_not_fit_fails_on_gpu_host(tmp_path: Path) -> None:
+    # Reviewer R1-1 probe: T4 with 15360 MiB and a model needing 16 GB VRAM (plus CPU tier).
+    catalog_path = _write_synthetic_catalog(tmp_path / "gpu_too_big.json", has_cuda=True)
+    raw = json.loads(catalog_path.read_text(encoding="utf-8"))
+    raw["models"][0]["hardware"]["cuda"]["min_vram_gb"] = 16.0
+    catalog_path.write_text(json.dumps(raw), encoding="utf-8")
+
+    thresholds_path, passages_dir, text = _write_synthetic_thresholds_and_passages(tmp_path)
+    report_path = tmp_path / "r1_1" / "report.json"
+
+    with WorkerManager() as wm:
+        report = cli.run_selftest(
+            models=["all-gpu"],
+            catalog_path=catalog_path,
+            report_path=report_path,
+            thresholds_path=thresholds_path,
+            passages_dir=passages_dir,
+            storage_dir=tmp_path / "storage",
+            data_dir=tmp_path / "data",
+            worker_manager=wm,
+            transcriber=lambda *_args: text,
+            hardware=_gpu_hw(),
+        )
+
+    assert report["overall_passed"] is False
+    cp = report["checkpoints"][0]
+    assert cp["passed"] is False
+    assert cp["device"] == "cpu"
+    assert cp["fit_reason"] == "not_enough_vram"
+    assert cp["peak_vram_mb"] is None
+    assert any("not_enough_vram" in r for r in cp["failure_reasons"])
+    md_text = report_path.with_suffix(".md").read_text(encoding="utf-8")
+    assert "not_enough_vram" in md_text
+    assert "**Overall: FAIL**" in md_text
+
+    # CPU-only model (cuda: null, like Kokoro) still passes on a GPU host.
+    cpu_cat = _write_synthetic_catalog(tmp_path / "cpu_only.json", has_cuda=False)
+    cpu_report_path = tmp_path / "r1_1_cpu" / "report.json"
+    with (
+        WorkerManager() as wm,
+        patch.object(cli, "ensure_bundled_revision", return_value=tmp_path),
+    ):
+        cpu_report = cli.run_selftest(
+            models=["fake"],
+            catalog_path=cpu_cat,
+            report_path=cpu_report_path,
+            thresholds_path=thresholds_path,
+            passages_dir=passages_dir,
+            storage_dir=tmp_path / "storage",
+            data_dir=tmp_path / "data",
+            worker_manager=wm,
+            transcriber=lambda *_args: text,
+            hardware=_gpu_hw(),
+        )
+    assert cpu_report["overall_passed"] is True
+    assert cpu_report["checkpoints"][0]["device"] == "cpu"
+    assert cpu_report["checkpoints"][0]["fit_reason"] is None
+
+
+def test_selftest_main_exit_codes(tmp_path: Path) -> None:
+    from skald_core.verify.intelligibility import load_thresholds
+
+    catalog_path = _write_synthetic_catalog(tmp_path / "catalog.json")
+    thresholds_path, passages_dir, text = _write_synthetic_thresholds_and_passages(tmp_path)
+    loaded_thresholds = load_thresholds(thresholds_path)
+    passages = sorted((passages_dir / "en-us").glob("*.txt"))
+
+    def _run_main(report_name: str, transcript: str) -> int:
+        report_path = tmp_path / report_name / "report.json"
+        with (
+            patch.object(cli, "load_thresholds", return_value=loaded_thresholds),
+            patch.object(cli, "load_passages", return_value=passages),
+            patch.object(cli, "ensure_bundled_revision", return_value=tmp_path),
+            patch.object(cli, "probe_hardware", return_value=_cpu_hw()),
+            patch.object(cli, "FasterWhisperTranscriber", return_value=lambda *_a: transcript),
+        ):
+            return cli.main(
+                [
+                    "selftest",
+                    "--models",
+                    "fake",
+                    "--catalog",
+                    str(catalog_path),
+                    "--report",
+                    str(report_path),
+                ]
+            )
+
+    assert _run_main("main_pass", text) == 0
+    assert _run_main("main_fail", "wrong unrelated output words") == 1
 
 
 def test_selftest_cli_arg_errors(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

@@ -28,7 +28,7 @@ from skald_core.audio.qc import (
     check_wav_qc,
 )
 from skald_core.catalog.schema import _REPO_ROOT, Catalog
-from skald_core.models.bundled import ensure_bundled_revision
+from skald_core.models.bundled import default_bundled_dest_dir, ensure_bundled_revision
 from skald_core.schemas.models import QcResult
 from skald_core.storage import get_storage_dir
 from skald_core.text.chunk import chunk_paragraph
@@ -537,18 +537,11 @@ def _resolve_model_files_dir(
     if files_dir is not None:
         resolved_dir = files_dir
     elif rev.bundled:
-        env_kokoro = os.environ.get("SKALD_KOKORO_DIR", "").strip()
-        env_bundled = os.environ.get("SKALD_BUNDLED_MODELS_DIR", "").strip()
-        dest_dir: Path | None = None
-        if model_id == "kokoro" and env_kokoro:
-            dest_dir = Path(env_kokoro)
-        elif model_id == "kokoro" and not env_bundled and not getattr(sys, "_MEIPASS", None):
-            dest_dir = _REPO_ROOT / ".cache" / "kokoro-models"
         resolved_dir = ensure_bundled_revision(
             model.id,
             cp.id,
             rev.id,
-            dest_dir=dest_dir,
+            dest_dir=default_bundled_dest_dir(model_id),
             catalog_path=catalog_path,
             allow_download=os.environ.get("CI") != "true",
         )

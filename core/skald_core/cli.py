@@ -8,12 +8,18 @@ Self-test `report.json` schema (``schema_version: 1``):
 - ``thresholds_path``: path string of the thresholds file used
 - ``environment``: dict with ``skald_version``, ``python``, ``os``, ``cpu_model``,
   ``logical_cores``, ``ram_total_gb``, ``gpus``, ``gpu_name``, ``driver_version``,
-  ``cuda``, ``torch``, ``onnxruntime``, ``adapter_versions``, ``git_commit``
+  ``driver_cuda`` (from ``nvidia-smi``), ``onnxruntime``, ``adapter_versions``, ``git_commit``
 - ``packs``: list of dicts with ``name``, ``accel``, ``pack_dir``, ``install_time_s``,
-  ``torch_version``, ``cuda_version``, ``device``, ``passed``, ``failure_reasons``
+  ``torch``, ``torch_cuda``, ``device``, ``passed``, ``failure_reasons``
 - ``checkpoints``: list of dicts with ``model_id``, ``checkpoint_id``, ``revision_id``,
-  ``adapter``, ``adapter_version``, ``device``, ``install_time_s``, ``load_time_s``,
-  ``rtf``, ``peak_vram_mb``, ``qc_passed``, ``passed``, ``failure_reasons``, ``passages``
+  ``adapter``, ``adapter_version``, ``device``, ``torch``, ``torch_cuda``, ``fit_reason``,
+  ``install_time_s``, ``load_time_s``, ``rtf``, ``peak_vram_mb``, ``qc_passed``, ``passed``,
+  ``failure_reasons``, ``passages``
+- each entry in ``passages``: dict with ``language``, ``passage_name``, ``voice``, ``seed``,
+  ``whisper_size``, ``whisper_revision``, ``metric``, ``error_rate``, ``max_error_rate``,
+  ``char_count``, ``speech_duration_s``, ``total_duration_s``, ``chars_per_s``, ``rtf``,
+  ``synth_wall_s``, ``transcribe_wall_s``, ``qc``, ``reference_text``, ``transcript``,
+  ``sample_path``, ``passed``, ``failure_reasons``, ``peak_vram_mb``
 """
 
 from __future__ import annotations
@@ -21,7 +27,6 @@ from __future__ import annotations
 import argparse
 import importlib.metadata
 import json
-import os
 import platform
 import re
 import subprocess
@@ -38,12 +43,18 @@ from pydantic import BaseModel
 from skald_core import __version__
 from skald_core.__main__ import check_forbidden_packages
 from skald_core.catalog.client import get_adapters_path
-from skald_core.catalog.schema import _REPO_ROOT, Catalog, CatalogCheckpoint, CatalogModel
+from skald_core.catalog.schema import (
+    _REPO_ROOT,
+    Catalog,
+    CatalogCheckpoint,
+    CatalogHardware,
+    CatalogModel,
+)
 from skald_core.catalog.validate import load_adapter_versions
 from skald_core.hardware.fit import rate_model_fit
 from skald_core.hardware.probe import _find_nvidia_smi, probe_hardware
 from skald_core.jobs.manager import JobManager
-from skald_core.models.bundled import ensure_bundled_revision
+from skald_core.models.bundled import default_bundled_dest_dir, ensure_bundled_revision
 from skald_core.models.installer import submit_model_install
 from skald_core.packs.manager import PackManager, _pack_python_path, build_python_env
 from skald_core.project.store import atomic_write_json
@@ -65,8 +76,16 @@ from skald_core.workers.manager import WorkerManager, WorkerTarget, device_from_
 
 REPORT_SCHEMA_VERSION = 1
 _CUDA_VERSION_RE = re.compile(r"CUDA Version:\s*([0-9]+(?:\.[0-9]+)*)")
+_TORCH_CUDA_TAG_RE = re.compile(r"\+cu(\d+)(\d)$")
 _CHECK_TIMEOUT_S = 120.0
 _PROBE_TIMEOUT_S = 5.0
+
+
+def _cuda_from_torch_version(torch_ver: str | None) -> str | None:
+    if not torch_ver:
+        return None
+    match = _TORCH_CUDA_TAG_RE.search(torch_ver)
+    return f"{match.group(1)}.{match.group(2)}" if match else None
 
 
 def _utc_now_iso() -> str:
@@ -158,8 +177,7 @@ def _collect_environment(hw: HardwareInfo) -> dict[str, Any]:
         "gpus": [gpu.model_dump(mode="json") for gpu in hw.gpus],
         "gpu_name": primary_gpu.name if primary_gpu is not None else None,
         "driver_version": primary_gpu.driver_version if primary_gpu is not None else None,
-        "cuda": _probe_driver_cuda_version(),
-        "torch": None,
+        "driver_cuda": _probe_driver_cuda_version(),
         "onnxruntime": _probe_onnxruntime_version(),
         "adapter_versions": adapter_versions,
         "git_commit": _probe_git_commit(),
@@ -261,8 +279,8 @@ def _run_pack_check(
             "accel": accel,
             "pack_dir": None,
             "install_time_s": install_time_s,
-            "torch_version": None,
-            "cuda_version": None,
+            "torch": None,
+            "torch_cuda": None,
             "device": None,
             "passed": False,
             "failure_reasons": [str(exc)],
@@ -278,8 +296,8 @@ def _run_pack_check(
         cmd = [str(pack_python), "-m", "skald_worker", "--adapter", pack_name, "--check"]
 
     failure_reasons: list[str] = []
-    torch_version: str | None = None
-    cuda_version: str | None = None
+    torch_ver: str | None = None
+    torch_cuda: str | None = None
     device: str | None = None
 
     try:
@@ -308,8 +326,8 @@ def _run_pack_check(
             raw_torch = parsed.get("torch")
             raw_cuda = parsed.get("cuda")
             raw_device = parsed.get("device")
-            torch_version = raw_torch if isinstance(raw_torch, str) and raw_torch else None
-            cuda_version = raw_cuda if isinstance(raw_cuda, str) and raw_cuda else None
+            torch_ver = raw_torch if isinstance(raw_torch, str) and raw_torch else None
+            torch_cuda = raw_cuda if isinstance(raw_cuda, str) and raw_cuda else None
             device = raw_device if isinstance(raw_device, str) and raw_device else None
             if accel != "cpu":
                 if device is None or not device.startswith("cuda"):
@@ -317,14 +335,14 @@ def _run_pack_check(
             else:
                 if device != "cpu":
                     failure_reasons.append(f"Expected CPU smoke pack device='cpu', got {device!r}")
-                if not torch_version:
+                if not torch_ver:
                     failure_reasons.append("CPU smoke pack did not report a torch version.")
 
     passed = not failure_reasons
     status = "PASS" if passed else "FAIL"
     print(
         f"  [{status}] {pack_name} ({accel}) install={install_time_s:.2f}s "
-        f"torch={torch_version} cuda={cuda_version} device={device}",
+        f"torch={torch_ver} torch_cuda={torch_cuda} device={device}",
         flush=True,
     )
     return {
@@ -332,8 +350,8 @@ def _run_pack_check(
         "accel": accel,
         "pack_dir": str(pack_dir),
         "install_time_s": install_time_s,
-        "torch_version": torch_version,
-        "cuda_version": cuda_version,
+        "torch": torch_ver,
+        "torch_cuda": torch_cuda,
         "device": device,
         "passed": passed,
         "failure_reasons": failure_reasons,
@@ -383,16 +401,6 @@ def _resolve_selected_checkpoints(
                 _add(model, cp)
 
     return selected
-
-
-def _bundled_dest_dir(model_id: str) -> Path | None:
-    env_kokoro = os.environ.get("SKALD_KOKORO_DIR", "").strip()
-    env_bundled = os.environ.get("SKALD_BUNDLED_MODELS_DIR", "").strip()
-    if model_id == "kokoro" and env_kokoro:
-        return Path(env_kokoro)
-    if model_id == "kokoro" and not env_bundled and not getattr(sys, "_MEIPASS", None):
-        return _REPO_ROOT / ".cache" / "kokoro-models"
-    return None
 
 
 def _passage_to_dict(
@@ -447,11 +455,21 @@ def _run_checkpoint(
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     cp_key = f"{model.id}/{cp.id}"
     rev = next(r for r in cp.revisions if r.id == cp.default_revision)
+    fit_reason: str | None = None
+    fit_details: Any = None
     if model.id == "kokoro" or model.hardware.cuda is None:
         device = "cpu"
     else:
         fit = rate_model_fit(model.hardware, hw)
         device = device_from_fit(fit)
+        if hw.gpus and device == "cpu":
+            cuda_fit = (
+                rate_model_fit(CatalogHardware(cpu=None, cuda=model.hardware.cuda), hw)
+                if fit.reason is None
+                else fit
+            )
+            fit_reason = cuda_fit.reason or "cuda_fit_failed"
+            fit_details = cuda_fit.details
 
     print(f"[selftest] Checkpoint: {cp_key} (rev={rev.id}, device={device})", flush=True)
     record: dict[str, Any] = {
@@ -461,6 +479,9 @@ def _run_checkpoint(
         "adapter": model.family_adapter,
         "adapter_version": None,
         "device": device,
+        "torch": None,
+        "torch_cuda": None,
+        "fit_reason": fit_reason,
         "install_time_s": None,
         "load_time_s": None,
         "rtf": None,
@@ -470,7 +491,14 @@ def _run_checkpoint(
         "failure_reasons": [],
         "passages": [],
     }
-    meta: dict[str, Any] = {"torch": None, "adapter": None, "adapter_version": None}
+    meta: dict[str, Any] = {"adapter": None, "adapter_version": None}
+
+    if fit_reason is not None:
+        detail_suffix = f" ({fit_details})" if fit_details else ""
+        msg = f"GPU checkpoint does not fit detected GPU: {fit_reason}{detail_suffix}"
+        record["failure_reasons"].append(msg)
+        print(f"  [FAIL] {cp_key} {msg}", flush=True)
+        return record, meta
 
     lang_map = thresholds_checkpoints.get(cp_key)
     if lang_map is None:
@@ -487,7 +515,7 @@ def _run_checkpoint(
                 model.id,
                 cp.id,
                 rev.id,
-                dest_dir=_bundled_dest_dir(model.id),
+                dest_dir=default_bundled_dest_dir(model.id),
                 catalog_path=catalog_path,
                 allow_download=True,
             )
@@ -535,7 +563,16 @@ def _run_checkpoint(
 
     try:
         load_info = worker_manager.load(target)
-        meta["torch"] = load_info.hello.get("torch")
+        raw_torch = load_info.hello.get("torch")
+        torch_ver = raw_torch if isinstance(raw_torch, str) and raw_torch else None
+        raw_torch_cuda = load_info.hello.get("torch_cuda")
+        torch_cuda = (
+            raw_torch_cuda
+            if isinstance(raw_torch_cuda, str) and raw_torch_cuda
+            else _cuda_from_torch_version(torch_ver)
+        )
+        record["torch"] = torch_ver
+        record["torch_cuda"] = torch_cuda
         meta["adapter"] = load_info.hello.get("adapter")
         meta["adapter_version"] = load_info.hello.get("adapter_version")
         record["adapter_version"] = meta["adapter_version"]
@@ -581,7 +618,7 @@ def _run_checkpoint(
                     f"rtf={res.rtf:.2f} qc={'ok' if res.qc.passed else res.qc.reasons}",
                     flush=True,
                 )
-    except (SkaldError, Exception) as exc:
+    except Exception as exc:
         record["failure_reasons"].append(str(exc))
     finally:
         worker_manager.unload(target)
@@ -608,6 +645,12 @@ def _fmt_num(val: float | None, digits: int = 2) -> str:
     return "-" if val is None else f"{val:.{digits}f}"
 
 
+def _fmt_torch_cuda(torch_ver: str | None, torch_cuda: str | None) -> str:
+    if not torch_ver:
+        return "-"
+    return f"{torch_ver} / {torch_cuda}" if torch_cuda else torch_ver
+
+
 def _render_report_md(report: dict[str, Any]) -> str:
     env = report["environment"]
     lines: list[str] = [
@@ -624,32 +667,33 @@ def _render_report_md(report: dict[str, Any]) -> str:
         f"- **RAM:** {env['ram_total_gb']} GB",
         f"- **GPU:** {env['gpu_name'] or 'none'}",
         f"- **NVIDIA Driver:** {env['driver_version'] or '-'}",
-        f"- **CUDA:** {env['cuda'] or '-'}",
-        f"- **PyTorch:** {env['torch'] or '-'}",
+        f"- **Driver CUDA:** {env['driver_cuda'] or '-'}",
         f"- **ONNX Runtime:** {env['onnxruntime'] or '-'}",
         f"- **Adapters:** {json.dumps(env['adapter_versions'], sort_keys=True)}",
         f"- **Git commit:** {env['git_commit'] or '-'}",
         "",
         "## Summary",
         "",
-        "| Target | Type | Device | Install (s) | Load (s) | RTF | Peak VRAM (MB) "
+        "| Target | Type | Device | Torch / CUDA | Install (s) | Load (s) | RTF | Peak VRAM (MB) "
         "| Key Metric | QC | Status |",
-        "|---|---|---|---:|---:|---:|---:|---|---|---|",
+        "|---|---|---|---|---:|---:|---:|---:|---|---|---|",
     ]
 
     packs = report["packs"]
     checkpoints = report["checkpoints"]
 
     for pk in packs:
-        metric = f"torch={pk['torch_version'] or '-'} cuda={pk['cuda_version'] or '-'}"
+        torch_col = _fmt_torch_cuda(pk["torch"], pk["torch_cuda"])
+        metric = "ok" if pk["passed"] else "; ".join(pk["failure_reasons"])
         status = "PASS" if pk["passed"] else "FAIL"
         lines.append(
-            f"| {pk['name']} | pack ({pk['accel']}) | {pk['device'] or '-'} "
+            f"| {pk['name']} | pack ({pk['accel']}) | {pk['device'] or '-'} | {torch_col} "
             f"| {_fmt_num(pk['install_time_s'])} | - | - | - | {metric} | - | {status} |"
         )
 
     for cp in checkpoints:
         target_name = f"{cp['model_id']}/{cp['checkpoint_id']}"
+        torch_col = _fmt_torch_cuda(cp["torch"], cp["torch_cuda"])
         passages = cp["passages"]
         if passages:
             worst = max(passages, key=lambda p: float(p["error_rate"]))
@@ -663,7 +707,7 @@ def _render_report_md(report: dict[str, Any]) -> str:
             qc_str = "-"
         status = "PASS" if cp["passed"] else "FAIL"
         lines.append(
-            f"| {target_name} | model | {cp['device']} "
+            f"| {target_name} | model | {cp['device']} | {torch_col} "
             f"| {_fmt_num(cp['install_time_s'])} | {_fmt_num(cp['load_time_s'])} "
             f"| {_fmt_num(cp['rtf'])} | {_fmt_num(cp['peak_vram_mb'], 1)} "
             f"| {metric} | {qc_str} | {status} |"
@@ -671,7 +715,7 @@ def _render_report_md(report: dict[str, Any]) -> str:
 
     if not packs and not checkpoints:
         lines.append(
-            "| (none) | - | - | - | - | - | - | No GPU models in the catalog yet. | - | - |"
+            "| (none) | - | - | - | - | - | - | - | No GPU models in the catalog yet. | - | - |"
         )
 
     if any(cp["passages"] for cp in checkpoints):
@@ -781,10 +825,6 @@ def run_selftest(
                 hw=hw,
             )
             pack_results.append(pk_res)
-            if environment["torch"] is None and pk_res["torch_version"]:
-                environment["torch"] = pk_res["torch_version"]
-            if pk_res["cuda_version"] and pk_res["accel"] != "cpu":
-                environment["cuda"] = pk_res["cuda_version"]
 
         if selected_checkpoints:
             assert thresholds is not None and effective_transcriber is not None
@@ -807,8 +847,6 @@ def run_selftest(
                     seed=seed,
                 )
                 checkpoint_results.append(cp_res)
-                if environment["torch"] is None and meta.get("torch"):
-                    environment["torch"] = meta["torch"]
                 adapter_name = meta.get("adapter")
                 adapter_ver = meta.get("adapter_version")
                 if isinstance(adapter_name, str) and isinstance(adapter_ver, str):
