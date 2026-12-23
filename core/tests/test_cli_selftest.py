@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import os
+import shutil
 import sys
 from pathlib import Path
 from typing import Any
@@ -177,9 +179,10 @@ def _make_fake_pack_env(
     family: str,
     backend: str,
     check_code: str,
+    vendor_dir: Path | None = None,
 ) -> tuple[Path, Path, Path, PackManager]:
     storage = root / "storage"
-    vendor = root / "vendor"
+    vendor = (root / "vendor") if vendor_dir is None else vendor_dir
     packs_src = root / "packs"
     lock_dir = packs_src / family / "locks"
     lock_dir.mkdir(parents=True)
@@ -191,15 +194,35 @@ def _make_fake_pack_env(
     )
     (packs_src / family / "check.py").write_text(check_code, encoding="utf-8")
 
-    # Populate minimal vendor python so PackManager.ensure_base_python succeeds.
+    # Populate vendor python once matching test_packs.py so Windows venv launcher executes cleanly.
     plat = "win64" if sys.platform == "win32" else "linux64"
     py_rel = Path("python.exe") if sys.platform == "win32" else Path("bin/python")
-    vendor_py = vendor / "python" / plat / py_rel
-    vendor_py.parent.mkdir(parents=True, exist_ok=True)
-    vendor_py.write_bytes(b"fake")
-    (vendor / "python" / plat / ".installed.json").write_text(
-        json.dumps({"version": "3.12.0-fake"}), encoding="utf-8"
-    )
+    vendor_py_dir = vendor / "python" / plat
+    vendor_py = vendor_py_dir / py_rel
+    if not vendor_py.exists():
+        vendor_py.parent.mkdir(parents=True, exist_ok=True)
+        if os.name == "nt":
+            ignore = shutil.ignore_patterns(
+                "site-packages",
+                "test",
+                "idlelib",
+                "tkinter",
+                "ensurepip",
+                "__pycache__",
+                "Tools",
+                "include",
+                "libs",
+                "Scripts",
+                "Doc",
+                "tcl",
+                "pydoc_data",
+            )
+            shutil.copytree(Path(sys.base_prefix), vendor_py_dir, dirs_exist_ok=True, ignore=ignore)
+        else:
+            vendor_py.symlink_to(sys.executable)
+        (vendor_py_dir / ".installed.json").write_text(
+            json.dumps({"version": "3.12.0-fake"}), encoding="utf-8"
+        )
 
     fake_uv = root / "fake_uv.py"
     fake_uv.write_text(
@@ -212,11 +235,15 @@ def _make_fake_pack_env(
         "    pdir = Path(args[-1])\n"
         "    base_py = Path(args[args.index('--python') + 1])\n"
         "    pdir.mkdir(parents=True, exist_ok=True)\n"
-        "    (pdir / 'pyvenv.cfg').write_text(f'home = {base_py.parent}\\n', encoding='utf-8')\n"
+        "    cfg = f'home = {base_py.parent}\\nrelocatable = true\\n'\n"
+        "    (pdir / 'pyvenv.cfg').write_text(cfg, encoding='utf-8')\n"
         "    if os.name == 'nt':\n"
         "        py_bin = pdir / 'Scripts' / 'python.exe'\n"
         "        py_bin.parent.mkdir(parents=True, exist_ok=True)\n"
-        "        py_bin.write_bytes(Path(sys.executable).read_bytes())\n"
+        "        if not py_bin.exists():\n"
+        "            launcher = base_py.parent / 'Lib' / 'venv' / 'scripts' / 'nt' / 'python.exe'\n"
+        "            src = launcher if launcher.is_file() else Path(sys.executable)\n"
+        "            py_bin.write_bytes(src.read_bytes())\n"
         "    else:\n"
         "        py_bin = pdir / 'bin' / 'python'\n"
         "        py_bin.parent.mkdir(parents=True, exist_ok=True)\n"
@@ -435,6 +462,7 @@ def test_selftest_non_bundled_uses_install_model_without_cache(tmp_path: Path) -
 
 
 def test_selftest_packs_cpu_and_cuda_smoke(short_tmp: Path) -> None:
+    shared_vendor = short_tmp / "v"
     # CPU smoke pack passes on CPU.
     cpu_storage, cpu_src, cpu_data, cpu_pm = _make_fake_pack_env(
         short_tmp / "cpu_pack",
@@ -444,6 +472,7 @@ def test_selftest_packs_cpu_and_cuda_smoke(short_tmp: Path) -> None:
             'import json\nprint(json.dumps({"adapter": "torch-cpu-smoke", '
             '"torch": "2.14.1+cpu", "cuda": None, "device": "cpu"}))\n'
         ),
+        vendor_dir=shared_vendor,
     )
     cpu_report = cli.run_selftest(
         packs=["torch-cpu-smoke"],
@@ -468,6 +497,7 @@ def test_selftest_packs_cpu_and_cuda_smoke(short_tmp: Path) -> None:
             'import json\nprint(json.dumps({"adapter": "torch-cu12-smoke", '
             '"torch": "2.14.1+cu126", "cuda": "12.6", "device": "cuda:0"}))\n'
         ),
+        vendor_dir=shared_vendor,
     )
     cu_ok_report = cli.run_selftest(
         packs=["torch-cu12-smoke"],
@@ -492,6 +522,7 @@ def test_selftest_packs_cpu_and_cuda_smoke(short_tmp: Path) -> None:
             'import json\nprint(json.dumps({"adapter": "torch-cu12-smoke", '
             '"torch": "2.14.1+cu126", "cuda": "12.6", "device": "cpu"}))\n'
         ),
+        vendor_dir=shared_vendor,
     )
     cu_fail_report = cli.run_selftest(
         packs=["torch-cu12-smoke"],
