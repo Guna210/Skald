@@ -702,3 +702,30 @@ def test_clone_reference_spec_validation_and_hello() -> None:
     )
     assert non_clone_hello is not None
     assert non_clone_hello["result"]["clone_reference"] is None
+
+
+def test_query_peak_vram_mb(monkeypatch: pytest.MonkeyPatch) -> None:
+    from types import SimpleNamespace
+
+    from skald_worker.protocol import _query_peak_vram_mb
+
+    monkeypatch.delitem(sys.modules, "torch", raising=False)
+    assert _query_peak_vram_mb("cuda:0") is None
+    assert _query_peak_vram_mb("cpu") is None
+    assert _query_peak_vram_mb(None) is None
+
+    fake_cuda = SimpleNamespace(
+        is_available=lambda: True,
+        max_memory_allocated=lambda device: 256 * 1024 * 1024 if device == "cuda:0" else 0,
+    )
+    monkeypatch.setitem(sys.modules, "torch", SimpleNamespace(cuda=fake_cuda))
+    assert _query_peak_vram_mb("cuda:0") == pytest.approx(256.0)
+    assert _query_peak_vram_mb("cpu") is None
+    assert _query_peak_vram_mb(None) is None
+
+    fake_cuda_unavailable = SimpleNamespace(
+        is_available=lambda: False,
+        max_memory_allocated=lambda _device: 128 * 1024 * 1024,
+    )
+    monkeypatch.setitem(sys.modules, "torch", SimpleNamespace(cuda=fake_cuda_unavailable))
+    assert _query_peak_vram_mb("cuda:0") is None

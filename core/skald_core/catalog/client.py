@@ -343,10 +343,11 @@ def get_catalog(
     hardware: HardwareInfo | None = None,
     char_count: int | None = None,
     bundled_models_dir: Path | None = None,
+    use_cache: bool = True,
 ) -> CatalogView:
     """Return the cached catalog if valid, otherwise fall back to the bundled catalog."""
     cache_path = get_catalog_cache_path(data_dir)
-    if cache_path.is_file():
+    if use_cache and cache_path.is_file():
         try:
             raw_cache = cache_path.read_text(encoding="utf-8")
             cached_catalog = parse_catalog_json(raw_cache)

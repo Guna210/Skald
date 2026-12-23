@@ -28,7 +28,7 @@ from skald_core.audio.qc import (
     check_wav_qc,
 )
 from skald_core.catalog.schema import _REPO_ROOT, Catalog
-from skald_core.models.bundled import ensure_bundled_revision
+from skald_core.models.bundled import default_bundled_dest_dir, ensure_bundled_revision
 from skald_core.schemas.models import QcResult
 from skald_core.storage import get_storage_dir
 from skald_core.text.chunk import chunk_paragraph
@@ -303,6 +303,7 @@ class PassageEvalResult:
     normalized_transcript: str
     passed: bool
     failure_reasons: list[str]
+    peak_vram_mb: float | None = None
 
 
 def load_passages(passages_dir: Path, language: str) -> list[Path]:
@@ -376,6 +377,7 @@ def evaluate_passage(
     speech_duration_s = 0.0
     total_chars = 0
     synth_wall_s = 0.0
+    peak_vram_mb: float | None = None
 
     with tempfile.TemporaryDirectory(prefix="skald-v4-") as tmp_dir:
         tmp_root = Path(tmp_dir)
@@ -396,6 +398,10 @@ def evaluate_passage(
                     out_path=chunk_wav,
                 )
                 synth_wall_s += time.monotonic() - t0
+                raw_vram = synth_res.get("peak_vram_mb")
+                if isinstance(raw_vram, (int, float)) and not isinstance(raw_vram, bool):
+                    vram_val = float(raw_vram)
+                    peak_vram_mb = vram_val if peak_vram_mb is None else max(peak_vram_mb, vram_val)
 
                 chunk_qc = check_wav_qc(chunk_wav)
                 if not chunk_qc.passed:
@@ -506,6 +512,7 @@ def evaluate_passage(
         normalized_transcript=normalize_for_eval(transcript),
         passed=not failure_reasons,
         failure_reasons=failure_reasons,
+        peak_vram_mb=peak_vram_mb,
     )
 
 
@@ -530,18 +537,11 @@ def _resolve_model_files_dir(
     if files_dir is not None:
         resolved_dir = files_dir
     elif rev.bundled:
-        env_kokoro = os.environ.get("SKALD_KOKORO_DIR", "").strip()
-        env_bundled = os.environ.get("SKALD_BUNDLED_MODELS_DIR", "").strip()
-        dest_dir: Path | None = None
-        if model_id == "kokoro" and env_kokoro:
-            dest_dir = Path(env_kokoro)
-        elif model_id == "kokoro" and not env_bundled and not getattr(sys, "_MEIPASS", None):
-            dest_dir = _REPO_ROOT / ".cache" / "kokoro-models"
         resolved_dir = ensure_bundled_revision(
             model.id,
             cp.id,
             rev.id,
-            dest_dir=dest_dir,
+            dest_dir=default_bundled_dest_dir(model_id),
             catalog_path=catalog_path,
             allow_download=os.environ.get("CI") != "true",
         )

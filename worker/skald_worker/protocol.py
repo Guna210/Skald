@@ -425,6 +425,19 @@ def _is_oom_exception(exc: BaseException) -> bool:
     return isinstance(exc, RuntimeError) and "cuda out of memory" in str(exc).lower()
 
 
+def _query_peak_vram_mb(device: str | None) -> float | None:
+    """Return torch.cuda.max_memory_allocated in MiB when torch is already loaded for CUDA."""
+    if device is None or not device.startswith("cuda"):
+        return None
+    torch_mod = sys.modules.get("torch")
+    if torch_mod is None:
+        return None
+    cuda = getattr(torch_mod, "cuda", None)
+    if cuda is None or not cuda.is_available():
+        return None
+    return float(cuda.max_memory_allocated(device)) / (1024.0 * 1024.0)
+
+
 class WorkerRpcServer:
     """Newline-delimited JSON-RPC 2.0 stdio server for worker processes."""
 
@@ -439,6 +452,7 @@ class WorkerRpcServer:
         self._stdout = stdout
         self._shutdown = False
         self._loaded = False
+        self._loaded_device: str | None = None
         self._methods: dict[
             str,
             tuple[HandlerFn, type[BaseModel] | None, type[BaseModel] | None],
@@ -487,11 +501,16 @@ class WorkerRpcServer:
         duration_s = write_wav_atomic(Path(out_path), audio.samples, audio.sample_rate)
         elapsed_s = time.perf_counter() - t0
         rtf = elapsed_s / duration_s if duration_s > 0 else 0.0
+        peak_vram_mb = (
+            audio.peak_vram_mb
+            if audio.peak_vram_mb is not None
+            else _query_peak_vram_mb(self._loaded_device)
+        )
         return AudioMetricsResponse(
             sample_rate=audio.sample_rate,
             duration_s=duration_s,
             rtf=rtf,
-            peak_vram_mb=audio.peak_vram_mb,
+            peak_vram_mb=peak_vram_mb,
         )
 
     def _handle_hello(self) -> HelloResult:
@@ -523,6 +542,7 @@ class WorkerRpcServer:
         if self._loaded:
             self._adapter.unload()
             self._loaded = False
+            self._loaded_device = None
 
         t0 = time.perf_counter()
         result = self._adapter.load(
@@ -534,13 +554,19 @@ class WorkerRpcServer:
         )
         load_time_s = time.perf_counter() - t0
         self._loaded = True
+        self._loaded_device = result.device
+        peak_vram_mb = (
+            result.peak_vram_mb
+            if result.peak_vram_mb is not None
+            else _query_peak_vram_mb(result.device)
+        )
         return LoadResponse(
             ok=True,
             checkpoint_id=params.checkpoint_id,
             device=result.device,
             dtype=result.dtype,
             load_time_s=load_time_s,
-            peak_vram_mb=result.peak_vram_mb,
+            peak_vram_mb=peak_vram_mb,
         )
 
     def _handle_voices(self) -> VoicesResponse:
@@ -606,6 +632,7 @@ class WorkerRpcServer:
         if self._loaded:
             self._adapter.unload()
             self._loaded = False
+            self._loaded_device = None
         return {"ok": True}
 
     def _handle_shutdown(self) -> dict[str, bool]:
