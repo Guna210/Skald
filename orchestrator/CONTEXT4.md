@@ -456,3 +456,16 @@ Decisions in the prompts:
    - Nothing is exposed to the renderer yet (T06.3).
    - The owner's Windows check after the PR: the app starts, the core log shows system.info, and killing python.exe gives exactly one restart.
  - Both PRs append to Appendix 3, so whichever merges second gets a rebase-only prompt.
+
+### E-0220 · 2026-12-23 (Asia/Colombo) · T04.3 · FIX-PROMPT (O-1) + OWNER-ACTION (GPU self-test)
+Context: T04.3 Builder handoff, round 1 (AGENT: Antigravity). PR #34 (Guna210/Skald) head 22743ec: 4 commits, 17 files.
+ - Contents: skald_core/cli.py selftest; selftest/selftest.ipynb; CONTRIBUTING.md; a notebook check test; the worker protocol reads peak VRAM via sys.modules torch (no import); the smoke check.py reports cuda; use_cache=False in get_catalog/install_model; setup.sh/.ps1 skip the Node check when SKALD_SKIP_APP=1 (so Colab can bootstrap without Node).
+ - The local CPU Kokoro selftest PASSED for all 7 languages (worst hi 0.2793/0.46); the cpu smoke pack PASSED. manager.py untouched (T03.8 carries still pending).
+ - The owner reported "CI failed".
+Diagnosis (Windows core job log, job 157959043403): 1 failed, 556 passed. FAILED tests/test_cli_selftest.py::test_selftest_packs_cpu_and_cuda_smoke: the pack install was refused, "Pack path exceeds 150 characters on Windows (162 characters)", because the test builds storage under pytest's deep tmp_path. This is the B5 150-character guard working as designed; the TEST is wrong, not the product. The "lockfile(s) out of date" line in the log is the expected output of test_check_mode_lf_normalises_and_detects_drift (ok). Linux core, worker and app are green on both OSes.
+Decision: pre-review fix O-1 (not a Reviewer round):
+ - use test_packs.py's existing short_tmp fixture (core/tests/test_packs.py:183), moved to conftest.py so both test files share it, for every pack-installing CLI test;
+ - no product change and no relaxing of the 150-character guard;
+ - report green CI on both OSes.
+In parallel: the owner's Colab T4 run on branch task/T04.3-selftest-notebook (notebook cell 1 has REPO_URL, BRANCH="master", MODELS=["kokoro"], PACKS=["torch-cu12-smoke"]; set BRANCH to the task branch). O-1 is test-only, so the run stays valid.
+Also open: PR #33 (T06.2) at 6721d07; its handoff has not been pasted yet.
