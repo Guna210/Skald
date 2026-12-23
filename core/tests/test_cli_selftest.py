@@ -434,10 +434,10 @@ def test_selftest_non_bundled_uses_install_model_without_cache(tmp_path: Path) -
     assert captured_kwargs["bundled_path"] == catalog_path
 
 
-def test_selftest_packs_cpu_and_cuda_smoke(tmp_path: Path) -> None:
+def test_selftest_packs_cpu_and_cuda_smoke(short_tmp: Path) -> None:
     # CPU smoke pack passes on CPU.
     cpu_storage, cpu_src, cpu_data, cpu_pm = _make_fake_pack_env(
-        tmp_path / "cpu_pack",
+        short_tmp / "cpu_pack",
         family="torch-cpu-smoke",
         backend="cpu",
         check_code=(
@@ -447,7 +447,7 @@ def test_selftest_packs_cpu_and_cuda_smoke(tmp_path: Path) -> None:
     )
     cpu_report = cli.run_selftest(
         packs=["torch-cpu-smoke"],
-        report_path=tmp_path / "cpu_report" / "report.json",
+        report_path=short_tmp / "cpu_report" / "report.json",
         storage_dir=cpu_storage,
         data_dir=cpu_data,
         packs_source_dir=cpu_src,
@@ -461,7 +461,7 @@ def test_selftest_packs_cpu_and_cuda_smoke(tmp_path: Path) -> None:
 
     # CUDA smoke pack passes when device is cuda:0.
     cu_ok_storage, cu_ok_src, cu_ok_data, cu_ok_pm = _make_fake_pack_env(
-        tmp_path / "cu_ok",
+        short_tmp / "cu_ok",
         family="torch-cu12-smoke",
         backend="cu126",
         check_code=(
@@ -471,7 +471,7 @@ def test_selftest_packs_cpu_and_cuda_smoke(tmp_path: Path) -> None:
     )
     cu_ok_report = cli.run_selftest(
         packs=["torch-cu12-smoke"],
-        report_path=tmp_path / "cu_ok_report" / "report.json",
+        report_path=short_tmp / "cu_ok_report" / "report.json",
         storage_dir=cu_ok_storage,
         data_dir=cu_ok_data,
         packs_source_dir=cu_ok_src,
@@ -485,7 +485,7 @@ def test_selftest_packs_cpu_and_cuda_smoke(tmp_path: Path) -> None:
 
     # CUDA smoke pack FAILS when CUDA is not visible (reports device="cpu").
     cu_fail_storage, cu_fail_src, cu_fail_data, cu_fail_pm = _make_fake_pack_env(
-        tmp_path / "cu_fail",
+        short_tmp / "cu_fail",
         family="torch-cu12-smoke",
         backend="cu126",
         check_code=(
@@ -495,7 +495,7 @@ def test_selftest_packs_cpu_and_cuda_smoke(tmp_path: Path) -> None:
     )
     cu_fail_report = cli.run_selftest(
         packs=["torch-cu12-smoke"],
-        report_path=tmp_path / "cu_fail_report" / "report.json",
+        report_path=short_tmp / "cu_fail_report" / "report.json",
         storage_dir=cu_fail_storage,
         data_dir=cu_fail_data,
         packs_source_dir=cu_fail_src,
@@ -509,7 +509,7 @@ def test_selftest_packs_cpu_and_cuda_smoke(tmp_path: Path) -> None:
     # Missing pack records install failure cleanly.
     miss_report = cli.run_selftest(
         packs=["does-not-exist"],
-        report_path=tmp_path / "miss_report" / "report.json",
+        report_path=short_tmp / "miss_report" / "report.json",
         storage_dir=cpu_storage,
         data_dir=cpu_data,
         packs_source_dir=cpu_src,

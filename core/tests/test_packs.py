@@ -8,7 +8,6 @@ import platform
 import shutil
 import subprocess
 import sys
-import tempfile
 import threading
 import time
 from collections.abc import Iterator
@@ -177,12 +176,6 @@ def job_manager(notifier: _NotifierRecorder) -> Iterator[JobManager]:
         yield jm
     finally:
         jm.shutdown(timeout=3.0)
-
-
-@pytest.fixture
-def short_tmp() -> Iterator[Path]:
-    with tempfile.TemporaryDirectory(prefix="sk_", ignore_cleanup_errors=True) as tmp:
-        yield Path(tmp)
 
 
 def _setup_fake_env(
