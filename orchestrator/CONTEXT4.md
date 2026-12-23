@@ -472,3 +472,17 @@ Also open: PR #33 (T06.2) at 6721d07; its handoff has not been pasted yet.
 
 ### E-0221 · 2026-12-23 (Asia/Colombo) · — · CORRECTION
 E-0219 was skipped by mistake: the entry after E-0218 was numbered E-0220. No entry E-0219 exists; nothing is missing. Numbering continues from E-0221 (same pattern as E-0185/E-0187).
+
+### E-0222 · 2026-12-23 (Asia/Colombo) · T04.3 · GPU-RUN (failed at setup) + FIX-PROMPT (O-2)
+Context: the owner ran selftest.ipynb on Colab (branch task/T04.3-selftest-notebook @ 22743ec). Cell 2 failed: CalledProcessError, `bash scripts/setup.sh` exit status 1. The traceback shows the Colab kernel is /usr/lib/python3.13.
+Diagnosis (from the branch code):
+ - setup.sh requires a Python 3.12.x on PATH (python3.12/python3/python) and exits 1 otherwise. Colab ships only 3.13, so the notebook can't bootstrap.
+ - The notebook runs setup.sh BEFORE fetch_deps.py, although fetch_deps provides our pinned python-build-standalone 3.12.16 (deps.lock "python"), and C3.6 says the notebook fetches the pinned binaries first.
+ - setup.sh's stderr isn't shown in the Colab cell (the subprocess inherits the kernel's fds), so the owner saw only the traceback, not the "Python 3.12.x was not found" message.
+Decision: pre-review fix O-2, combined with O-1:
+ - cell 2 runs `python3 -I scripts/fetch_deps.py` first with the runtime's own Python (fetch_deps is stdlib-only; it must work on 3.13);
+ - then prepend the vendored python's bin dir to PATH in clean_env, so setup.sh finds python3.12, and run setup.sh;
+ - every subprocess in the notebook streams its combined stdout/stderr into the cell (the helper pattern from cell 3);
+ - no Colab-preinstalled torch, no apt/uv python installs, no change to setup.sh's 3.12 requirement;
+ - add a test/check that the notebook calls fetch_deps before setup.sh.
+The owner re-runs Colab after the Builder pushes (O-2 touches the notebook, so the earlier run is void).
