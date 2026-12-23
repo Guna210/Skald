@@ -568,3 +568,16 @@ T06.2 Builder handoff, round 1 (AGENT: Gemini/Antigravity). PR #33 head 6721d07:
  - No new npm dependencies.
 Check: PR #33 is behind master 41e0130 and CONFLICTS in SPEC.md only (the Part D ticks and the Appendix 3 rows from T04.3).
 Decision: rebase-only prompt: keep both sides (master's T04.3 rows, then the T06.2 rows; both ticks); force-with-lease; report. Then a fresh Opus Reviewer, plus the owner's Windows check. The laptop needs core/.venv for the dev core, so the owner steps include scripts/setup.ps1 (Python 3.12 required; if it's missing, the owner tells the Orchestrator before installing anything, C4.1/CLEANUP.md).
+
+### E-0230 · 2026-12-23 (Asia/Colombo) · T06.2 · REVIEW-PROMPT + OWNER-ACTION
+Context: T06.2 rebase report. PR #33 head 1f68d52, which contains master 41e0130; mergeable clean; check-runs 12/12 success.
+Verified:
+ - range-diff: commits 1–2 identical; commit 3 changed only in SPEC.md;
+ - app/ is byte-identical between 6721d07 and 1f68d52;
+ - SPEC: T04.3 and T06.2 both ticked (the T06.2 tick was missing in 6721d07 and was added in the rebase; noted, harmless); +4 Appendix 3 rows.
+Decision:
+ - Reviewer prompt to a fresh Claude Opus (the Builder was Gemini/Antigravity). FOCUS: process lifecycle (crash/restart/60 s rule, shutdown tree-kill on both OSes, no orphan workers), stdout framing, timeouts, env (F1), log rotation, the powerSaveBlocker, the security carries (permissions deny-by-default, webview, block-only redirect/frame navigation), and nothing exposed to the renderer.
+ - The owner's Windows check, in parallel:
+   - in PowerShell: switch to the branch, then scripts/setup.ps1 (needs Python 3.12 as `python` or `py -3.12`; if it's missing, STOP and ask — a global install goes in CLEANUP.md), then dev-env.ps1, then npm --prefix app run dev;
+   - check .cache\devdata\logs\app.log ("core system.info") and core.log;
+   - kill the core python.exe from a second PowerShell (a CIM filter on a CommandLine matching skald_core) → exactly one restart.
