@@ -486,3 +486,10 @@ Decision: pre-review fix O-2, combined with O-1:
  - no Colab-preinstalled torch, no apt/uv python installs, no change to setup.sh's 3.12 requirement;
  - add a test/check that the notebook calls fetch_deps before setup.sh.
 The owner re-runs Colab after the Builder pushes (O-2 touches the notebook, so the earlier run is void).
+
+### E-0223 · 2026-12-23 (Asia/Colombo) · T04.3 · NOTE
+Context: the T04.3 Builder's O-1 report (sent before the Colab failure reached it). PR #34 head 27868cc:
+ - e9fddf4 moves short_tmp unchanged into conftest.py and uses it;
+ - 27868cc fixes a second Windows-only test issue exposed after the path guard passed: the fake vendor python.exe was b"fake", so the venv launcher exited 101; the test now copies/symlinks the real interpreter, like test_packs.py.
+ - Test-only. CI run 51263618021 is all success on both OSes (verified: check-runs on 27868cc all success).
+Owner asked whether to send the O-2 Colab fix now → yes; O-2 (E-0222) is still needed and builds on 27868cc.
