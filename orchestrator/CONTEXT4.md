@@ -547,3 +547,14 @@ Context: T04.3 Builder round-2 handoff. PR #34 head 63298c7: one commit on f66e4
    - R1-8: docstring keys, except Exception.
    - R1-2: deferral row added.
 Decision: round-2 prompt to the SAME Opus Reviewer.
+
+### E-0228 · 2026-12-23 (Asia/Colombo) · T04.3 · VERDICT
+Context: Reviewer (same Opus session) round 2 on PR #34 @63298c7: APPROVED, with 1 Minor + 2 Nits.
+ - core 559 passed, worker 51; selftest kokoro + cpu smoke PASS; the R1-1 probe now fails correctly with not_enough_vram;
+ - mutations: removing use_cache in installer.py or cli.py, or making main() return 0, are each caught;
+ - the notebook is unchanged and reads only unchanged keys; CI 12/12.
+Findings and decisions (all → T04.4, together with the R1-2 prerequisite):
+ - R2-1 [Minor] a cuda-only model (no cpu tier) on a host with NO detected GPU runs on CPU and passes, with no reason. Fix: if (hw.gpus or model.hardware.cpu is None) and device == "cpu" → FAILED, needs_nvidia_gpu; plus a test.
+ - R2-2 [Nit] a dead "torch_cuda" branch (HelloResult has no such field) → call _cuda_from_torch_version directly.
+ - R2-3 [Nit] a failed pack's multi-line reasons go into a report.md table cell → put "failed" in the cell (the reasons are already under Failures).
+Decision: told the owner to merge PR #34 (normal merge; CI green; the GPU self-test passed, E-0225). After the merge: T04.4–T04.7 unlocked; T04.4 has the prerequisites listed in STATE. PR #33 (T06.2) will probably need a rebase (Appendix 3).
