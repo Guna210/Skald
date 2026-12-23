@@ -469,3 +469,6 @@ Decision: pre-review fix O-1 (not a Reviewer round):
  - report green CI on both OSes.
 In parallel: the owner's Colab T4 run on branch task/T04.3-selftest-notebook (notebook cell 1 has REPO_URL, BRANCH="master", MODELS=["kokoro"], PACKS=["torch-cu12-smoke"]; set BRANCH to the task branch). O-1 is test-only, so the run stays valid.
 Also open: PR #33 (T06.2) at 6721d07; its handoff has not been pasted yet.
+
+### E-0221 · 2026-12-23 (Asia/Colombo) · — · CORRECTION
+E-0219 was skipped by mistake: the entry after E-0218 was numbered E-0220. No entry E-0219 exists; nothing is missing. Numbering continues from E-0221 (same pattern as E-0185/E-0187).
