@@ -629,3 +629,14 @@ Findings and decisions:
  - R1-7 [Nit] the old process group isn't reaped after a crash → FIX: on an unexpected exit, kill the old tree (POSIX kill(-oldPid); Windows taskkill /T on the old pid, best effort).
  - NOTE → T06.4+: deny-all permission checks block navigator.clipboard.writeText; a copy button needs an explicit, narrow exception.
 After the fix: a short owner Windows re-check (dev run → system.info; end the core → one restart; again within 60 s → "staying down"; close the app → no skald_core python.exe left). Round 2 → the same Opus Reviewer.
+
+### E-0235 · 2026-12-24 (Asia/Colombo) · T06.2 · REVIEW-PROMPT (round 2) + OWNER-ACTION (Windows re-check)
+Context: T06.2 Builder round-2 handoff. PR #33 head 0b0627a: one commit on 1f68d52, 7 files (+680/−201); contains master 41e0130; mergeable clean; check-runs 12/12 success (verified). 54 tests.
+ - The Orchestrator read navigation.ts on the branch: setWindowOpenHandler is the only openExternal caller (via openAllowedExternalUrl); will-navigate, will-frame-navigate and will-redirect go to blockExternalNavigation.
+ - Builder additions:
+   - exported attachBeforeQuitShutdown, LineFramer and DEFAULT_TASKKILL_TIMEOUT_MS;
+   - core.crashed is emitted before the restart spawn;
+   - taskkill exit 128 / ESRCH count as success; termination that can't be confirmed → state "failed" with lastError.
+Decision:
+ - round-2 prompt to the SAME Opus Reviewer;
+ - owner Windows re-check in parallel: git pull the branch (normal push); dev run; app.log system.info; end the core → "restarting once"; again within 60 s → "staying down"; restart the app, close the window → no skald_core python.exe.
