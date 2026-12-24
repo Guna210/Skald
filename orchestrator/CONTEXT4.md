@@ -664,3 +664,10 @@ Decision:
 ### E-0238 · 2026-12-24 (Asia/Colombo) · T06.2 · DECISION
 Context: the owner chose to merge without step (c) ("if the app ever leaves the engine running, it would show up in later checks right?").
 Decision: confirmed. Merge PR #33 now (normal merge; CI 12/12 on 0b0627a; Reviewer APPROVED E-0236). Carry to the next owner Windows app check (T06.3/T06.4): after closing the app, confirm no skald_core python.exe is left running (the real-Windows taskkill /T path is still unverified).
+
+### E-0239 · 2026-12-24 (Asia/Colombo) · T06.2 · MERGED + NOTE
+Context: Owner: "Merged #33. Can you list me the available tasks". master is now b8d8a36 = "Merge pull request #33 from Guna210/task/T06.2-core-process-manager" (normal merge). T06.2 DONE. No open PRs.
+Available by the Depends-on fields (checked against Part D on master): T04.4, T04.5, T04.6, T04.7, T05.2, T05.3, T06.3, T06.4.
+ - T06.4 has been available since T06.1, but it is gated on the owner's Liquid Glass input (E-0165: phone screenshots + a small glass spike first).
+ - T04.4–T04.6 each need an owner Colab run; T04.7 needs the owner's licence reading (non-commercial).
+Recommendation given: T05.3 + T06.3 in parallel (no owner steps; T05.3 → T05.4 → render path to M1; T06.3 → T06.6 and the T07 screens), then T04.4 (first GPU model) when the owner has time for Colab.

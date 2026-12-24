@@ -1,18 +1,18 @@
 # Orchestrator state — snapshot
 
-Last updated: 2026-12-23 (Asia/Colombo) · last entry: E-0238
+Last updated: 2026-12-23 (Asia/Colombo) · last entry: E-0239
 Current log file: `CONTEXT4.md` (E-0191 onward). Older: `CONTEXT3.md` (E-0118 … E-0190), `CONTEXT2.md` (E-0058 … E-0117), `CONTEXT.md` (E-0001 … E-0057). Grep the older files for history.
 
 ## Where the project is
-- **Phases 0–3 complete:** T00.1–T00.4 (E-0046), T01.1–T01.6 (E-0096), T02.1–T02.8 (E-0172), T03.1–T03.9 (E-0191). Phase 4: T04.1 (#29), T04.2 (#32) merged. Phase 5: T05.1 merged (#31, E-0218). T04.3 merged (#34, E-0229). Phase 6: T06.1 merged (#30, E-0204).
-- `master` at `41e0130` (PR #34 merge). Default branch `master`. Merge method: **normal merge** (E-0021) — never tell the owner to squash.
-- Open PRs: #33 T06.2 — **APPROVED round 2 (E-0236)**; (b) waived, (c) skipped by the owner → merge now (E-0238).
+- **Phases 0–3 complete:** T00.1–T00.4 (E-0046), T01.1–T01.6 (E-0096), T02.1–T02.8 (E-0172), T03.1–T03.9 (E-0191). Phase 4: T04.1 (#29), T04.2 (#32) merged. Phase 5: T05.1 merged (#31, E-0218). T04.3 merged (#34, E-0229). Phase 6: T06.1 (#30), T06.2 (#33, E-0239) merged.
+- `master` at `b8d8a36` (PR #33 merge). Default branch `master`. Merge method: **normal merge** (E-0021) — never tell the owner to squash.
+- Open PRs: none. Nothing in progress.
 - CI: ci.yml (core/worker/app on windows-latest + ubuntu-latest; en-us Kokoro intelligibility every commit), cpu-models.yml "CPU Model Intelligibility" (weekly Mon 05:00 UTC + dispatch; 7 Kokoro languages), catalog.yml (PRs on catalog/** + weekly), slow.yml (weekly + workflow_dispatch; real CPU smoke-pack install).
 - Releases/tags: `deps-v1` (Pre-release, 8 assets, verified E-0036); `deps-v2` (Pre-release, espeak-ng 1.52.0 ×3, verified E-0195). The next mirror tag is deps-v3. Milestones: none yet (M1 after T05.8).
-- Merged PRs: T00.1 #2 · T00.2 #3 · T00.3 #4 · T00.4 #5 · T01.1 #6 · T01.2 #7 · T02.1 #8 · T01.6 #9 · T01.4 #10 · T03.4 #11 · T01.5 #12 · T01.3 #13 · T02.2 #14 · T03.1 #15 · T03.5 #16 · T03.2 #17 · T02.3 #18 · T02.4 #19 · T02.5 #20 · T02.6 #21 · T03.3 #22 · T02.7 #23 · T03.6 #24 · T02.8 #25 · T03.7 #26 · T03.8 #27 · T03.9 #28 · T04.1 #29 · T06.1 #30 · T04.2 #32 · T05.1 #31 · T04.3 #34.
+- Merged PRs: T00.1 #2 · T00.2 #3 · T00.3 #4 · T00.4 #5 · T01.1 #6 · T01.2 #7 · T02.1 #8 · T01.6 #9 · T01.4 #10 · T03.4 #11 · T01.5 #12 · T01.3 #13 · T02.2 #14 · T03.1 #15 · T03.5 #16 · T03.2 #17 · T02.3 #18 · T02.4 #19 · T02.5 #20 · T02.6 #21 · T03.3 #22 · T02.7 #23 · T03.6 #24 · T02.8 #25 · T03.7 #26 · T03.8 #27 · T03.9 #28 · T04.1 #29 · T06.1 #30 · T04.2 #32 · T05.1 #31 · T04.3 #34 · T06.2 #33.
 
 ## Available, not started (prompt only when the owner asks; E-0057)
-- **T04.4** Chatterbox [GPU] (prerequisites below), **T04.5** Qwen3-TTS [GPU] [STRONG MODEL], **T04.6** VoxCPM2 [GPU], **T04.7** non-commercial spike [SPIKE] [STRONG MODEL] [REVIEW] (owner licence reading), **T05.2** voice design (carries T05.1 R2-1/R2-2), **T05.3** voice assignments. T06.2 in progress.
+- **T04.4** Chatterbox [GPU] (prerequisites below; owner Colab), **T04.5** Qwen3-TTS [GPU] [STRONG MODEL], **T04.6** VoxCPM2 [GPU], **T04.7** non-commercial spike [SPIKE] [STRONG MODEL] [REVIEW] (owner licence reading), **T05.2** voice design, **T05.3** voice assignments, **T06.3** typed RPC bridge, **T06.4** UI foundation (gated on the owner's Liquid Glass screenshots + glass spike).
 - Next unlocks: T04.3 ← T04.2 (+T03.8, T03.6, T03.5); T04.4–T04.7 ← T04.3; T05.2/T05.3 ← T05.1; T06.2 ← T06.1 + T01.3; T05.8 needs T04.1.
 
 ## Waiting on the owner
@@ -139,4 +139,4 @@ None. `core/requirements.lock` (B3) → owned by T09.1 (E-0193).
   - fetch_deps.py's redundant except classes (E-0031).
 
 ## Recommended next step
-T06.2: approved; wait for the owner's Windows re-check (b)+(c), then merge. Next tasks on request (E-0057): T04.4–T04.7, T05.2, T05.3.
+Owner picks. Recommended: T05.3 + T06.3 in parallel (no owner steps), then T04.4 when the owner has time for Colab (E-0239). Prompts only on request (E-0057).
