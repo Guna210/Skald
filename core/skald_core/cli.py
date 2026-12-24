@@ -56,7 +56,12 @@ from skald_core.hardware.probe import _find_nvidia_smi, probe_hardware
 from skald_core.jobs.manager import JobManager
 from skald_core.models.bundled import default_bundled_dest_dir, ensure_bundled_revision
 from skald_core.models.installer import submit_model_install
-from skald_core.packs.manager import PackManager, _pack_python_path, build_python_env
+from skald_core.packs.manager import (
+    PackManager,
+    _pack_python_path,
+    build_python_env,
+    resolve_worker_wheel,
+)
 from skald_core.project.store import atomic_write_json
 from skald_core.rpc.server import SkaldError
 from skald_core.schemas import HardwareInfo
@@ -267,10 +272,16 @@ def _run_pack_check(
     print(f"[selftest] Pack: {pack_name}", flush=True)
     accel = "unknown"
     t0 = time.monotonic()
+    custom_check = packs_source_dir / pack_name / "check.py"
+    worker_wheel: Path | None = None
     try:
         accel = _resolve_pack_accel(pack_manager, pack_name, hw)
+        if not custom_check.is_file():
+            worker_wheel = resolve_worker_wheel()
         res = job_runner.run(
-            lambda jm: pack_manager.submit_install(jm, pack_name, accel=accel, worker_wheel=None)
+            lambda jm: pack_manager.submit_install(
+                jm, pack_name, accel=accel, worker_wheel=worker_wheel
+            )
         )
     except Exception as exc:
         install_time_s = round(time.monotonic() - t0, 3)
@@ -462,7 +473,7 @@ def _run_checkpoint(
     else:
         fit = rate_model_fit(model.hardware, hw)
         device = device_from_fit(fit)
-        if hw.gpus and device == "cpu":
+        if (hw.gpus or model.hardware.cpu is None) and device == "cpu":
             cuda_fit = (
                 rate_model_fit(CatalogHardware(cpu=None, cuda=model.hardware.cuda), hw)
                 if fit.reason is None
@@ -565,12 +576,7 @@ def _run_checkpoint(
         load_info = worker_manager.load(target)
         raw_torch = load_info.hello.get("torch")
         torch_ver = raw_torch if isinstance(raw_torch, str) and raw_torch else None
-        raw_torch_cuda = load_info.hello.get("torch_cuda")
-        torch_cuda = (
-            raw_torch_cuda
-            if isinstance(raw_torch_cuda, str) and raw_torch_cuda
-            else _cuda_from_torch_version(torch_ver)
-        )
+        torch_cuda = _cuda_from_torch_version(torch_ver)
         record["torch"] = torch_ver
         record["torch_cuda"] = torch_cuda
         meta["adapter"] = load_info.hello.get("adapter")
@@ -684,7 +690,7 @@ def _render_report_md(report: dict[str, Any]) -> str:
 
     for pk in packs:
         torch_col = _fmt_torch_cuda(pk["torch"], pk["torch_cuda"])
-        metric = "ok" if pk["passed"] else "; ".join(pk["failure_reasons"])
+        metric = "ok" if pk["passed"] else "failed"
         status = "PASS" if pk["passed"] else "FAIL"
         lines.append(
             f"| {pk['name']} | pack ({pk['accel']}) | {pk['device'] or '-'} | {torch_col} "

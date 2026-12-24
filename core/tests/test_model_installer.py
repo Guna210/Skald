@@ -1210,6 +1210,13 @@ def test_pack_install_skip_concurrency_and_removal_refcount(
     install_calls: list[tuple[str, str | None, Path | None]] = []
     remove_calls: list[str] = []
 
+    fake_wheel = tmp_path / "skald_worker-0.1.0-py3-none-any.whl"
+    fake_wheel.write_bytes(b"fake-wheel")
+    from skald_core.packs.manager import _file_sha256
+
+    fake_wheel_sha = _file_sha256(fake_wheel)
+    monkeypatch.setattr("skald_core.models.installer.resolve_worker_wheel", lambda: fake_wheel)
+
     def fake_pack_install(
         ctx: Any,
         family: str,
@@ -1234,6 +1241,7 @@ def test_pack_install_skip_concurrency_and_removal_refcount(
             base_python_dir=str(tmp_path / "storage" / "python" / "3.12"),
             python_version="Python 3.12.16",
             uv_version="uv 0.13.8",
+            worker_wheel_sha256=_file_sha256(worker_wheel) if worker_wheel is not None else None,
             created_at="2026-11-26T00:00:00Z",
         )
         (pdir / "pack.json").write_text(meta.model_dump_json(), encoding="utf-8")
@@ -1271,23 +1279,26 @@ def test_pack_install_skip_concurrency_and_removal_refcount(
         with _run_server(_make_file_server({"m.onnx": content})) as base_url:
             _patch_file_urls(monkeypatch, base_url)
 
-            # 1. m1 with CUDA fit installs cu12 pack with worker_wheel=None.
+            # 1. m1 with CUDA fit installs cu12 pack with resolved worker_wheel.
             j1 = submit_model_install(
                 jm, "m1", "cp1", adapters_path=adapters, hardware=cuda_hw, pack_manager=pm
             )
             fin1 = notifier.wait_finished(j1)
             assert fin1["status"] == "succeeded"
-            assert install_calls == [("myengine", "cu12", None)]
+            assert install_calls == [("myengine", "cu12", fake_wheel)]
 
-            # 2. m2 with CPU fit installs cpu pack.
+            # 2. m2 with CPU fit installs cpu pack with resolved worker_wheel.
             j2 = submit_model_install(
                 jm, "m2", "cp1", adapters_path=adapters, hardware=cuda_hw, pack_manager=pm
             )
             fin2 = notifier.wait_finished(j2)
             assert fin2["status"] == "succeeded"
-            assert install_calls == [("myengine", "cu12", None), ("myengine", "cpu", None)]
+            assert install_calls == [
+                ("myengine", "cu12", fake_wheel),
+                ("myengine", "cpu", fake_wheel),
+            ]
 
-            # 3. Re-installing a new revision on m1 skips pack install because cu12 pack exists.
+            # 3. Re-installing a new revision on m1 skips pack install when pack & wheel match.
             shutil.rmtree(models_dir() / "m1" / "cp1" / "r1")
             j1b = submit_model_install(
                 jm, "m1", "cp1", adapters_path=adapters, hardware=cuda_hw, pack_manager=pm
@@ -1295,6 +1306,7 @@ def test_pack_install_skip_concurrency_and_removal_refcount(
             fin1b = notifier.wait_finished(j1b)
             assert fin1b["status"] == "succeeded"
             assert len(install_calls) == 2
+            assert fake_wheel_sha
 
             # 4. Removing m1 does NOT remove pack because m2 still uses myengine.
             jr1 = submit_model_remove(

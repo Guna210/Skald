@@ -714,3 +714,107 @@ def test_selftest_cli_arg_errors(tmp_path: Path, capsys: pytest.CaptureFixture[s
     )
     assert rc == 1
     assert "Unknown model id" in capsys.readouterr().err
+
+
+def test_selftest_r2_prerequisites(short_tmp: Path) -> None:
+    # R2-1: cuda-only model (cpu: null) on a host with NO detected GPU fails with needs_nvidia_gpu.
+    cat_path = _write_synthetic_catalog(short_tmp / "cuda_only.json", has_cuda=True)
+    raw = json.loads(cat_path.read_text(encoding="utf-8"))
+    raw["models"][0]["hardware"]["cpu"] = None
+    cat_path.write_text(json.dumps(raw), encoding="utf-8")
+
+    thresholds_path, passages_dir, text = _write_synthetic_thresholds_and_passages(short_tmp)
+    report_path = short_tmp / "r2_1" / "report.json"
+
+    with WorkerManager() as wm:
+        report = cli.run_selftest(
+            models=["all-gpu"],
+            catalog_path=cat_path,
+            report_path=report_path,
+            thresholds_path=thresholds_path,
+            passages_dir=passages_dir,
+            storage_dir=short_tmp / "storage",
+            data_dir=short_tmp / "data",
+            worker_manager=wm,
+            transcriber=lambda *_args: text,
+            hardware=_cpu_hw(),
+        )
+    assert report["overall_passed"] is False
+    cp = report["checkpoints"][0]
+    assert cp["passed"] is False
+    assert cp["device"] == "cpu"
+    assert cp["fit_reason"] == "needs_nvidia_gpu"
+    assert any("needs_nvidia_gpu" in r for r in cp["failure_reasons"])
+
+    # R2-2: torch_cuda is derived from torch version directly (hello.torch_cuda ignored).
+    cat2 = _write_synthetic_catalog(short_tmp / "r2_2.json", has_cuda=True)
+
+    def _fake_load(_target: Any) -> WorkerLoadInfo:
+        return WorkerLoadInfo(
+            hello={
+                "adapter": "fake",
+                "adapter_version": "0.1.0",
+                "torch": "2.6.0+cu126",
+                "torch_cuda": "99.9",
+            },
+            load={"ok": True, "load_time_s": 0.1, "peak_vram_mb": 100.0},
+            pid=1,
+        )
+
+    def _fake_synth(_target: Any, *, out_path: Path, **_kwargs: Any) -> dict[str, Any]:
+        import numpy as np
+        import soundfile as sf  # type: ignore[import-untyped]
+
+        sr = 24000
+        dur = len(text) / 15.0
+        t = np.arange(int(sr * dur), dtype=np.float32) / float(sr)
+        sf.write(str(out_path), 0.5 * np.sin(2.0 * np.pi * 440.0 * t), sr, subtype="PCM_16")
+        return {"sample_rate": sr, "duration_s": dur, "rtf": 0.1}
+
+    with (
+        WorkerManager() as wm,
+        patch.object(cli, "ensure_bundled_revision", return_value=short_tmp),
+        patch.object(wm, "load", side_effect=_fake_load),
+        patch.object(wm, "synthesize", side_effect=_fake_synth),
+        patch.object(wm, "unload"),
+    ):
+        r2_2_report = cli.run_selftest(
+            models=["fake"],
+            catalog_path=cat2,
+            report_path=short_tmp / "r2_2" / "report.json",
+            thresholds_path=thresholds_path,
+            passages_dir=passages_dir,
+            storage_dir=short_tmp / "storage",
+            data_dir=short_tmp / "data",
+            worker_manager=wm,
+            transcriber=lambda *_args: text,
+            hardware=_gpu_hw(),
+        )
+    assert r2_2_report["checkpoints"][0]["torch_cuda"] == "12.6"
+
+    # R2-3: failed pack summary-table cell shows 'failed', while details stay under ## Failures.
+    cu_fail_storage, cu_fail_src, cu_fail_data, cu_fail_pm = _make_fake_pack_env(
+        short_tmp / "r2_3",
+        family="torch-cu12-smoke",
+        backend="cu126",
+        check_code=(
+            'import json\nprint(json.dumps({"adapter": "torch-cu12-smoke", '
+            '"torch": "2.14.1+cu126", "cuda": "12.6", "device": "cpu"}))\n'
+        ),
+    )
+    r2_3_path = short_tmp / "r2_3_report" / "report.json"
+    cli.run_selftest(
+        packs=["torch-cu12-smoke"],
+        report_path=r2_3_path,
+        storage_dir=cu_fail_storage,
+        data_dir=cu_fail_data,
+        packs_source_dir=cu_fail_src,
+        pack_manager=cu_fail_pm,
+        hardware=_gpu_hw(),
+    )
+    md = r2_3_path.with_suffix(".md").read_text(encoding="utf-8")
+    summary_line = next(line for line in md.splitlines() if line.startswith("| torch-cu12-smoke |"))
+    assert "| failed | - | FAIL |" in summary_line
+    assert "CUDA is not visible" not in summary_line
+    failures_section = md.split("## Failures", 1)[1]
+    assert "CUDA is not visible" in failures_section

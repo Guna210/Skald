@@ -12,6 +12,7 @@ from skald_core.packs.manager import (
     build_python_env,
     build_uv_env,
     parse_lockfile,
+    resolve_worker_wheel,
 )
 
 __all__ = [
@@ -26,4 +27,5 @@ __all__ = [
     "build_python_env",
     "build_uv_env",
     "parse_lockfile",
+    "resolve_worker_wheel",
 ]
