@@ -671,3 +671,25 @@ Available by the Depends-on fields (checked against Part D on master): T04.4, T0
  - T06.4 has been available since T06.1, but it is gated on the owner's Liquid Glass input (E-0165: phone screenshots + a small glass spike first).
  - T04.4–T04.6 each need an owner Colab run; T04.7 needs the owner's licence reading (non-commercial).
 Recommendation given: T05.3 + T06.3 in parallel (no owner steps; T05.3 → T05.4 → render path to M1; T06.3 → T06.6 and the T07 screens), then T04.4 (first GPU model) when the owner has time for Colab.
+
+### E-0240 · 2026-12-24 (Asia/Colombo) · T04.4 + T04.5 · TASK-ASSIGNED
+Context: Owner: "gimme T04.4 and T04.5 I'll give T04.5 to Opus." master b8d8a36; no open PRs; catalog has only kokoro; make_locks PYTORCH_INDEX_ALLOWLIST = {torch, triton}; the catalog schema has no shared-file concept.
+Builders and Reviewers:
+ - T04.4: Builder non-Opus (Antigravity) → Reviewer a fresh Opus.
+ - T04.5: Builder Opus (the owner's choice; [STRONG MODEL]) → Reviewer must NOT be Opus → a fresh Claude on a different model (Fable if the owner has it, else Sonnet).
+ - Owner reminder (E-0069): a non-Claude Builder's cloud environment needs download.pytorch.org, download-r2.pytorch.org and huggingface.co reachable; Claude cloud sessions already reached PyTorch during T03.4.
+Decisions in the prompts (the Builders record them in Appendix 3):
+ - COORDINATION:
+   - T04.4 owns the T04.3 R1-2 prerequisite (worker wheel → model packs; the selftest uses the same path) plus T04.3 R2-1/R2-2/R2-3, as its FIRST commits;
+   - T04.5 must NOT implement them. T04.5's Colab run waits until T04.4's PR has merged and T04.5 has rebased onto it;
+   - T04.4 owns any make_locks allowlist change (e.g. torchaudio, with a justification). If T04.5 also needs one, it makes the identical change and expects a rebase;
+   - both add catalog entries, CHANGELOG lines, thresholds and Appendix 3 rows, so the second to merge gets a rebase prompt.
+ - THRESHOLDS for GPU checkpoints:
+   - commit entries flagged `"provisional": true` with no max_error_rate;
+   - the selftest shows such rows as PROVISIONAL (measured, not passed), and the overall result says "PROVISIONAL — thresholds pending";
+   - after the owner's first Colab run, the Orchestrator approves real values (first run + margin, C3.5, the E-0207 formula; N=5 seeds on Colab if time allows, otherwise N=3) and the Builder records them in a fix round;
+   - CPU checkpoints (Chatterbox Nano) are measured by the Builder itself, N=5.
+ - LANGUAGES: V4 runs only where selftest/passages exist (en-us, en-gb, es, fr, hi, it, pt-br ∩ the model's languages); the other supported languages are listed as "not yet verified" in the model card; no new passages in these tasks.
+ - D13: prefer safetensors; any .pt/.pth/.bin pickle needs weights_only=True and an approved exception (ask first).
+ - Upstream reality check: if a checkpoint, parameter or package named in SPEC doesn't exist upstream as described (e.g. Chatterbox Multilingual V3 / t3_model="v3", Nano; the Qwen3-TTS checkpoint names), STOP and ask with what exists.
+ - T04.5: if the catalog can't express the shared Qwen3-TTS-Tokenizer-12Hz without duplicating its files per checkpoint, STOP and ask with options (a schema change is a catalog decision). Use the CPU lock only if 0.6B on CPU is measured usable (RTF ≤ about 3); otherwise CUDA-only, recorded. T4 has no bf16, so dtype auto → float16 on T4; verify Qwen is stable in fp16, else record the fallback.
