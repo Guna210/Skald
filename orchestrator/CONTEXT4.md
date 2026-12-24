@@ -654,3 +654,9 @@ Findings and decisions:
  - R2-3 [Nit] the R1-7 reap on win32 can't find the orphans of an exited PID, with a tiny PID-reuse risk → CARRY to the next task touching core.ts (T06.3): skip the reap on win32.
  - R2-4 [Nit] core.crashed is emitted before spawnChild(); a listener calling shutdown() would still be followed by a spawn → CARRY to T06.3: guard with `if (restarting && !this.shuttingDown)`.
 Merge waits on the owner's Windows re-check (b) "staying down" and (c) no core left after quit.
+
+### E-0237 · 2026-12-24 (Asia/Colombo) · T06.2 · DECISION
+Context: Owner asked whether the rest of the Windows re-check is needed.
+Decision:
+ - Step (b) ("staying down" after 2 kills within 60 s) is WAIVED. It is OS-independent timer logic, covered by tests that run on windows-latest CI; the Windows-specific part (detecting a killed core and restarting) was already proven on the laptop twice (05:30, 07:20 and 07:22 restarts).
+ - Step (c) (no skald_core python.exe left after a normal quit) is RECOMMENDED, about 1 minute: the Windows taskkill /T tree kill is mocked in CI and has never run on a real Windows machine. If the owner skips it, merge is still acceptable, and any leftover-process problem would surface in later manual app checks (T06.3/T06.4); the Orchestrator accepts that risk.
