@@ -1,0 +1,9 @@
+# skald-backends: cu126
+# CUDA only: 0.6B CustomVoice on CPU measured RTF 6.2-7.0 (docs/models/qwen3.md).
+qwen-tts==0.1.1
+torch==2.14.1
+torchaudio==2.11.0
+# skald_worker's own dependencies (SPEC B5 step 3).
+pydantic==2.14.3
+numpy==2.5.4
+soundfile==0.14.0

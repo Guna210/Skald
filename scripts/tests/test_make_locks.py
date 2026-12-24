@@ -29,13 +29,17 @@ torch==2.14.1+cpu \\
 
 
 class TestMakeLocks(unittest.TestCase):
-    def test_valid_lock_passes_and_triton_allowed(self) -> None:
+    def test_valid_lock_passes_with_allowlisted_packages(self) -> None:
         cu_body = (
             _VALID_CPU_LOCK_BODY
             + """\
 triton==3.2.0 \\
     --hash=sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
     # via torch
+    # from https://download.pytorch.org/whl/cu126
+torchaudio==2.11.0+cu126 \\
+    --hash=sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd
+    # via qwen-tts
     # from https://download.pytorch.org/whl/cu126
 """
         )
