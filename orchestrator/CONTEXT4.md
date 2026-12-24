@@ -600,3 +600,9 @@ Decision: NO global Python 3.12 install. Use the project's own pinned python-bui
  - later sessions don't need it on PATH (dev-env and the app use core\.venv).
 Python 3.14 stays untouched, and nothing new is installed outside the project, so CLEANUP.md is unchanged. E-0231's install request is withdrawn.
 Follow-up idea (not now): setup.ps1/setup.sh could fall back to vendor\python automatically → candidate small chore; record it if it comes up again.
+
+### E-0233 · 2026-12-24 (Asia/Colombo) · T06.2 · OWNER-ACTION (Windows check, mostly passed)
+Context: the owner ran the T06.2 Windows check on the laptop (after bootstrapping core\.venv with the vendored 3.12.16, E-0232):
+ - app.log line 1, 05:29:04Z: `core system.info: {"core":"0.1.0","python":"3.12.16","lxml":"6.1.3","pydantic":"2.14.3","numpy":"2.5.4","ffmpeg":"ffmpeg version n9.0.2-57-gd838f9f9ae-20261112 …"}`, so the acceptance "system.info from main returns versions" is MET on Windows.
+ - After the owner force-killed the core python.exe (CIM filter on skald_core): app.log line 3, 05:30:26Z: `[ERROR] core.crashed: core exited with code 4294967295 (restarting once)`. (4294967295 = Stop-Process -Force exit code -1 as unsigned; expected.)
+Pending: confirm the restarted core is actually running (a skald_core python.exe present again / a second "server started" in core.log). One command was asked of the owner. Then the owner closes the app and switches back to master.
