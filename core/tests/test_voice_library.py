@@ -703,6 +703,64 @@ def test_clone_respects_custom_adapter_clone_reference_and_rejects_non_clone(
         wm.shutdown()
 
 
+def test_checkpoint_capabilities_limit_voices(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A family whose checkpoints differ: `voices` has presets only, `base` clones only."""
+    data_dir = tmp_path / "userdata"
+    storage_dir = tmp_path / "storage"
+    cache_path = _write_fake_catalog(data_dir)
+    payload = json.loads(cache_path.read_text(encoding="utf-8"))
+    template = payload["models"][0]["checkpoints"][0]
+    payload["models"][0]["checkpoints"] = [
+        {**template, "id": "voices", "capabilities": ["presets"]},
+        {**template, "id": "base", "capabilities": ["clone"]},
+    ]
+    cache_path.write_text(json.dumps(payload), encoding="utf-8")
+    for checkpoint_id in ("voices", "base"):
+        _mark_installed(storage_dir, "fake-tts", checkpoint_id)
+    clip = _make_sine_wav(tmp_path / "clip.wav", sample_rate=24000)
+
+    wm = WorkerManager()
+    lib = VoiceLibrary(
+        worker_manager=wm,
+        data_dir=data_dir,
+        storage_dir=storage_dir,
+        adapter_versions={"fake": "0.1.0"},
+    )
+    specs: dict[str, tuple[dict[str, Any], bool | None]] = {
+        "voices": ({"kind": "clone", "reference_wav": str(clip)}, True),
+        "base": ({"kind": "preset", "id": "narrator"}, None),
+    }
+    try:
+        for checkpoint_id, (spec, consent) in specs.items():
+            with pytest.raises(SkaldError) as exc_info:
+                lib.create_voice(
+                    name="Refused",
+                    model_id="fake-tts",
+                    checkpoint_id=checkpoint_id,
+                    spec=spec,  # type: ignore[arg-type]
+                    consent=consent,
+                )
+            assert exc_info.value.code == INVALID_PARAMS
+            assert exc_info.value.details[0]["loc"] == ["checkpoint_id"]
+
+        loaded: list[str] = []
+        real_load = wm.load
+
+        def _recording_load(target: Any, **kwargs: Any) -> Any:
+            loaded.append(target.checkpoint_id)
+            return real_load(target, **kwargs)
+
+        monkeypatch.setattr(wm, "load", _recording_load)
+        presets = lib.list_voices().presets
+        assert presets
+        assert {p.checkpoint_id for p in presets} == {"voices"}
+        assert loaded == ["voices"]
+    finally:
+        wm.shutdown()
+
+
 def test_consent_required_for_clone(
     rpc_env: tuple[RpcServer, JobManager, WorkerManager, _RecordingNotifier, Path, Path],
     tmp_path: Path,
