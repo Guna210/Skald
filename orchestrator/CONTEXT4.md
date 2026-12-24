@@ -709,3 +709,30 @@ Decisions:
    - torchaudio added to the make_locks allowlist (identical to T04.4's change if it makes one);
    - deterministic_cpu False for a CUDA-only adapter (the CPU equality on 0.6B was noted only).
  - Licences: soxr (LGPL-2.1+) in the pack is acceptable (the pack is installed by the user's machine from PyPI; never shipped by us). The `sox` wrapper looks for a SoX binary: it must not be required, and any import warning must go to stderr/log, never stdout. List the CUDA/Windows-only packages before handoff.
+
+### E-0242 · 2026-12-24 (Asia/Colombo) · T04.4 · QUESTION + ANSWER + DECISION (D2 amendment)
+Context: T04.4 Builder Q1–Q5 (blocked), which arrived before the E-0241 addendum could be pasted. Hosts reachable (PyTorch ×2, HF, PyPI).
+ - Upstream facts:
+   - PyPI chatterbox-tts 0.1.7 (MIT; = commit 59bc590b3c) has NO t3_model="v3" and NO nano;
+   - GitHub master ab55923c27 has both (PR #516 v3, PR #542 nano), is unreleased and pins resemble-perth by git URL;
+   - BOTH list pykakasi==2.3.0 (GPL-3.0-or-later; lazily imported only for ja) and gradio as hard dependencies;
+   - HF repos are MIT and ungated: ResembleAI/chatterbox @5bb1f6ee, -turbo @749d1c1a, -nano @71ccd1d0;
+   - MTL from_local loads ve.pt / s3gen.pt with weights_only=True (safetensors copies exist), and Cangjie5_TC.json is fetched with hf_hub_download even offline;
+   - Turbo/Nano ignore exaggeration/cfg_weight (with a warning).
+Decisions:
+ - Q1 → (a) MIRROR. Vendor resemble-ai/chatterbox src/chatterbox at the pinned commit ab55923c27 under worker/skald_worker/_vendor/chatterbox/ (MIT LICENSE + attribution; imported lazily only by adapters/chatterbox.py), byte-identical except the listed patches, with a PATCHES.md and a small re-sync/verify script that diffs it against the upstream commit. Pin its permissive binary-wheel deps in packs/chatterbox/requirements.in; omit pykakasi (GPL) and gradio (unused). A dependency check rejects pykakasi in the pack.
+   - D2 AMENDMENT (Orchestrator authority): "Where an official package violates D10 or lacks the needed released version, its permissive (MIT/BSD/Apache) upstream source may be mirrored verbatim at a pinned commit, with attribution, minimal listed patches and a verify script. Mirroring is not reimplementing; the model graph is never rewritten." Recorded in D2 + Appendix 3 by T04.4.
+   - Rejected: (b), because it loses V3 + Nano (D8) and still pulls GPL; (c), because it is indefinite.
+ - Q2 → (a). Minimal patches:
+   (1) MTL loads ve.safetensors + s3gen.safetensors (matching upstream's s3gen choice, not s3gen_v3). The Builder must first VERIFY once that each .safetensors holds the same tensors as its .pt (load both, compare the state dicts) and record that → zero pickle files in the catalog;
+   (2) Cangjie5_TC.json is read from the local model dir when present (it is pinned in the catalog), with no network at runtime.
+ - Q3 → (a) and MERGED with the E-0241 addendum. T04.4 owns:
+   - optional checkpoint-level `hardware` AND `languages` (defaulting to the model's);
+   - cuda.min_vram_gb null = not measured (fit skips only the VRAM test; --release rejects);
+   - fit/installer/cli (including R2-1) resolve effective checkpoint hardware;
+   - re-export catalog.schema.json; schema_version stays 1 (pre-release).
+   - Nano: cpu tier only (cuda null); V3/Turbo: cuda only (cpu null).
+ - Q4 → (a). The params schema keeps exaggeration (0.5, 0–2) and cfg_weight (0.5, 0–1). Pass them to MTL V3; for Turbo/Nano pass 0.0 when left at defaults, and surface a warning only if the caller set non-default values. Documented in the card. (The T04.5 per-checkpoint capabilities may refine this later.)
+ - Q5a → (a): omit ja from V3's advertised languages (no GPL pykakasi); 22 languages, with the reason in the card (as G-K4).
+ - Q5b → (b), per E-0241: reference_cps null on provisional rows; the duration-ratio check reports "n/a (provisional)"; silence/clipping/NaN QC still run. Not 15.0 (a guess could false-fail and isn't a measurement).
+Owner informed in plain terms.
