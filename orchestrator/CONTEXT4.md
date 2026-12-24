@@ -660,3 +660,7 @@ Context: Owner asked whether the rest of the Windows re-check is needed.
 Decision:
  - Step (b) ("staying down" after 2 kills within 60 s) is WAIVED. It is OS-independent timer logic, covered by tests that run on windows-latest CI; the Windows-specific part (detecting a killed core and restarting) was already proven on the laptop twice (05:30, 07:20 and 07:22 restarts).
  - Step (c) (no skald_core python.exe left after a normal quit) is RECOMMENDED, about 1 minute: the Windows taskkill /T tree kill is mocked in CI and has never run on a real Windows machine. If the owner skips it, merge is still acceptable, and any leftover-process problem would surface in later manual app checks (T06.3/T06.4); the Orchestrator accepts that risk.
+
+### E-0238 · 2026-12-24 (Asia/Colombo) · T06.2 · DECISION
+Context: the owner chose to merge without step (c) ("if the app ever leaves the engine running, it would show up in later checks right?").
+Decision: confirmed. Merge PR #33 now (normal merge; CI 12/12 on 0b0627a; Reviewer APPROVED E-0236). Carry to the next owner Windows app check (T06.3/T06.4): after closing the app, confirm no skald_core python.exe is left running (the real-Windows taskkill /T path is still unverified).

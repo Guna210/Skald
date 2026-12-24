@@ -1,12 +1,12 @@
 # Orchestrator state — snapshot
 
-Last updated: 2026-12-23 (Asia/Colombo) · last entry: E-0237
+Last updated: 2026-12-23 (Asia/Colombo) · last entry: E-0238
 Current log file: `CONTEXT4.md` (E-0191 onward). Older: `CONTEXT3.md` (E-0118 … E-0190), `CONTEXT2.md` (E-0058 … E-0117), `CONTEXT.md` (E-0001 … E-0057). Grep the older files for history.
 
 ## Where the project is
 - **Phases 0–3 complete:** T00.1–T00.4 (E-0046), T01.1–T01.6 (E-0096), T02.1–T02.8 (E-0172), T03.1–T03.9 (E-0191). Phase 4: T04.1 (#29), T04.2 (#32) merged. Phase 5: T05.1 merged (#31, E-0218). T04.3 merged (#34, E-0229). Phase 6: T06.1 merged (#30, E-0204).
 - `master` at `41e0130` (PR #34 merge). Default branch `master`. Merge method: **normal merge** (E-0021) — never tell the owner to squash.
-- Open PRs: #33 T06.2 — **APPROVED round 2 (E-0236)**; (b) waived; (c) no core left after quit recommended but optional (E-0237); merge when the owner is ready.
+- Open PRs: #33 T06.2 — **APPROVED round 2 (E-0236)**; (b) waived, (c) skipped by the owner → merge now (E-0238).
 - CI: ci.yml (core/worker/app on windows-latest + ubuntu-latest; en-us Kokoro intelligibility every commit), cpu-models.yml "CPU Model Intelligibility" (weekly Mon 05:00 UTC + dispatch; 7 Kokoro languages), catalog.yml (PRs on catalog/** + weekly), slow.yml (weekly + workflow_dispatch; real CPU smoke-pack install).
 - Releases/tags: `deps-v1` (Pre-release, 8 assets, verified E-0036); `deps-v2` (Pre-release, espeak-ng 1.52.0 ×3, verified E-0195). The next mirror tag is deps-v3. Milestones: none yet (M1 after T05.8).
 - Merged PRs: T00.1 #2 · T00.2 #3 · T00.3 #4 · T00.4 #5 · T01.1 #6 · T01.2 #7 · T02.1 #8 · T01.6 #9 · T01.4 #10 · T03.4 #11 · T01.5 #12 · T01.3 #13 · T02.2 #14 · T03.1 #15 · T03.5 #16 · T03.2 #17 · T02.3 #18 · T02.4 #19 · T02.5 #20 · T02.6 #21 · T03.3 #22 · T02.7 #23 · T03.6 #24 · T02.8 #25 · T03.7 #26 · T03.8 #27 · T03.9 #28 · T04.1 #29 · T06.1 #30 · T04.2 #32 · T05.1 #31 · T04.3 #34.
@@ -103,6 +103,7 @@ None. `core/requirements.lock` (B3) → owned by T09.1 (E-0193).
   - `npm ci` will run inside the core/worker CI jobs once app/package-lock.json exists (E-0041).
 - **T06.2:** navigation: only top-level user navigation and window.open may call openExternal; will-redirect and subframe will-frame-navigate are block-only (an openAllowed flag); Electron 45 sends script-driven main-frame navigations through will-frame-navigate (main=true), so decide and test that case (T06.1 R2-1, E-0203). setPermissionRequestHandler deny-by-default + a will-attach-webview block (T06.1 R1-5, E-0201). core.ts passes SKALD_STORAGE_DIR only when the user chose a storage folder (F1, E-0071); it passes SKALD_DATA_DIR (userData) (E-0119).
 - **T06.4+:** external links must use target="_blank" / window.open (a shared ExternalLink component); in-window navigation is always blocked (E-0234). A clipboard "copy" button needs an explicit narrow permission exception (deny-all blocks clipboard.writeText).
+- **Next owner Windows app check (T06.3/T06.4):** after closing the app, confirm no skald_core python.exe remains (the real-Windows taskkill /T is unverified; E-0238).
 - **T06.3 (E-0236):** core.ts — skip the R1-7 crash-reap on win32 (R2-3); guard the restart with `if (restarting && !this.shuttingDown)` (R2-4).
 - **T06.3:** regenerate the schema/TS types for T05.1's VoiceProfile changes (calibration, consent, reference_sha256) and the new Voice*Result models (E-0214). ipcMain handlers check event.senderFrame / origin, with the pattern set once for real RPC (T06.1 R1-4, E-0201). ProjectManifest allows extra keys; the UI ignores unknown keys and never sends them back modified (E-0088).
 - **T06.x / T07.1:** a book.import job writes to the project root captured at submit; switching projects mid-import still lands the book in the old project (E-0159).
