@@ -589,3 +589,14 @@ Decision: ask the owner to install Python 3.12 — the global prerequisite alrea
  - Then a NEW PowerShell window (so PATH updates), `python --version` = 3.12.10, and re-run setup.ps1 and the rest of the E-0230 steps.
  - The core venv gets 3.12.10 on the laptop; the frozen/packaged app later uses the bundled 3.12.16 (no impact).
 Waiting on the owner's go-ahead and result.
+
+### E-0232 · 2026-12-24 (Asia/Colombo) · T06.2 · DECISION (supersedes E-0231)
+Context: before installing anything, the owner reported `python --version` = Python 3.14.4 already on the laptop and asked whether that works.
+Answer: no for the core venv. core/pyproject requires >=3.12,<3.13, and the pinned wheels (onnxruntime, spaCy stack, etc.) and the packs target 3.12.
+Decision: NO global Python 3.12 install. Use the project's own pinned python-build-standalone 3.12.16 instead, exactly as the Colab fix did (E-0222):
+ - `python -I scripts\fetch_deps.py` (runs on 3.14; stdlib only) puts it in vendor\python\win64\python.exe;
+ - prepend that folder to PATH for that PowerShell window only;
+ - run setup.ps1, which then finds python 3.12 and builds core\.venv;
+ - later sessions don't need it on PATH (dev-env and the app use core\.venv).
+Python 3.14 stays untouched, and nothing new is installed outside the project, so CLEANUP.md is unchanged. E-0231's install request is withdrawn.
+Follow-up idea (not now): setup.ps1/setup.sh could fall back to vendor\python automatically → candidate small chore; record it if it comes up again.
