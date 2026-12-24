@@ -286,6 +286,9 @@ def annotate_catalog(
                 AnnotatedCatalogCheckpoint(
                     id=cp.id,
                     max_chars=cp.max_chars,
+                    capabilities=(
+                        model.capabilities if cp.capabilities is None else cp.capabilities
+                    ),
                     default_revision=cp.default_revision,
                     revisions=annotated_revs,
                     compatible=default_compat,

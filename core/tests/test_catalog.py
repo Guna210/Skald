@@ -151,6 +151,12 @@ def _make_catalog(models: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
+def _undeclared_checkpoint_capability() -> dict[str, Any]:
+    model = _make_model("m0")
+    model["checkpoints"][0]["capabilities"] = ["presets", "clone"]
+    return _make_catalog([model])
+
+
 def _write_adapters(tmp_path: Path, versions: dict[str, str]) -> Path:
     adapters_file = tmp_path / "adapters" / "__init__.py"
     adapters_file.parent.mkdir(parents=True, exist_ok=True)
@@ -411,6 +417,14 @@ def _mutate_pickle_blank_exception() -> dict[str, Any]:
             ["m0"],
             False,
             "default_revision",
+        ),
+        (
+            "undeclared_checkpoint_capability",
+            _undeclared_checkpoint_capability,
+            {"kokoro": "1.0.0"},
+            ["m0"],
+            False,
+            "does not declare",
         ),
         (
             "pickle_without_exception",

@@ -509,6 +509,7 @@ class AnnotatedCatalogCheckpoint(BaseModel):
 
     id: str
     max_chars: int
+    capabilities: list[str]
     default_revision: str
     revisions: list[AnnotatedCatalogRevision]
     compatible: bool
