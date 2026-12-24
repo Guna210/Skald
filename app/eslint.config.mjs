@@ -11,7 +11,11 @@ export default defineConfig(
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {
-    files: ['src/main/**/*.{ts,tsx}', 'src/preload/**/*.{ts,tsx}', '*.config.{ts,mts,js,mjs}'],
+    files: [
+      'src/main/**/*.{ts,tsx,js,mjs}',
+      'src/preload/**/*.{ts,tsx}',
+      '*.config.{ts,mts,js,mjs}'
+    ],
     languageOptions: {
       globals: globals.node
     }

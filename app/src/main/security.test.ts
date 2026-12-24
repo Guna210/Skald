@@ -18,6 +18,7 @@ import {
   isAllowedNavigationUrl,
   type GuardedWebContents
 } from './navigation'
+import { applySessionPermissionHandlers, type PermissionSession } from './permissions'
 
 describe('Content-Security-Policy', () => {
   it('builds a strict self policy in production with documented exceptions', () => {
@@ -171,12 +172,13 @@ describe('navigation and new-window guards', () => {
     expect(isAllowedNavigationUrl('data:text/html,hi', scope)).toBe(false)
   })
 
-  it('denies all new windows and guards will-navigate, will-frame-navigate, and will-redirect', async () => {
+  it('blocks all in-window navigations (modeling Electron 45 ordering) and opens external URLs only via window.open', async () => {
     let windowOpenHandler: ((details: HandlerDetails) => { action: 'deny' | 'allow' }) | undefined
     const listeners: {
       'will-navigate'?: (details: Event<WebContentsWillNavigateEventParams>) => void
       'will-frame-navigate'?: (details: Event<WebContentsWillFrameNavigateEventParams>) => void
       'will-redirect'?: (details: Event<WebContentsWillRedirectEventParams>) => void
+      'will-attach-webview'?: (event: Event) => void
     } = {}
 
     const fakeContents: GuardedWebContents = {
@@ -196,25 +198,98 @@ describe('navigation and new-window guards', () => {
       openExternal
     )
 
+    // window.open / target="_blank": allowlisted https opens once (still returning deny).
     expect(
       windowOpenHandler?.({ url: 'https://github.com/Guna210/Skald' } as HandlerDetails)
     ).toEqual({ action: 'deny' })
-    expect(
-      windowOpenHandler?.({ url: 'https://github.com.evil.example' } as HandlerDetails)
-    ).toEqual({ action: 'deny' })
-
     await vi.waitFor(() => {
       expect(openExternal).toHaveBeenCalledTimes(1)
     })
     expect(openExternal).toHaveBeenLastCalledWith('https://github.com/Guna210/Skald')
     openExternal.mockClear()
 
-    for (const eventName of ['will-navigate', 'will-frame-navigate', 'will-redirect'] as const) {
-      const handler = listeners[eventName]
-      expect(handler, `${eventName} handler should be registered`).toBeDefined()
+    // Non-allowlisted, http, and look-alike URLs return deny and never call openExternal.
+    for (const badUrl of [
+      'https://example.com',
+      'http://github.com/Guna210/Skald',
+      'https://github.com.evil.example/Skald',
+      'https://evil-github.com/Skald',
+      'https://github.com@evil.example'
+    ]) {
+      expect(windowOpenHandler?.({ url: badUrl } as HandlerDetails)).toEqual({ action: 'deny' })
+    }
+    await Promise.resolve()
+    expect(openExternal).not.toHaveBeenCalled()
 
+    // Electron 45 ordering: will-frame-navigate fires before will-navigate; preventing it
+    // suppresses will-navigate for the main frame.
+    const dispatchNavigation = (
+      url: string,
+      isMainFrame: boolean
+    ): {
+      framePrevented: boolean
+      navFired: boolean
+      navPrevented: boolean
+    } => {
+      let framePrevented = false
+      listeners['will-frame-navigate']?.({
+        url,
+        isSameDocument: false,
+        isMainFrame,
+        frame: null,
+        initiator: null,
+        preventDefault: () => {
+          framePrevented = true
+        },
+        get defaultPrevented() {
+          return framePrevented
+        }
+      } as never)
+
+      let navFired = false
+      let navPrevented = false
+      if (isMainFrame && !framePrevented) {
+        navFired = true
+        listeners['will-navigate']?.({
+          url,
+          isSameDocument: false,
+          isMainFrame: true,
+          frame: null,
+          initiator: null,
+          preventDefault: () => {
+            navPrevented = true
+          },
+          get defaultPrevented() {
+            return navPrevented
+          }
+        } as never)
+      }
+      return { framePrevented, navFired, navPrevented }
+    }
+
+    // In-scope main-frame navigation is allowed through both events without opening browser.
+    expect(dispatchNavigation('http://localhost:5173/page', true)).toEqual({
+      framePrevented: false,
+      navFired: true,
+      navPrevented: false
+    })
+
+    // External main-frame and subframe navigations are stopped at will-frame-navigate
+    // (suppressing will-navigate) and never call openExternal.
+    for (const url of ['https://github.com/Guna210/Skald', 'http://github.com/Guna210/Skald']) {
+      for (const isMainFrame of [true, false]) {
+        expect(dispatchNavigation(url, isMainFrame)).toEqual({
+          framePrevented: true,
+          navFired: false,
+          navPrevented: false
+        })
+      }
+    }
+
+    // Even if will-navigate or will-redirect fires directly, external URLs are block-only.
+    for (const eventName of ['will-navigate', 'will-redirect'] as const) {
       const ownPrevent = vi.fn()
-      handler?.({
+      listeners[eventName]?.({
         url: 'http://localhost:5173/page',
         isSameDocument: false,
         isMainFrame: true,
@@ -225,36 +300,67 @@ describe('navigation and new-window guards', () => {
       } as never)
       expect(ownPrevent).not.toHaveBeenCalled()
 
-      const allowedExtPrevent = vi.fn()
-      handler?.({
-        url: 'https://github.com/Guna210/Skald',
-        isSameDocument: false,
-        isMainFrame: true,
-        frame: null,
-        initiator: null,
-        preventDefault: allowedExtPrevent,
-        defaultPrevented: false
-      } as never)
-      expect(allowedExtPrevent).toHaveBeenCalledTimes(1)
-
-      const blockedExtPrevent = vi.fn()
-      handler?.({
-        url: 'http://github.com/Guna210/Skald',
-        isSameDocument: false,
-        isMainFrame: true,
-        frame: null,
-        initiator: null,
-        preventDefault: blockedExtPrevent,
-        defaultPrevented: false
-      } as never)
-      expect(blockedExtPrevent).toHaveBeenCalledTimes(1)
+      for (const url of ['https://github.com/Guna210/Skald', 'http://github.com/Guna210/Skald']) {
+        const extPrevent = vi.fn()
+        listeners[eventName]?.({
+          url,
+          isSameDocument: false,
+          isMainFrame: true,
+          frame: null,
+          initiator: null,
+          preventDefault: extPrevent,
+          defaultPrevented: false
+        } as never)
+        expect(extPrevent).toHaveBeenCalledTimes(1)
+      }
     }
 
-    await vi.waitFor(() => {
-      expect(openExternal).toHaveBeenCalledTimes(3)
-    })
-    for (let i = 1; i <= 3; i += 1) {
-      expect(openExternal).toHaveBeenNthCalledWith(i, 'https://github.com/Guna210/Skald')
+    await Promise.resolve()
+    expect(openExternal).not.toHaveBeenCalled()
+
+    // will-attach-webview must unconditionally preventDefault().
+    const webviewPrevent = vi.fn()
+    expect(listeners['will-attach-webview']).toBeDefined()
+    listeners['will-attach-webview']?.({ preventDefault: webviewPrevent } as never)
+    expect(webviewPrevent).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('session permission handlers', () => {
+  it('denies all permission requests and permission checks by default', () => {
+    const setPermissionRequestHandler = vi.fn<PermissionSession['setPermissionRequestHandler']>()
+    const setPermissionCheckHandler = vi.fn<PermissionSession['setPermissionCheckHandler']>()
+
+    const fakeSession: PermissionSession = {
+      setPermissionRequestHandler,
+      setPermissionCheckHandler
+    }
+
+    applySessionPermissionHandlers(fakeSession)
+
+    expect(setPermissionRequestHandler).toHaveBeenCalledTimes(1)
+    expect(setPermissionCheckHandler).toHaveBeenCalledTimes(1)
+
+    const requestHandler = setPermissionRequestHandler.mock.calls[0]?.[0]
+    const checkHandler = setPermissionCheckHandler.mock.calls[0]?.[0]
+    expect(requestHandler).toBeTypeOf('function')
+    expect(checkHandler).toBeTypeOf('function')
+
+    const permissions = [
+      'media',
+      'geolocation',
+      'notifications',
+      'clipboard-read',
+      'openExternal'
+    ] as const
+
+    for (const permission of permissions) {
+      const callback = vi.fn()
+      requestHandler?.({} as never, permission, callback, {} as never)
+      expect(callback).toHaveBeenCalledTimes(1)
+      expect(callback).toHaveBeenCalledWith(false)
+
+      expect(checkHandler?.(null, permission, 'https://example.com', {} as never)).toBe(false)
     }
   })
 })
