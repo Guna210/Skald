@@ -37,7 +37,16 @@ strict = true
 files = ["skald_worker"]
 
 [[tool.mypy.overrides]]
-module = ["soundfile", "onnxruntime", "misaki", "misaki.*", "spacy", "spacy.*"]
+module = [
+  "soundfile",
+  "onnxruntime",
+  "misaki",
+  "misaki.*",
+  "spacy",
+  "spacy.*",
+  "torch",
+  "qwen_tts",
+]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

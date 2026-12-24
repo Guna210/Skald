@@ -209,6 +209,7 @@ class LoadResponse(BaseModel):
     dtype: str
     load_time_s: float
     peak_vram_mb: float | None = None
+    capabilities: list[Capability]
 
 
 class VoicesResponse(BaseModel):
@@ -282,6 +283,8 @@ class LoadResult:
     device: str
     dtype: str
     peak_vram_mb: float | None = None
+    # Capabilities of this checkpoint; None = every capability the adapter declares.
+    capabilities: tuple[Capability, ...] | None = None
 
 
 @dataclass(frozen=True)
@@ -453,6 +456,7 @@ class WorkerRpcServer:
         self._shutdown = False
         self._loaded = False
         self._loaded_device: str | None = None
+        self._checkpoint_capabilities: tuple[Capability, ...] = adapter.capabilities
         self._methods: dict[
             str,
             tuple[HandlerFn, type[BaseModel] | None, type[BaseModel] | None],
@@ -477,6 +481,17 @@ class WorkerRpcServer:
                 "adapter_unavailable",
                 "No checkpoint is loaded; call worker.load first.",
                 hint="Load a checkpoint before calling this method.",
+            )
+
+    def _require_capability(self, capability: Capability, action: str) -> None:
+        if capability not in self._checkpoint_capabilities:
+            raise WorkerError(
+                "unsupported_format",
+                f"The loaded {self._adapter.name!r} checkpoint does not support {action}.",
+                details={
+                    "capability": capability,
+                    "checkpoint_capabilities": list(self._checkpoint_capabilities),
+                },
             )
 
     def _check_max_chars(self, text: str, field: str) -> None:
@@ -555,6 +570,9 @@ class WorkerRpcServer:
         load_time_s = time.perf_counter() - t0
         self._loaded = True
         self._loaded_device = result.device
+        self._checkpoint_capabilities = (
+            self._adapter.capabilities if result.capabilities is None else result.capabilities
+        )
         peak_vram_mb = (
             result.peak_vram_mb
             if result.peak_vram_mb is not None
@@ -567,6 +585,7 @@ class WorkerRpcServer:
             dtype=result.dtype,
             load_time_s=load_time_s,
             peak_vram_mb=peak_vram_mb,
+            capabilities=list(self._checkpoint_capabilities),
         )
 
     def _handle_voices(self) -> VoicesResponse:
@@ -576,19 +595,6 @@ class WorkerRpcServer:
     def _handle_synthesize(self, params: SynthesizeParams) -> AudioMetricsResponse:
         self._require_loaded()
         self._check_max_chars(params.text, "text")
-
-        required_cap_by_kind: dict[str, Capability] = {
-            "preset": "presets",
-            "blend": "blend",
-            "clone": "clone",
-        }
-        required_cap = required_cap_by_kind[params.voice.kind]
-        if required_cap not in self._adapter.capabilities:
-            raise WorkerError(
-                "unsupported_format",
-                f"Adapter {self._adapter.name!r} does not support {params.voice.kind!r} voices.",
-                details={"voice_kind": params.voice.kind},
-            )
 
         merged_params: dict[str, Any] = {}
         if params.voice.style is not None:
@@ -605,6 +611,15 @@ class WorkerRpcServer:
                 code=INVALID_PARAMS,
             ) from exc
 
+        required_cap_by_kind: dict[str, Capability] = {
+            "preset": "presets",
+            "blend": "blend",
+            "clone": "clone",
+        }
+        self._require_capability(
+            required_cap_by_kind[params.voice.kind], f"{params.voice.kind!r} voices"
+        )
+
         t0 = time.perf_counter()
         audio = self._adapter.synthesize(
             text=params.text,
@@ -618,6 +633,7 @@ class WorkerRpcServer:
     def _handle_design_sample(self, params: DesignSampleParams) -> AudioMetricsResponse:
         self._require_loaded()
         self._check_max_chars(params.sample_text, "sample_text")
+        self._require_capability("design", "voice design")
 
         t0 = time.perf_counter()
         audio = self._adapter.design_sample(
