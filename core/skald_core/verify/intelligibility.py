@@ -146,11 +146,12 @@ class LanguageThreshold(BaseModel):
 
     voice: str = Field(min_length=1)
     metric: MetricName
-    max_error_rate: float = Field(ge=0.0, le=1.0)
+    provisional: bool = False
+    max_error_rate: float | None = Field(default=None, ge=0.0, le=1.0)
     whisper_size: str = Field(min_length=1)
     whisper_repo: str = Field(min_length=3)
     whisper_revision: str
-    reference_cps: float = Field(gt=0.0)
+    reference_cps: float | None = Field(default=None, gt=0.0)
     duration_ratio_min: float = Field(default=MIN_DURATION_RATIO, gt=0.0)
     duration_ratio_max: float = Field(default=MAX_DURATION_RATIO, gt=0.0)
 
@@ -162,9 +163,17 @@ class LanguageThreshold(BaseModel):
         return value
 
     @model_validator(mode="after")
-    def _validate_band(self) -> LanguageThreshold:
+    def _validate_band_and_provisional(self) -> LanguageThreshold:
         if self.duration_ratio_min >= self.duration_ratio_max:
             raise ValueError("duration_ratio_min must be < duration_ratio_max.")
+        if self.provisional:
+            if self.max_error_rate is not None:
+                raise ValueError("Provisional threshold row must not set max_error_rate.")
+        else:
+            if self.max_error_rate is None:
+                raise ValueError("Non-provisional threshold row requires max_error_rate.")
+            if self.reference_cps is None:
+                raise ValueError("Non-provisional threshold row requires reference_cps.")
         return self
 
 
@@ -304,6 +313,7 @@ class PassageEvalResult:
     passed: bool
     failure_reasons: list[str]
     peak_vram_mb: float | None = None
+    provisional: bool = False
 
 
 def load_passages(passages_dir: Path, language: str) -> list[Path]:
@@ -365,6 +375,7 @@ def evaluate_passage(
     duration_ratio_min: float = MIN_DURATION_RATIO,
     duration_ratio_max: float = MAX_DURATION_RATIO,
     out_wav_path: Path | None = None,
+    provisional: bool = False,
 ) -> PassageEvalResult:
     """Synthesize `passage_path` with `target`, run C1.4 QC, transcribe, and compute WER/CER."""
     reference_text = passage_path.read_text(encoding="utf-8").strip()
@@ -513,6 +524,7 @@ def evaluate_passage(
         passed=not failure_reasons,
         failure_reasons=failure_reasons,
         peak_vram_mb=peak_vram_mb,
+        provisional=provisional,
     )
 
 
@@ -619,6 +631,7 @@ def evaluate_checkpoint(
                         max_error_rate=cfg.max_error_rate,
                         duration_ratio_min=cfg.duration_ratio_min,
                         duration_ratio_max=cfg.duration_ratio_max,
+                        provisional=cfg.provisional,
                     )
                 )
     finally:
@@ -668,11 +681,17 @@ def main(argv: list[str] | None = None) -> int:
 
     all_passed = True
     for r in results:
-        status = "PASS" if r.passed else "FAIL"
+        status = ("PROVISIONAL" if r.provisional else "PASS") if r.passed else "FAIL"
+        ratio_str = (
+            "n/a (provisional)"
+            if r.provisional and r.qc.duration_ratio is None
+            else str(r.qc.duration_ratio)
+        )
+        max_str = "provisional" if r.provisional and r.max_error_rate is None else r.max_error_rate
         print(
             f"[{status}] {r.checkpoint_key} {r.language}/{r.passage_name} "
-            f"{r.metric}={r.error_rate:.4f} (max={r.max_error_rate}) "
-            f"ratio={r.qc.duration_ratio} cps={r.chars_per_s:.2f} rtf={r.rtf:.2f} "
+            f"{r.metric}={r.error_rate:.4f} (max={max_str}) "
+            f"ratio={ratio_str} cps={r.chars_per_s:.2f} rtf={r.rtf:.2f} "
             f"reasons={r.failure_reasons}",
             file=sys.stderr,
         )

@@ -175,6 +175,22 @@ def validate_catalog(
         card_path = doc_dir / f"{model.id}.md"
         if not card_path.is_file():
             errors.append(f"Active model {model.id!r} is missing model card {card_path}.")
+        if release:
+            if model.hardware.cuda is not None and model.hardware.cuda.min_vram_gb is None:
+                errors.append(
+                    f"Release catalog active model {model.id!r} has unmeasured cuda.min_vram_gb "
+                    "(must not be null)."
+                )
+            for cp in model.checkpoints:
+                if (
+                    cp.hardware is not None
+                    and cp.hardware.cuda is not None
+                    and cp.hardware.cuda.min_vram_gb is None
+                ):
+                    errors.append(
+                        f"Release catalog active checkpoint {model.id}/{cp.id} has unmeasured "
+                        "cuda.min_vram_gb (must not be null)."
+                    )
 
     if network:
         effective_base = base_catalog

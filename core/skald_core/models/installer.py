@@ -451,6 +451,7 @@ def _replace_dir_with_retry(
 def _ensure_pack_if_needed(
     ctx: JobContext,
     model: AnnotatedCatalogModel,
+    cp: AnnotatedCatalogCheckpoint,
     *,
     storage: Path,
     pack_manager: PackManager | None,
@@ -458,7 +459,8 @@ def _ensure_pack_if_needed(
 ) -> str | None:
     if model.pack is None:
         return None
-    accel = "cu12" if (model.fit is not None and model.fit.tier == "cuda") else "cpu"
+    eff_fit = cp.fit if cp.fit is not None else model.fit
+    accel = "cu12" if (eff_fit is not None and eff_fit.tier == "cuda") else "cpu"
     pm = PackManager(storage_dir=storage) if pack_manager is None else pack_manager
     resolved_lock = pm.resolve_lockfile(model.pack, accel=accel)
     lock_info = parse_lockfile(resolved_lock)
@@ -553,7 +555,9 @@ def _finalize_already_installed(
     pack_manager: PackManager | None,
     progress_message: str,
 ) -> ModelInstallResult:
-    pack_dir_str = _ensure_pack_if_needed(ctx, model, storage=storage, pack_manager=pack_manager)
+    pack_dir_str = _ensure_pack_if_needed(
+        ctx, model, cp, storage=storage, pack_manager=pack_manager
+    )
     raw_files = existing_marker.get("files")
     files_map = (
         dict(raw_files) if isinstance(raw_files, dict) else {f.path: f.sha256 for f in rev.files}
@@ -653,7 +657,7 @@ def install_model(
             )
 
         pack_dir_str = _ensure_pack_if_needed(
-            ctx, model, storage=storage, pack_manager=pack_manager
+            ctx, model, cp, storage=storage, pack_manager=pack_manager
         )
 
         part_dir.mkdir(parents=True, exist_ok=True)

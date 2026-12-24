@@ -818,3 +818,106 @@ def test_selftest_r2_prerequisites(short_tmp: Path) -> None:
     assert "CUDA is not visible" not in summary_line
     failures_section = md.split("## Failures", 1)[1]
     assert "CUDA is not visible" in failures_section
+
+
+def test_selftest_provisional_reporting_and_exit_codes(short_tmp: Path) -> None:
+    from skald_core.verify.intelligibility import load_thresholds
+
+    cat_path = _write_synthetic_catalog(short_tmp / "prov_cat.json")
+    passages_dir = short_tmp / "prov_passages"
+    (passages_dir / "en-us").mkdir(parents=True)
+    text = "Hello provisional self test passage."
+    (passages_dir / "en-us" / "01.txt").write_text(text, encoding="utf-8")
+
+    thresholds = {
+        "schema_version": 1,
+        "whisper_settings": {"device": "cpu", "compute_type": "int8", "temperature": 0.0},
+        "whisper_models": {
+            "small": {
+                "repo": "Systran/faster-whisper-small",
+                "revision": "5" * 40,
+                "license": "MIT",
+            }
+        },
+        "checkpoints": {
+            "fake/v1": {
+                "en-us": {
+                    "voice": "fake_narrator",
+                    "metric": "wer",
+                    "provisional": True,
+                    "max_error_rate": None,
+                    "whisper_size": "small",
+                    "whisper_repo": "Systran/faster-whisper-small",
+                    "whisper_revision": "5" * 40,
+                    "reference_cps": None,
+                    "duration_ratio_min": 0.5,
+                    "duration_ratio_max": 2.0,
+                }
+            }
+        },
+    }
+    thresholds_path = short_tmp / "prov_thresholds.json"
+    thresholds_path.write_text(json.dumps(thresholds), encoding="utf-8")
+    loaded = load_thresholds(thresholds_path)
+    passages = sorted((passages_dir / "en-us").glob("*.txt"))
+
+    report_path = short_tmp / "prov_out" / "report.json"
+    with (
+        patch.object(cli, "load_thresholds", return_value=loaded),
+        patch.object(cli, "load_passages", return_value=passages),
+        patch.object(cli, "ensure_bundled_revision", return_value=short_tmp),
+        patch.object(cli, "probe_hardware", return_value=_cpu_hw()),
+        patch.object(cli, "FasterWhisperTranscriber", return_value=lambda *_a: "different words"),
+    ):
+        rc = cli.main(
+            [
+                "selftest",
+                "--models",
+                "fake",
+                "--catalog",
+                str(cat_path),
+                "--report",
+                str(report_path),
+            ]
+        )
+    assert rc == 0
+    data = json.loads(report_path.read_text(encoding="utf-8"))
+    assert data["overall_passed"] is True
+    assert data["overall_provisional"] is True
+    assert data["checkpoints"][0]["provisional"] is True
+    md = report_path.with_suffix(".md").read_text(encoding="utf-8")
+    assert "| PROVISIONAL |" in md
+    assert "n/a (provisional)" in md
+    assert "**Overall: PROVISIONAL — thresholds pending**" in md
+
+    # QC failure (clipping) on a provisional row still fails with exit code 1.
+    def _clip_synth(_target: Any, *, out_path: Path, **_kwargs: Any) -> dict[str, Any]:
+        import numpy as np
+        import soundfile as sf  # type: ignore[import-untyped]
+
+        sr = 24000
+        sf.write(str(out_path), np.full(sr, 1.0, dtype=np.float32), sr, subtype="PCM_16")
+        return {"sample_rate": sr, "duration_s": 1.0, "rtf": 0.1}
+
+    fail_path = short_tmp / "prov_fail" / "report.json"
+    with (
+        WorkerManager() as wm,
+        patch.object(cli, "ensure_bundled_revision", return_value=short_tmp),
+        patch.object(wm, "synthesize", side_effect=_clip_synth),
+    ):
+        fail_report = cli.run_selftest(
+            models=["fake"],
+            catalog_path=cat_path,
+            report_path=fail_path,
+            thresholds_path=thresholds_path,
+            passages_dir=passages_dir,
+            storage_dir=short_tmp / "storage",
+            data_dir=short_tmp / "data",
+            worker_manager=wm,
+            transcriber=lambda *_a: text,
+            hardware=_cpu_hw(),
+        )
+    assert fail_report["overall_passed"] is False
+    assert fail_report["overall_provisional"] is False
+    fail_md = fail_path.with_suffix(".md").read_text(encoding="utf-8")
+    assert "**Overall: FAIL**" in fail_md

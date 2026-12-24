@@ -167,7 +167,7 @@ class CudaHardware(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    min_vram_gb: float = Field(gt=0)
+    min_vram_gb: float | None = Field(default=None, gt=0)
     min_ram_gb: float | None = Field(default=None, gt=0)
     rtf_reference: float | None = Field(default=None, gt=0)
 
@@ -226,6 +226,8 @@ class CatalogCheckpoint(BaseModel):
     max_chars: int = Field(gt=0)
     default_revision: str = Field(min_length=1)
     revisions: list[CatalogRevision] = Field(min_length=1)
+    hardware: CatalogHardware | None = None
+    languages: list[str] | None = Field(default=None, min_length=1)
 
     @model_validator(mode="after")
     def _validate_revisions(self) -> CatalogCheckpoint:
@@ -267,6 +269,22 @@ class CatalogModel(BaseModel):
                 raise ValueError(f"Duplicate checkpoint id {cp.id!r} in model {self.id!r}.")
             seen.add(cp.id)
         return self
+
+
+def effective_checkpoint_hardware(
+    model: CatalogModel,
+    checkpoint: CatalogCheckpoint,
+) -> CatalogHardware:
+    """Return checkpoint hardware override when set, otherwise the model default."""
+    return checkpoint.hardware if checkpoint.hardware is not None else model.hardware
+
+
+def effective_checkpoint_languages(
+    model: CatalogModel,
+    checkpoint: CatalogCheckpoint,
+) -> list[str]:
+    """Return checkpoint language override when set, otherwise the model default."""
+    return checkpoint.languages if checkpoint.languages is not None else model.languages
 
 
 class Catalog(BaseModel):

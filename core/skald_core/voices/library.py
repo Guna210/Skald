@@ -1163,13 +1163,14 @@ class VoiceLibrary:
         canonical_lang, sample_text = get_preview_sample(language)
         profile = self.load_usable_profile(voice_id)
         vdir = self._voice_dir(profile.id)
-        model, _cp, installed = self._find_checkpoint(profile.model_id, profile.checkpoint_id)
-        supported_langs = {lang.strip().lower() for lang in model.languages}
+        model, cp, installed = self._find_checkpoint(profile.model_id, profile.checkpoint_id)
+        eff_langs = cp.languages if cp.languages is not None else model.languages
+        supported_langs = {lang.strip().lower() for lang in eff_langs}
         if supported_langs and canonical_lang not in supported_langs:
             raise _invalid_params(
                 "language",
                 f"Model {model.id!r} does not support language {language!r}.",
-                hint=f"Supported languages for {model.name}: {', '.join(model.languages)}.",
+                hint=f"Supported languages for {model.name}: {', '.join(eff_langs)}.",
             )
         if installed is None:
             raise SkaldError(

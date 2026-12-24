@@ -49,6 +49,7 @@ from skald_core.catalog.schema import (
     CatalogCheckpoint,
     CatalogHardware,
     CatalogModel,
+    effective_checkpoint_hardware,
 )
 from skald_core.catalog.validate import load_adapter_versions
 from skald_core.hardware.fit import rate_model_fit
@@ -387,8 +388,9 @@ def _resolve_selected_checkpoints(
             gpu_models = [
                 (m, cp)
                 for m in catalog.models
-                if m.status == "active" and m.hardware.cuda is not None
+                if m.status == "active"
                 for cp in m.checkpoints
+                if effective_checkpoint_hardware(m, cp).cuda is not None
             ]
             if not gpu_models:
                 print("No GPU models in the catalog yet.", flush=True)
@@ -441,6 +443,7 @@ def _passage_to_dict(
         "transcript": res.transcript,
         "sample_path": sample_path,
         "passed": res.passed,
+        "provisional": res.provisional,
         "failure_reasons": list(res.failure_reasons),
         "peak_vram_mb": res.peak_vram_mb,
     }
@@ -466,16 +469,17 @@ def _run_checkpoint(
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     cp_key = f"{model.id}/{cp.id}"
     rev = next(r for r in cp.revisions if r.id == cp.default_revision)
+    eff_hw = effective_checkpoint_hardware(model, cp)
     fit_reason: str | None = None
     fit_details: Any = None
-    if model.id == "kokoro" or model.hardware.cuda is None:
+    if model.id == "kokoro" or eff_hw.cuda is None:
         device = "cpu"
     else:
-        fit = rate_model_fit(model.hardware, hw)
+        fit = rate_model_fit(eff_hw, hw)
         device = device_from_fit(fit)
-        if (hw.gpus or model.hardware.cpu is None) and device == "cpu":
+        if (hw.gpus or eff_hw.cpu is None) and device == "cpu":
             cuda_fit = (
-                rate_model_fit(CatalogHardware(cpu=None, cuda=model.hardware.cuda), hw)
+                rate_model_fit(CatalogHardware(cpu=None, cuda=eff_hw.cuda), hw)
                 if fit.reason is None
                 else fit
             )
@@ -499,6 +503,7 @@ def _run_checkpoint(
         "peak_vram_mb": None,
         "qc_passed": False,
         "passed": False,
+        "provisional": False,
         "failure_reasons": [],
         "passages": [],
     }
@@ -607,6 +612,7 @@ def _run_checkpoint(
                     duration_ratio_min=cfg.duration_ratio_min,
                     duration_ratio_max=cfg.duration_ratio_max,
                     out_wav_path=out_wav,
+                    provisional=cfg.provisional,
                 )
                 passage_results.append(res)
                 total_synth_s += res.synth_wall_s
@@ -617,10 +623,15 @@ def _run_checkpoint(
                 except ValueError:
                     rel_sample = out_wav.as_posix()
                 passage_dicts.append(_passage_to_dict(res, sample_path=rel_sample))
-                status = "PASS" if res.passed else "FAIL"
+                status = ("PROVISIONAL" if res.provisional else "PASS") if res.passed else "FAIL"
+                max_label = (
+                    "provisional"
+                    if res.provisional and res.max_error_rate is None
+                    else res.max_error_rate
+                )
                 print(
                     f"  [{status}] {cp_key} {lang}/{res.passage_name} "
-                    f"{res.metric}={res.error_rate:.4f} (max={res.max_error_rate}) "
+                    f"{res.metric}={res.error_rate:.4f} (max={max_label}) "
                     f"rtf={res.rtf:.2f} qc={'ok' if res.qc.passed else res.qc.reasons}",
                     flush=True,
                 )
@@ -643,6 +654,9 @@ def _run_checkpoint(
         bool(passage_results)
         and all(p.passed for p in passage_results)
         and not record["failure_reasons"]
+    )
+    record["provisional"] = (
+        bool(passage_results) and any(p.provisional for p in passage_results) and record["passed"]
     )
     return record, meta
 
@@ -703,15 +717,23 @@ def _render_report_md(report: dict[str, Any]) -> str:
         passages = cp["passages"]
         if passages:
             worst = max(passages, key=lambda p: float(p["error_rate"]))
+            if worst.get("provisional") and worst["max_error_rate"] is None:
+                bound = "provisional"
+            else:
+                bound = f"max={worst['max_error_rate']}"
             metric = (
-                f"worst {worst['metric']}={worst['error_rate']:.4f} "
-                f"({worst['language']}, max={worst['max_error_rate']})"
+                f"worst {worst['metric']}={worst['error_rate']:.4f} ({worst['language']}, {bound})"
             )
             qc_str = "PASS" if cp["qc_passed"] else "FAIL"
         else:
             metric = "; ".join(cp["failure_reasons"]) if cp["failure_reasons"] else "-"
             qc_str = "-"
-        status = "PASS" if cp["passed"] else "FAIL"
+        if not cp["passed"]:
+            status = "FAIL"
+        elif cp.get("provisional"):
+            status = "PROVISIONAL"
+        else:
+            status = "PASS"
         lines.append(
             f"| {target_name} | model | {cp['device']} | {torch_col} "
             f"| {_fmt_num(cp['install_time_s'])} | {_fmt_num(cp['load_time_s'])} "
@@ -739,12 +761,27 @@ def _render_report_md(report: dict[str, Any]) -> str:
             cp_key = f"{cp['model_id']}/{cp['checkpoint_id']}"
             for p in cp["passages"]:
                 ratio = p["qc"].get("duration_ratio")
+                ratio_str = (
+                    "n/a (provisional)"
+                    if p.get("provisional") and ratio is None
+                    else _fmt_num(ratio)
+                )
+                max_str = (
+                    "provisional"
+                    if p.get("provisional") and p["max_error_rate"] is None
+                    else str(p["max_error_rate"])
+                )
                 qc_str = "PASS" if p["qc"].get("passed") else "FAIL"
-                status = "PASS" if p["passed"] else "FAIL"
+                if not p["passed"]:
+                    status = "FAIL"
+                elif p.get("provisional"):
+                    status = "PROVISIONAL"
+                else:
+                    status = "PASS"
                 lines.append(
                     f"| {cp_key} | {p['language']} | {p['passage_name']} | {p['voice']} "
-                    f"| {p['metric']} | {p['error_rate']:.4f} | {p['max_error_rate']} "
-                    f"| {p['rtf']:.2f} | {_fmt_num(ratio)} | {qc_str} "
+                    f"| {p['metric']} | {p['error_rate']:.4f} | {max_str} "
+                    f"| {p['rtf']:.2f} | {ratio_str} | {qc_str} "
                     f"| {p['sample_path'] or '-'} | {status} |"
                 )
 
@@ -762,10 +799,22 @@ def _render_report_md(report: dict[str, Any]) -> str:
 
     total = len(packs) + len(checkpoints)
     passed_count = sum(1 for pk in packs if pk["passed"]) + sum(
-        1 for cp in checkpoints if cp["passed"]
+        1 for cp in checkpoints if cp["passed"] and not cp.get("provisional")
     )
-    overall_label = "PASS" if report["overall_passed"] else "FAIL"
-    lines.extend(["", f"**Overall: {overall_label}** ({passed_count}/{total} passed)", ""])
+    provisional_count = sum(1 for cp in checkpoints if cp["passed"] and cp.get("provisional"))
+    if not report["overall_passed"]:
+        lines.extend(["", f"**Overall: FAIL** ({passed_count}/{total} passed)", ""])
+    elif report.get("overall_provisional"):
+        lines.extend(
+            [
+                "",
+                f"**Overall: PROVISIONAL — thresholds pending** "
+                f"({passed_count} passed, {provisional_count} provisional / {total} total)",
+                "",
+            ]
+        )
+    else:
+        lines.extend(["", f"**Overall: PASS** ({passed_count}/{total} passed)", ""])
     return "\n".join(lines)
 
 
@@ -865,10 +914,12 @@ def run_selftest(
     overall_passed = all(pk["passed"] for pk in pack_results) and all(
         cp["passed"] for cp in checkpoint_results
     )
+    overall_provisional = overall_passed and any(cp.get("provisional") for cp in checkpoint_results)
     report: dict[str, Any] = {
         "schema_version": REPORT_SCHEMA_VERSION,
         "timestamp_utc": _utc_now_iso(),
         "overall_passed": overall_passed,
+        "overall_provisional": overall_provisional,
         "catalog_path": str(resolved_catalog),
         "thresholds_path": str(thresholds_path),
         "environment": environment,

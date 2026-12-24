@@ -876,3 +876,45 @@ def test_network_deletes_downloaded_files_after_verification(
         assert len(downloaded_paths) == 2
         for path in downloaded_paths:
             assert not path.exists(), f"Downloaded file {path} still exists after validation"
+
+
+def test_checkpoint_overrides_and_release_rejects_null_vram(tmp_path: Path) -> None:
+    m1 = _make_model("m1")
+    m1["hardware"] = {
+        "cpu": {"min_ram_gb": 4.0, "rtf_reference": None},
+        "cuda": {"min_vram_gb": None, "min_ram_gb": 8.0, "rtf_reference": None},
+    }
+    m1["checkpoints"][0]["hardware"] = {
+        "cpu": None,
+        "cuda": {"min_vram_gb": None, "min_ram_gb": 8.0, "rtf_reference": None},
+    }
+    m1["checkpoints"][0]["languages"] = ["en-us"]
+    m2 = _make_model("m2")
+    m3 = _make_model("m3")
+
+    cat_path = tmp_path / "catalog.json"
+    cat_path.write_text(json.dumps(_make_catalog([m1, m2, m3])), encoding="utf-8")
+    adapters_file = _write_adapters(tmp_path, {"kokoro": "1.0.0"})
+    docs_dir = _write_cards(tmp_path, ["m1", "m2", "m3"])
+
+    # Non-release validation permits null min_vram_gb while unmeasured.
+    assert (
+        validate_catalog(
+            cat_path,
+            release=False,
+            adapters_path=adapters_file,
+            models_doc_dir=docs_dir,
+        )
+        == []
+    )
+
+    # Release validation rejects null min_vram_gb on both model and checkpoint.
+    release_errors = validate_catalog(
+        cat_path,
+        release=True,
+        adapters_path=adapters_file,
+        models_doc_dir=docs_dir,
+    )
+    assert any("m1" in e and "min_vram_gb" in e for e in release_errors)
+    cp_id = m1["checkpoints"][0]["id"]
+    assert any(f"m1/{cp_id}" in e and "min_vram_gb" in e for e in release_errors)
