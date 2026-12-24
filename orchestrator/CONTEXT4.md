@@ -640,3 +640,17 @@ Context: T06.2 Builder round-2 handoff. PR #33 head 0b0627a: one commit on 1f68d
 Decision:
  - round-2 prompt to the SAME Opus Reviewer;
  - owner Windows re-check in parallel: git pull the branch (normal push); dev run; app.log system.info; end the core → "restarting once"; again within 60 s → "staying down"; restart the app, close the window → no skald_core python.exe.
+
+### E-0236 · 2026-12-24 (Asia/Colombo) · T06.2 · VERDICT + NOTE
+Context:
+ - The owner's Windows re-check, step (b): the two kills were at 07:20:49 and 07:22:02 (73 s apart > 60 s), so both logged "restarting once". That is correct per the rule; the owner was asked to repeat (b) with kills 5 s apart (a loop command).
+ - Reviewer (same Opus session) round 2 on PR #33 @0b0627a: APPROVED, with 4 Nits.
+   - 54/54 ×6 runs; CI 12/12.
+   - The real Electron 45 probe: a plain link click and a.click do nothing; target=_blank / window.open of an allowlisted URL open exactly once; non-allowlisted and location.href do nothing; reload works.
+   - Hung-core (SIGSTOP) quits exit after about 3 s with the core gone; "failed" state still quits; the spawn-throw budget isn't double-counted.
+Findings and decisions:
+ - R2-1 [Nit] Linux: a second SIGTERM within 3 s kills main at once and a hung core survives (Electron's own signal handling; the Reviewer's attempted fix didn't help) → ACCEPTED as a known limit.
+ - R2-2 [Nit] render.resume on an already finished job could start the blocker with no release → CARRY to T05.5 (the task that adds render.resume): track it only when the returned status is running, or drop resume from RENDER_JOB_METHODS.
+ - R2-3 [Nit] the R1-7 reap on win32 can't find the orphans of an exited PID, with a tiny PID-reuse risk → CARRY to the next task touching core.ts (T06.3): skip the reap on win32.
+ - R2-4 [Nit] core.crashed is emitted before spawnChild(); a listener calling shutdown() would still be followed by a spawn → CARRY to T06.3: guard with `if (restarting && !this.shuttingDown)`.
+Merge waits on the owner's Windows re-check (b) "staying down" and (c) no core left after quit.
