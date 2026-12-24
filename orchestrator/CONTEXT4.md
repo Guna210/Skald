@@ -606,3 +606,26 @@ Context: the owner ran the T06.2 Windows check on the laptop (after bootstrappin
  - app.log line 1, 05:29:04Z: `core system.info: {"core":"0.1.0","python":"3.12.16","lxml":"6.1.3","pydantic":"2.14.3","numpy":"2.5.4","ffmpeg":"ffmpeg version n9.0.2-57-gd838f9f9ae-20261112 …"}`, so the acceptance "system.info from main returns versions" is MET on Windows.
  - After the owner force-killed the core python.exe (CIM filter on skald_core): app.log line 3, 05:30:26Z: `[ERROR] core.crashed: core exited with code 4294967295 (restarting once)`. (4294967295 = Stop-Process -Force exit code -1 as unsigned; expected.)
 Pending: confirm the restarted core is actually running (a skald_core python.exe present again / a second "server started" in core.log). One command was asked of the owner. Then the owner closes the app and switches back to master.
+
+### E-0234 · 2026-12-24 (Asia/Colombo) · T06.2 · OWNER-ACTION (passed) + VERDICT + FIX-PROMPT
+Context:
+ - Owner: after the forced kill, the skald_core python.exe process ids "were there" (not copied). With app.log "restarting once" (E-0233), the T06.2 Windows acceptance "killing the core by hand triggers one restart" is MET on round-1 code.
+ - Reviewer (fresh Claude Opus) round 1 on PR #33 @1f68d52: CHANGES REQUESTED, with 1 Blocker, 4 Minor and 2 Nit.
+   - Verified: 46/46 tests including the real dev core and the live POSIX tree kill; a real Electron xvfb run (system.info; kill -9 → exactly one restart; SIGTERM quit leaves no core);
+   - restart logic, 60 s window, process group reach, env/F1, logs, permissions deny, webview blocked;
+   - nothing from T06.3; no new dependencies; no stdout writes.
+Findings and decisions:
+ - R1-1 [Blocker] navigation.ts:93-99: preventDefault in will-frame-navigate cancels before will-navigate fires, so clicking an external link opens NOTHING (proved in real Electron; master works). Neither event can tell a user click from a script navigation. My R2-1 instruction ("decide main-frame will-frame-navigate; recommend block-only") caused it → FIX NOW with option (a):
+   - ALL in-window navigation (will-navigate, will-frame-navigate, will-redirect) is block-only and never calls openExternal;
+   - the ONLY way to open the system browser is window.open / target="_blank" → setWindowOpenHandler: deny + openExternal for allowlisted https URLs;
+   - record the renderer link convention in SPEC (Appendix 3, plus a note for T06.4: external links must use target="_blank" through a shared ExternalLink component);
+   - fix the R2-1 Appendix 3 row;
+   - replace the fake-webContents test with one modelling that a prevented will-frame-navigate suppresses will-navigate; keep tests that window.open of an allowlisted URL calls openExternal and that others don't.
+ - R1-2 [Minor] a second quit during shutdown exits before the 3 s tree kill → FIX: keep preventDefault until shutdown completes (idempotent; one shutdown promise).
+ - R1-3 [Minor] every render.* result with a job_id starts the sleep blocker → FIX: track only render.start, render.resume and render.rerender (the job methods in B8); update the Appendix 3 rule.
+ - R1-4 [Minor] framing is quadratic in line size (50 MB → 12 s) → FIX: search only the new chunk for "\n" and join the pieces once per line.
+ - R1-5 [Minor] a non-zero taskkill exit is ignored and taskkill is unbounded → FIX: on a non-zero exit, fall back to killFn(pid); bound the wait (for example 5 s); state reflects reality.
+ - R1-6 [Nit] a synchronous spawn() throw escapes → FIX: try/catch, treated as a failed start/crash.
+ - R1-7 [Nit] the old process group isn't reaped after a crash → FIX: on an unexpected exit, kill the old tree (POSIX kill(-oldPid); Windows taskkill /T on the old pid, best effort).
+ - NOTE → T06.4+: deny-all permission checks block navigator.clipboard.writeText; a copy button needs an explicit, narrow exception.
+After the fix: a short owner Windows re-check (dev run → system.info; end the core → one restart; again within 60 s → "staying down"; close the app → no skald_core python.exe left). Round 2 → the same Opus Reviewer.
