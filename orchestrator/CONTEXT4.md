@@ -581,3 +581,11 @@ Decision:
    - in PowerShell: switch to the branch, then scripts/setup.ps1 (needs Python 3.12 as `python` or `py -3.12`; if it's missing, STOP and ask — a global install goes in CLEANUP.md), then dev-env.ps1, then npm --prefix app run dev;
    - check .cache\devdata\logs\app.log ("core system.info") and core.log;
    - kill the core python.exe from a second PowerShell (a CIM filter on a CommandLine matching skald_core) → exactly one restart.
+
+### E-0231 · 2026-12-24 (Asia/Colombo) · T06.2 · OWNER-ACTION (global install request)
+Context: the owner's Windows check stopped at scripts/setup.ps1: "Python 3.12.x was not found on PATH or via the py launcher." The laptop has no Python 3.12 (not as python, not as py -3.12).
+Decision: ask the owner to install Python 3.12 — the global prerequisite already listed in SPEC C4.1 and CLEANUP.md ("Python 3.12.x, python.org installer on Windows, ~0.15 GB, remove via Apps & features"), so no new CLEANUP.md entry is needed.
+ - Recommended: python.org's last 3.12 Windows installer, 3.12.10 64-bit (later 3.12.x are security source-only releases). Tick "Add python.exe to PATH".
+ - Then a NEW PowerShell window (so PATH updates), `python --version` = 3.12.10, and re-run setup.ps1 and the rest of the E-0230 steps.
+ - The core venv gets 3.12.10 on the laptop; the frozen/packaged app later uses the bundled 3.12.16 (no impact).
+Waiting on the owner's go-ahead and result.
