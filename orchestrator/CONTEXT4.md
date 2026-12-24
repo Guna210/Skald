@@ -693,3 +693,19 @@ Decisions in the prompts (the Builders record them in Appendix 3):
  - D13: prefer safetensors; any .pt/.pth/.bin pickle needs weights_only=True and an approved exception (ask first).
  - Upstream reality check: if a checkpoint, parameter or package named in SPEC doesn't exist upstream as described (e.g. Chatterbox Multilingual V3 / t3_model="v3", Nano; the Qwen3-TTS checkpoint names), STOP and ask with what exists.
  - T04.5: if the catalog can't express the shared Qwen3-TTS-Tokenizer-12Hz without duplicating its files per checkpoint, STOP and ask with options (a schema change is a catalog decision). Use the CPU lock only if 0.6B on CPU is measured usable (RTF ≤ about 3); otherwise CUDA-only, recorded. T4 has no bf16, so dtype auto → float16 on T4; verify Qwen is stable in fp16, else record the fallback.
+
+### E-0241 · 2026-12-24 (Asia/Colombo) · T04.5 + T04.4 · QUESTION + ANSWER
+Context: T04.5 Builder (Opus) Q1–Q4 (blocked).
+ - Upstream check: all 5 Qwen/Qwen3-TTS-12Hz-* checkpoints + the Tokenizer-12Hz exist; Apache-2.0, not gated, safetensors only. qwen-tts 0.1.1. Commits: 0.6B-CustomVoice 85e237c1, 0.6B-Base 5d83992, 1.7B-CustomVoice 0c0e305, 1.7B-VoiceDesign 5ecdb67, 1.7B-Base fd4b254, Tokenizer 7dd38ad.
+ - Measured: 0.6B CV on CPU RTF 6.2–7.0 (4 vCPU, fp32, 5.8 GB RAM).
+Decisions:
+ - Q1 (shared tokenizer): (a) — pin each checkpoint repo as shipped (speech_tokenizer/ inside each; byte-identical); no schema change; the separate Tokenizer-12Hz repo is not pinned. Cost: up to 2.73 GB of duplicates if all 5 are installed (18.6 GB total). FOLLOW-UP (b): the installer hard-links already-installed files with the same SHA-256 (same volume) → carry to the next task touching models/installer.py after T04.4 (candidate: T04.6 or T07.2); recorded in STATE.
+ - Q2 (per-checkpoint hardware + "pending"): (a) — an optional checkpoint-level `hardware` overriding the model's; cuda.min_vram_gb may be null = "not measured" (fit skips only the VRAM test; `validate --release` rejects null). OWNER: T04.4 (it merges first and needs "pending" for its own GPU checkpoints, and Nano vs the GPU checkpoints). T04.5 uses it after rebasing. Also in T04.4: reference_cps is optional when "provisional": true. Addendum sent to the T04.4 Builder.
+ - Q3 (per-checkpoint capabilities): (a), owned by T04.5 — optional `capabilities` in the worker.load response and on catalog checkpoints, defaulting to the family's; the contract suite and voices.create use the checkpoint's list; B4/B6 updated. Kokoro and Chatterbox are unaffected.
+ - Q4 (V4 for Base/VoiceDesign): (a), owned by T04.5, after the rebase onto T04.4 — a threshold entry's `voice` may be a preset id, a clone (a committed reference clip + transcript rendered from a Kokoro preset, with provenance) or a design (a fixed description); the harness calls synthesize or design_sample accordingly.
+ - Planned decisions approved:
+   - CUDA-only pack (CPU RTF 6.2–7.0 > 3);
+   - the qwen adapter's dtype auto = bfloat16 where supported, else FLOAT32 (not fp16), citing QwenLM/Qwen3-TTS issue #43 (an fp16 crash on Turing/RTX 2060). An approved adapter-specific default: record it in docs/defaults.md + Appendix 3 + the model card; measure real VRAM on the T4;
+   - torchaudio added to the make_locks allowlist (identical to T04.4's change if it makes one);
+   - deterministic_cpu False for a CUDA-only adapter (the CPU equality on 0.6B was noted only).
+ - Licences: soxr (LGPL-2.1+) in the pack is acceptable (the pack is installed by the user's machine from PyPI; never shipped by us). The `sox` wrapper looks for a SoX binary: it must not be required, and any import warning must go to stderr/log, never stdout. List the CUDA/Windows-only packages before handoff.

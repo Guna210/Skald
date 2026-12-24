@@ -1,12 +1,12 @@
 # Orchestrator state — snapshot
 
-Last updated: 2026-12-23 (Asia/Colombo) · last entry: E-0240
+Last updated: 2026-12-23 (Asia/Colombo) · last entry: E-0241
 Current log file: `CONTEXT4.md` (E-0191 onward). Older: `CONTEXT3.md` (E-0118 … E-0190), `CONTEXT2.md` (E-0058 … E-0117), `CONTEXT.md` (E-0001 … E-0057). Grep the older files for history.
 
 ## Where the project is
 - **Phases 0–3 complete:** T00.1–T00.4 (E-0046), T01.1–T01.6 (E-0096), T02.1–T02.8 (E-0172), T03.1–T03.9 (E-0191). Phase 4: T04.1 (#29), T04.2 (#32) merged. Phase 5: T05.1 merged (#31, E-0218). T04.3 merged (#34, E-0229). Phase 6: T06.1 (#30), T06.2 (#33, E-0239) merged.
 - `master` at `b8d8a36` (PR #33 merge). Default branch `master`. Merge method: **normal merge** (E-0021) — never tell the owner to squash.
-- Open PRs: none yet. **In progress (E-0240): T04.4 (Builder non-Opus → Opus Reviewer) and T04.5 (Builder Opus → Reviewer Fable/Sonnet), round 1.** T04.4 owns the worker-wheel prerequisite; T04.5's Colab run waits for T04.4 to merge. Each needs an owner Colab run; provisional thresholds → the Orchestrator approves the real ones after the first run.
+- Open PRs: none yet. **In progress (E-0240): T04.4 (Builder non-Opus → Opus Reviewer) and T04.5 (Builder Opus → Reviewer Fable/Sonnet), round 1.** T04.4 owns the worker-wheel prerequisite + provisional thresholds + per-checkpoint hardware / min_vram_gb null (E-0241); T04.5 owns per-checkpoint capabilities + V4 voice kinds; T04.5's Colab run waits for T04.4 to merge. Each needs an owner Colab run; provisional thresholds → the Orchestrator approves the real ones after the first run.
 - CI: ci.yml (core/worker/app on windows-latest + ubuntu-latest; en-us Kokoro intelligibility every commit), cpu-models.yml "CPU Model Intelligibility" (weekly Mon 05:00 UTC + dispatch; 7 Kokoro languages), catalog.yml (PRs on catalog/** + weekly), slow.yml (weekly + workflow_dispatch; real CPU smoke-pack install).
 - Releases/tags: `deps-v1` (Pre-release, 8 assets, verified E-0036); `deps-v2` (Pre-release, espeak-ng 1.52.0 ×3, verified E-0195). The next mirror tag is deps-v3. Milestones: none yet (M1 after T05.8).
 - Merged PRs: T00.1 #2 · T00.2 #3 · T00.3 #4 · T00.4 #5 · T01.1 #6 · T01.2 #7 · T02.1 #8 · T01.6 #9 · T01.4 #10 · T03.4 #11 · T01.5 #12 · T01.3 #13 · T02.2 #14 · T03.1 #15 · T03.5 #16 · T03.2 #17 · T02.3 #18 · T02.4 #19 · T02.5 #20 · T02.6 #21 · T03.3 #22 · T02.7 #23 · T03.6 #24 · T02.8 #25 · T03.7 #26 · T03.8 #27 · T03.9 #28 · T04.1 #29 · T06.1 #30 · T04.2 #32 · T05.1 #31 · T04.3 #34 · T06.2 #33.
@@ -84,6 +84,7 @@ None. `core/requirements.lock` (B3) → owned by T09.1 (E-0193).
   - cancel = terminate the process, and the manager deletes .<stem>.*.tmp.wav;
   - device = cuda:<gpu_index> from the fit (E-0144, E-0175).
 - **T04.4 (E-0226):** PREREQUISITE from T04.3 R1-2 — one function locates the skald_worker wheel (dev: build from ./worker into .cache; prod: the bundled resource, T09.x); models/installer.py passes worker_wheel to PackManager for model packs; the selftest CLI uses it; test with a fake pack without check.py. Also T04.3 R2-1 (a cuda-only model on a host without a GPU must FAIL needs_nvidia_gpu: if (hw.gpus or model.hardware.cpu is None) and device == "cpu"), R2-2 (the dead torch_cuda hello branch), R2-3 ("failed" in the report.md table cell) (E-0228). The first GPU run needs placeholder thresholds.json entries (a missing entry fails before synthesis), then the real ones from the first run + margin (C3.5).
+- **Installer follow-up (E-0241, T04.5 Q1b):** models/installer.py hard-links already-installed files with an identical SHA-256 (same volume), so the Qwen speech_tokenizer/ (0.68 GB per checkpoint) isn't stored 5× → the next task touching installer.py after T04.4 (T04.6 or T07.2).
 - **T05.2:** tie the design_source consent exemption to the server-side design job (voices.create sets design_source only from that job, never from client params) and require reference_sha256 to match the stored reference.wav (T05.1 R2-1); comment on preview_voice's private _installed keyword (R2-2) (E-0217).
 - **T05.5 (E-0236):** RENDER_JOB_METHODS includes render.resume — track it only if the returned job is running, or drop it (T06.2 R2-2).
 - **T05.3/T05.5/T07:** synthesis with a profile must go through T05.1's consent-checked profile helper (E-0215); map the book language to the model's exact code (Kokoro en-us/en-gb, not "en"). T05.5: the duration-ratio QC needs an allowance for very short chunks (≤15 chars; ONNX padding gives a ratio > 2.0); decide a floor or an allowance (E-0206).
