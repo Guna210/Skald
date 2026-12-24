@@ -142,6 +142,7 @@ def test_adapter_registry_literal() -> None:
     assert found == ADAPTER_VERSIONS
     assert found.get("kokoro") == "0.1.0"
     assert found.get("chatterbox") == "0.1.0"
+    assert found.get("qwen3") == "0.1.0"
     assert "fake" not in ADAPTER_VERSIONS
 
 
@@ -704,6 +705,23 @@ def test_clone_reference_spec_validation_and_hello() -> None:
     )
     assert non_clone_hello is not None
     assert non_clone_hello["result"]["clone_reference"] is None
+
+
+def test_checkpoint_capabilities_default_to_the_family(tmp_path: Path) -> None:
+    """Adapters that don't narrow capabilities (fake, Kokoro) keep the family's list."""
+    load_req = json.dumps(
+        {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "worker.load",
+            "params": {"checkpoint_id": "c", "files_dir": str(tmp_path), "device": "cpu"},
+        }
+    )
+    for adapter in (FakeAdapter(), _NoDesignAdapter()):
+        server, _ = _make_server(adapter=adapter)
+        resp = server.handle_line(load_req)
+        assert resp is not None
+        assert resp["result"]["capabilities"] == list(adapter.capabilities)
 
 
 def test_query_peak_vram_mb(monkeypatch: pytest.MonkeyPatch) -> None:
