@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "min_app_version": "0.1.0",
-  "updated_at": "2026-12-16",
+  "updated_at": "2026-12-24",
   "models": [
     {
       "id": "kokoro",
@@ -72,6 +72,305 @@
                 }
               ],
               "changelog": "Initial bundled Kokoro-82M v1.0 release (fp16 ONNX model + v1.0 voices archive)."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "chatterbox",
+      "name": "Chatterbox",
+      "status": "active",
+      "family_adapter": "chatterbox",
+      "pack": "chatterbox",
+      "summary": "Resemble AI voice-cloning TTS family: Multilingual V3 (22 languages, GPU), Turbo (English with paralinguistic tags, GPU), and Nano (compact English CPU checkpoint).",
+      "license": {
+        "name": "MIT",
+        "url": "https://github.com/resemble-ai/chatterbox",
+        "commercial": true,
+        "acknowledgement": null
+      },
+      "languages": [
+        "en-us",
+        "en-gb",
+        "ar",
+        "da",
+        "de",
+        "el",
+        "es",
+        "fi",
+        "fr",
+        "he",
+        "hi",
+        "it",
+        "ko",
+        "ms",
+        "nl",
+        "no",
+        "pl",
+        "pt-br",
+        "pt",
+        "ru",
+        "sv",
+        "sw",
+        "tr",
+        "zh"
+      ],
+      "capabilities": [
+        "presets",
+        "clone",
+        "style"
+      ],
+      "hardware": {
+        "cpu": {
+          "min_ram_gb": 8.0,
+          "rtf_reference": null
+        },
+        "cuda": {
+          "min_vram_gb": null,
+          "min_ram_gb": null,
+          "rtf_reference": null
+        }
+      },
+      "notes": {
+        "watermark": "Every output carries Resemble AI's imperceptible PerTh implicit audio watermark. Skald never disables or removes it."
+      },
+      "checkpoints": [
+        {
+          "id": "multilingual-v3",
+          "max_chars": 300,
+          "default_revision": "5bb1f6ee58",
+          "hardware": {
+            "cpu": null,
+            "cuda": {
+              "min_vram_gb": null,
+              "min_ram_gb": null,
+              "rtf_reference": null
+            }
+          },
+          "revisions": [
+            {
+              "id": "5bb1f6ee58",
+              "bundled": false,
+              "min_adapter_version": "0.1.0",
+              "source": {
+                "host": "huggingface",
+                "repo": "ResembleAI/chatterbox",
+                "ref": "5bb1f6ee58e50c3b8d408bc82a6d3740c2db6e18"
+              },
+              "files": [
+                {
+                  "path": "ve.safetensors",
+                  "format": "safetensors",
+                  "size": 5695784,
+                  "sha256": "f0921cab452fa278bc25cd23ffd59d36f816d7dc5181dd1bef9751a7fb61f63c",
+                  "approved_exception": null
+                },
+                {
+                  "path": "t3_mtl23ls_v3.safetensors",
+                  "format": "safetensors",
+                  "size": 2143989928,
+                  "sha256": "5abca8321ede76f8e61f1cc0d19aea6c946b28871017ce8726f8a69203f05953",
+                  "approved_exception": null
+                },
+                {
+                  "path": "s3gen.safetensors",
+                  "format": "safetensors",
+                  "size": 1056484620,
+                  "sha256": "2b78103c654207393955e4900aac14a12de8ef25f4b09424f1ef91941f161d4e",
+                  "approved_exception": null
+                },
+                {
+                  "path": "grapheme_mtl_merged_expanded_v1.json",
+                  "format": "json",
+                  "size": 69989,
+                  "sha256": "69632f47220a788a52ce2661d096453c5655e9bf25289d89a8d832c46ee07dbf",
+                  "approved_exception": null
+                },
+                {
+                  "path": "Cangjie5_TC.json",
+                  "format": "json",
+                  "size": 1920163,
+                  "sha256": "7073fd9de919443ae88e0bd2449917a65fe54898a4413ed1edcc4b67f28bce8c",
+                  "approved_exception": null
+                }
+              ],
+              "changelog": "Initial Chatterbox Multilingual V3 entry (safetensors only, Cangjie5_TC.json pinned locally, ja omitted per D10)."
+            }
+          ]
+        },
+        {
+          "id": "turbo",
+          "max_chars": 300,
+          "default_revision": "749d1c1a46",
+          "hardware": {
+            "cpu": null,
+            "cuda": {
+              "min_vram_gb": null,
+              "min_ram_gb": null,
+              "rtf_reference": null
+            }
+          },
+          "languages": [
+            "en-us",
+            "en-gb"
+          ],
+          "revisions": [
+            {
+              "id": "749d1c1a46",
+              "bundled": false,
+              "min_adapter_version": "0.1.0",
+              "source": {
+                "host": "huggingface",
+                "repo": "ResembleAI/chatterbox-turbo",
+                "ref": "749d1c1a46eb10492095d68fbcf55691ccf137cd"
+              },
+              "files": [
+                {
+                  "path": "ve.safetensors",
+                  "format": "safetensors",
+                  "size": 5695784,
+                  "sha256": "f0921cab452fa278bc25cd23ffd59d36f816d7dc5181dd1bef9751a7fb61f63c",
+                  "approved_exception": null
+                },
+                {
+                  "path": "t3_turbo_v1.safetensors",
+                  "format": "safetensors",
+                  "size": 1915480052,
+                  "sha256": "fcf1f8c1d651bb7e3acd69ee5be269b4ac10c02980b7708213d598bc9f7cdf87",
+                  "approved_exception": null
+                },
+                {
+                  "path": "s3gen_meanflow.safetensors",
+                  "format": "safetensors",
+                  "size": 1064875036,
+                  "sha256": "d65cb687a2ed581ee6cc297e919ffefa63386944f42364ae13b78a594945514f",
+                  "approved_exception": null
+                },
+                {
+                  "path": "vocab.json",
+                  "format": "json",
+                  "size": 999186,
+                  "sha256": "f6bd25a65e4e63ca31360e9fb11c7e4f9a391a78385d640acd814092dd6eee4f",
+                  "approved_exception": null
+                },
+                {
+                  "path": "merges.txt",
+                  "format": "text",
+                  "size": 456318,
+                  "sha256": "1ce1664773c50f3e0cc8842619a93edc4624525b728b188a9e0be33b7726adc5",
+                  "approved_exception": null
+                },
+                {
+                  "path": "tokenizer_config.json",
+                  "format": "json",
+                  "size": 3878,
+                  "sha256": "bca16a2ac1ddbd78b8d6228f0031884cc74b6ea54b967d6f6d2ebae9ccde23e6",
+                  "approved_exception": null
+                },
+                {
+                  "path": "added_tokens.json",
+                  "format": "json",
+                  "size": 418,
+                  "sha256": "72e4ab6acb0d9309ac3df4b526ae5fd80a2da5bc5ab7bb02d85096a374f69193",
+                  "approved_exception": null
+                },
+                {
+                  "path": "special_tokens_map.json",
+                  "format": "json",
+                  "size": 470,
+                  "sha256": "92ba8063bf40aa163eadebbfe0de07c2aebe44cf0d4a9e8726580b0781fd2640",
+                  "approved_exception": null
+                }
+              ],
+              "changelog": "Initial Chatterbox Turbo entry (English-only GPU checkpoint, safetensors only)."
+            }
+          ]
+        },
+        {
+          "id": "nano",
+          "max_chars": 300,
+          "default_revision": "71ccd1d008",
+          "hardware": {
+            "cpu": {
+              "min_ram_gb": 8.0,
+              "rtf_reference": 1.35
+            },
+            "cuda": null
+          },
+          "languages": [
+            "en-us",
+            "en-gb"
+          ],
+          "revisions": [
+            {
+              "id": "71ccd1d008",
+              "bundled": false,
+              "min_adapter_version": "0.1.0",
+              "source": {
+                "host": "huggingface",
+                "repo": "ResembleAI/chatterbox-nano",
+                "ref": "71ccd1d0081b430592cea481f4307e764e07bc64"
+              },
+              "files": [
+                {
+                  "path": "ve.safetensors",
+                  "format": "safetensors",
+                  "size": 5695784,
+                  "sha256": "f0921cab452fa278bc25cd23ffd59d36f816d7dc5181dd1bef9751a7fb61f63c",
+                  "approved_exception": null
+                },
+                {
+                  "path": "t3_nano_v1.safetensors",
+                  "format": "safetensors",
+                  "size": 869899204,
+                  "sha256": "72b110185087d945dbdf54dee4e333848e1811bdd5fd6cb16ceb8da50006f0c9",
+                  "approved_exception": null
+                },
+                {
+                  "path": "s3gen_meanflow.safetensors",
+                  "format": "safetensors",
+                  "size": 1064875036,
+                  "sha256": "d65cb687a2ed581ee6cc297e919ffefa63386944f42364ae13b78a594945514f",
+                  "approved_exception": null
+                },
+                {
+                  "path": "vocab.json",
+                  "format": "json",
+                  "size": 999186,
+                  "sha256": "f6bd25a65e4e63ca31360e9fb11c7e4f9a391a78385d640acd814092dd6eee4f",
+                  "approved_exception": null
+                },
+                {
+                  "path": "merges.txt",
+                  "format": "text",
+                  "size": 456318,
+                  "sha256": "1ce1664773c50f3e0cc8842619a93edc4624525b728b188a9e0be33b7726adc5",
+                  "approved_exception": null
+                },
+                {
+                  "path": "tokenizer_config.json",
+                  "format": "json",
+                  "size": 3878,
+                  "sha256": "bca16a2ac1ddbd78b8d6228f0031884cc74b6ea54b967d6f6d2ebae9ccde23e6",
+                  "approved_exception": null
+                },
+                {
+                  "path": "added_tokens.json",
+                  "format": "json",
+                  "size": 418,
+                  "sha256": "72e4ab6acb0d9309ac3df4b526ae5fd80a2da5bc5ab7bb02d85096a374f69193",
+                  "approved_exception": null
+                },
+                {
+                  "path": "special_tokens_map.json",
+                  "format": "json",
+                  "size": 470,
+                  "sha256": "92ba8063bf40aa163eadebbfe0de07c2aebe44cf0d4a9e8726580b0781fd2640",
+                  "approved_exception": null
+                }
+              ],
+              "changelog": "Initial Chatterbox Nano entry (English-only CPU checkpoint, safetensors only)."
             }
           ]
         }

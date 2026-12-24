@@ -393,8 +393,20 @@ def test_selftest_all_gpu_empty_catalog_and_filter(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
+    empty_cat_path = tmp_path / "cpu_only.json"
+    _write_synthetic_catalog(empty_cat_path, model_id="cpu-only", has_cuda=False, status="active")
     report_path = tmp_path / "empty_gpu" / "report.json"
-    rc = cli.main(["selftest", "--models", "all-gpu", "--report", str(report_path)])
+    rc = cli.main(
+        [
+            "selftest",
+            "--catalog",
+            str(empty_cat_path),
+            "--models",
+            "all-gpu",
+            "--report",
+            str(report_path),
+        ]
+    )
     out = capsys.readouterr().out
     assert rc == 0
     assert "No GPU models in the catalog yet." in out

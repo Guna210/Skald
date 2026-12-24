@@ -4,7 +4,7 @@
 - **Pinned commit SHA:** `ab55923c27757c90cfcc407baa57dc25a7d25217`
 - **License:** MIT License (see `LICENSE` in this directory)
 - **Date mirrored:** 2026-12-24
-- **Patches:** See `PATCHES.md` (only `mtl_tts.py` and `models/tokenizers/tokenizer.py` differ from upstream)
+- **Patches:** See `PATCHES.md` (only `__init__.py`, `mtl_tts.py`, and `models/tokenizers/tokenizer.py` differ from upstream)
 - **Verification:** `python scripts/verify_chatterbox_mirror.py` (offline) or `--online` (diff against GitHub commit tarball)
 
 ## File SHA-256 manifest
@@ -12,7 +12,7 @@
 | File | SHA-256 |
 |---|---|
 | `LICENSE` | `4248e910a928849fe5815a0f9236e17fa07768d95b9193212752c464b93d6caa` |
-| `__init__.py` | `dab20a9fb088c06cba044bc3b0ba2c52a914d5b5d51e6266bfd220d23f1bea41` |
+| `__init__.py` | `e01bcb05a53b9b1027ce8a171cdec95aa78e27749a4a4a5814ccee45da091ffc` |
 | `models/__init__.py` | `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855` |
 | `models/s3gen/__init__.py` | `1eb98b785c481502e515676da0e65afbfd8fa2254ae303b6fa9714db6a52730c` |
 | `models/s3gen/configs.py` | `15a84f5819e0fe1371ae4f5ac7e3cfb56df52cf36704401586efddd0383697fb` |
@@ -58,7 +58,7 @@
 | `models/voice_encoder/config.py` | `0b41d794a16fd94929b37fd229dc61d3634178a11046a6b5834e109109a8e3c8` |
 | `models/voice_encoder/melspec.py` | `0f5fea173841c5150fa6ea9236160798c8ee24afba724d65da61dce78a4d48e8` |
 | `models/voice_encoder/voice_encoder.py` | `4b12e9d49cbb7ce81e6731c02d4f37a9b763ef7419dba95a7e66ea078d49a9c3` |
-| `mtl_tts.py` | `dd15b27ccd0cca70699c7c9e3b8418b1c51ebd00e04a32a36229975a4f1925ca` |
+| `mtl_tts.py` | `3bee36c0ca2da865d5fcdc6591c6998412d651ea3961fc7ef44fb41d542c8978` |
 | `tts.py` | `7896787bc17e20eafcd1dce7b8a4a6ea3a6478baab771c60d63e9e81f5564195` |
 | `tts_turbo.py` | `2f27e8ff2fa35181fdd2849367fb96ecc2cb87a1088ca7520c8bd51946599f08` |
 | `vc.py` | `4093a7edf32b1174999b00a74b5b83de193763c65249b0d5288d5f45f3ac2d71` |

@@ -209,9 +209,17 @@ class ChatterboxMultilingualTTS:
         t3.to(device).eval()
 
         s3gen = S3Gen()
-        s3gen.load_state_dict(
-            load_safetensors(ckpt_dir / "s3gen.safetensors")
+        incompatible = s3gen.load_state_dict(
+            load_safetensors(ckpt_dir / "s3gen.safetensors"), strict=False
         )
+        unexpected_missing = [
+            k for k in incompatible.missing_keys if k not in S3Gen.ignore_state_dict_missing
+        ]
+        if unexpected_missing or incompatible.unexpected_keys:
+            raise RuntimeError(
+                f"s3gen.safetensors mismatch: missing={unexpected_missing}, "
+                f"unexpected={incompatible.unexpected_keys}"
+            )
         s3gen.to(device).eval()
 
         tokenizer = MTLTokenizer(

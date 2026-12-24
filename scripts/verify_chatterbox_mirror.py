@@ -21,7 +21,9 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 MIRROR_DIR = REPO_ROOT / "worker" / "skald_worker" / "_vendor" / "chatterbox"
 UPSTREAM_REPO = "resemble-ai/chatterbox"
 UPSTREAM_SHA = "ab55923c27757c90cfcc407baa57dc25a7d25217"
-PATCHED_FILES: frozenset[str] = frozenset({"mtl_tts.py", "models/tokenizers/tokenizer.py"})
+PATCHED_FILES: frozenset[str] = frozenset(
+    {"__init__.py", "mtl_tts.py", "models/tokenizers/tokenizer.py"}
+)
 METADATA_FILES: frozenset[str] = frozenset({"SOURCE.md", "PATCHES.md"})
 
 _MANIFEST_ROW_RE = re.compile(r"^\|\s*`([^`]+)`\s*\|\s*`([0-9a-f]{64})`\s*\|\s*$")

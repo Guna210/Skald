@@ -1,0 +1,108 @@
+# Chatterbox (`chatterbox`)
+
+Resemble AI voice-cloning neural text-to-speech family running inside an isolated PyTorch engine pack (`packs/chatterbox/`). Covers three checkpoints: **Multilingual V3** (22 languages, GPU), **Turbo** (English with paralinguistic tags, GPU), and **Nano** (compact English CPU checkpoint).
+
+## Licenses and third-party components
+
+| Component | Version / Ref | License | Commercial use | How Skald uses it | Source / link |
+|---|---|---|---|---|---|
+| Chatterbox model weights (`ve.safetensors`, `t3_*.safetensors`, `s3gen*.safetensors`, tokenizers) | `5bb1f6ee58` (V3), `749d1c1a46` (Turbo), `71ccd1d008` (Nano) | **MIT** | Yes | Downloaded directly from Hugging Face at pinned commit SHAs; zero pickle files | [ResembleAI/chatterbox](https://huggingface.co/ResembleAI/chatterbox), [chatterbox-turbo](https://huggingface.co/ResembleAI/chatterbox-turbo), [chatterbox-nano](https://huggingface.co/ResembleAI/chatterbox-nano) |
+| Vendored `src/chatterbox` inference code | `ab55923c27757c90cfcc407baa57dc25a7d25217` | **MIT** | Yes | Mirrored verbatim into `worker/skald_worker/_vendor/chatterbox/` with 3 minimal patches (`PATCHES.md`) and verification script (`scripts/verify_chatterbox_mirror.py`) | [resemble-ai/chatterbox](https://github.com/resemble-ai/chatterbox) |
+| `resemble-perth` | `1.0.1` | **MIT** | Yes | Implicit audio watermarking (`PerthImplicitWatermarker`), never disabled or stripped (SPEC D15) | PyPI `resemble-perth` |
+| `setuptools` | `80.10.2` | **MIT** | Yes | Pinned `<82` because `resemble-perth==1.0.1` imports `pkg_resources.resource_filename` | PyPI `setuptools` |
+| `omegaconf` | `2.4.0` | **BSD** | Yes | Used instead of `2.3.0` to avoid sdist-only `antlr4-python3-runtime==4.9.*` (`--only-binary :all:`) | PyPI `omegaconf` |
+| `soxr` (via `librosa`) | `1.1.0` | **LGPL-2.1-or-later** | Yes (per D10) | Transitive resampling dependency installed into the user's pack venv | PyPI `soxr` |
+| `torch` / `torchaudio` | `2.6.0+cpu` / `2.6.0+cu126` | **BSD-3-Clause** / **BSD** | Yes | Installed from the PyTorch index via `PYTORCH_INDEX_ALLOWLIST` | `download.pytorch.org` |
+| `nvidia-*-cu12` (CUDA pack only, 13 wheels) | `cu126` | NVIDIA Proprietary | User-downloaded (B5) | Downloaded directly on the user's machine; never bundled or mirrored by Skald | PyPI |
+| `pykakasi` | *omitted* | **GPL-3.0** | No (D10) | **Excluded** from `packs/chatterbox/`; Japanese (`ja`) is omitted from supported languages | — |
+| `gradio` | *omitted* | Apache-2.0 | — | Unused UI dependency; excluded to keep packs small | — |
+
+The full 101-package lockfile license audit is recorded in the T04.4 PR handoff. Zero GPL or AGPL packages appear in any `packs/chatterbox/locks/*.txt` lockfile (enforced by `scripts/tests/test_make_locks.py`).
+
+### Mirror patches (`worker/skald_worker/_vendor/chatterbox/PATCHES.md`)
+
+1. **`mtl_tts.py` (D13):** loads `ve.safetensors` and `s3gen.safetensors` (matching upstream's `s3gen` choice, not `s3gen_v3`) instead of `.pt` pickle files. Both `.safetensors` files were verified tensor-for-tensor against their `.pt` counterparts at `5bb1f6ee58` (`max_abs_diff = 0.0`; `s3gen.pt` has one extra buffer `tokenizer.window` listed in `S3Gen.ignore_state_dict_missing` and matching `S3Gen()` construction within `5.96e-08`, 1 float32 ULP). Uses `strict=False` and explicitly fails on any missing key outside `S3Gen.ignore_state_dict_missing` or any unexpected key.
+2. **`models/tokenizers/tokenizer.py` (A6):** reads `Cangjie5_TC.json` from the local pinned model directory with zero runtime network access.
+3. **`__init__.py`:** catches `PackageNotFoundError` around `version("chatterbox-tts")` and falls back to `"0.1.7+ab55923c27"` because the vendored mirror is imported without installing the PyPI distribution.
+
+## Checkpoints and hardware tiers
+
+| Checkpoint | Revision | Source repo | Device tier | Languages | Size (weights) | Status |
+|---|---|---|---|---|---|---|
+| `multilingual-v3` | `5bb1f6ee58` | `ResembleAI/chatterbox` | **CUDA only** (`cpu: null`, `min_vram_gb: pending`) | 22 languages (omits `ja`) | ~3.21 GB | **Pending owner GPU self-test** (provisional thresholds) |
+| `turbo` | `749d1c1a46` | `ResembleAI/chatterbox-turbo` | **CUDA only** (`cpu: null`, `min_vram_gb: pending`) | `en-us`, `en-gb` | ~2.99 GB | **Pending owner GPU self-test** (provisional thresholds) |
+| `nano` | `71ccd1d008` | `ResembleAI/chatterbox-nano` | **CPU only** (`cuda: null`, `min_ram_gb: 8.0`, `rtf_reference: 1.35`) | `en-us`, `en-gb` | ~1.94 GB | **Verified on CPU** (V3 contract + V4 N=5 calibrated) |
+
+### Measured CPU performance (`nano`)
+
+Measured on cloud Linux (`Intel(R) Xeon(R) CPU @ 2.00GHz`, 4 logical cores, 15.64 GB RAM, `torch==2.6.0+cpu`):
+
+- **Cold load time:** `25.53 s` in selftest (`11.97 s` warm OS page cache).
+- **RTF:** `2.14` on first call (computing reference conditionals), **`1.34–1.40`** steady-state with cached conditionals across 200–400 chars (`rtf_reference: 1.35`).
+- **Peak RSS:** `4,281.6 MiB` (`~4.18 GiB`); `min_ram_gb` set conservatively to `8.0`.
+- **CPU determinism (`deterministic_cpu`):** **`True`** (verified `exact=True`, `max_abs_diff = 0.0`, and byte-identical WAV output in V3 `test_synthesize_wav_and_cpu_determinism`).
+- **PerTh watermark:** verified active (`perth.PerthImplicitWatermarker().get_watermark(...) == 1.0`).
+
+### GPU performance (`multilingual-v3`, `turbo`)
+
+Minimum VRAM, RTF, peak VRAM, and V4 intelligibility thresholds for `multilingual-v3` and `turbo` are **pending owner GPU self-test** (`selftest/selftest.ipynb` with `BRANCH = "task/T04.4-chatterbox-adapter"`, `MODELS = ["chatterbox/multilingual-v3", "chatterbox/turbo", "chatterbox/nano"]`, `PACKS = []`). `catalog/catalog.json` keeps `cuda.min_vram_gb: null` until measured (`validate --release` rejects `null`).
+
+## Supported languages
+
+- **`turbo` and `nano`:** `en-us`, `en-gb` (mapped to English). Both are English-only; Turbo supports paralinguistic tags such as `[laugh]`.
+- **`multilingual-v3` (22 languages, mapped from BCP-47 to Chatterbox `language_id`):**
+  - **V4 passage coverage (provisional, pending owner GPU self-test):** `en-us`, `en-gb` (`-> en`), `es`, `fr`, `hi`, `it`, `pt-br` (`-> pt`).
+  - **Not yet verified (no selftest passages in repo):** `ar`, `da`, `de`, `el`, `fi`, `he`, `ko`, `ms`, `nl`, `no`, `pl`, `pt`, `ru`, `sv`, `sw`, `tr`, `zh`.
+- **Omitted language:** `ja` (Japanese) is **not advertised and rejected cleanly** in the adapter because upstream Japanese G2P requires GPL-3.0 `pykakasi`, which violates SPEC D10.
+
+## Capabilities, parameters, and starter voices
+
+- **Capabilities:** `presets`, `clone`, `style` (`blend` and `design` not supported).
+- **Clone reference spec (`clone_reference`):** `24,000 Hz`, `5.5 s`–`30.0 s`. Turbo and Nano assert reference clips are strictly longer than `5.0 s`; the adapter rejects shorter or longer clips cleanly with `unsupported_format`.
+- **Parameters (`ChatterboxParams`):**
+  - `exaggeration` (`float`, default `0.5`, range `0.0`–`2.0`): passed to `multilingual-v3`.
+  - `cfg_weight` (`float`, default `0.5`, range `0.0`–`1.0`): passed to `multilingual-v3`.
+  - **Turbo and Nano behavior (Q4):** when left at defaults (`0.5` / `0.5`), the adapter passes `0.0` / `0.0` silently so upstream does not emit spurious warnings. If a caller explicitly sets a non-default value on `turbo` or `nano`, the adapter emits a warning to the worker log (stderr, never stdout) and still passes `0.0`.
+- **Chunk limit (`max_chars`):** `300` characters. Tested on Nano CPU across 200, 300, 350, and 400 characters (all finite, `16.80–17.51` cps, RTF `1.34–1.40`); `300` leaves comfortable margin under upstream's 1,000-token `T3` cap on slower voices or dense prose.
+
+### Starter voices (rendered from Kokoro `model-files-v1.1`, seed `1001`)
+
+Generated deterministically by `scripts/make_chatterbox_starters.py` into `worker/skald_worker/assets/chatterbox/` with full hashes and source text in `PROVENANCE.json` (`24 kHz` mono `PCM_16`, total `3,158,752` bytes / `3.01 MiB`):
+
+| Voice ID | Name | Language | Gender | Kokoro source | Duration (s) | Size (bytes) |
+|---|---|---|---|---|---:|---:|
+| `cb_en_us_female` | Clara (EN-US) | `en-us` | female | `af_heart` | `7.500` | `360,044` |
+| `cb_en_us_male` | Arthur (EN-US) | `en-us` | male | `am_michael` | `8.775` | `421,244` |
+| `cb_en_gb_female` | Eleanor (EN-GB) | `en-gb` | female | `bf_emma` | `8.225` | `394,844` |
+| `cb_es_female` | Lucia (ES) | `es` | female | `ef_dora` | `7.500` | `360,044` |
+| `cb_fr_female` | Claire (FR) | `fr` | female | `ff_siwis` | `7.625` | `366,044` |
+| `cb_hi_female` | Ananya (HI) | `hi` | female | `hf_alpha` | `9.875` | `474,044` |
+| `cb_it_female` | Giulia (IT) | `it` | female | `if_sara` | `8.650` | `415,244` |
+| `cb_pt_br_female` | Helena (PT-BR) | `pt-br` | female | `pf_dora` | `7.650` | `367,244` |
+
+`turbo` and `nano` expose only the 3 English starter voices; `multilingual-v3` exposes all 8.
+
+## V4 intelligibility calibration (`nano`, CPU)
+
+Calibrated with `faster-whisper` `small` (`536b0662742c02347bc0e980a01041f333bce120`, CPU `int8`, `temperature=0.0`, `language_forced=true`, `vad_filter=false`) across seeds `1001–1005` using `ceil_0.01(max(worst + 0.05, worst * 1.5))` and median `chars_per_s`:
+
+| Language | Voice | `1001` | `1002` | `1003` | `1004` | `1005` | Worst WER | `max_error_rate` | Median `reference_cps` | QC |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| `en-us` | `cb_en_us_female` | `0.0000` | `0.0000` | `0.0250` | `0.0000` | `0.0000` | `0.0250` | **`0.08`** | **`16.75`** | 5/5 PASS |
+| `en-gb` | `cb_en_gb_female` | `0.0375` | `0.0000` | `0.0375` | `0.0500` | `0.0000` | `0.0500` | **`0.10`** | **`16.41`** | 5/5 PASS |
+
+`multilingual-v3` and `turbo` entries in `selftest/thresholds.json` are flagged `"provisional": true` with `max_error_rate: null` and `reference_cps: null` pending the owner's GPU self-test.
+
+## Watermarks
+
+Every output from Chatterbox (`multilingual-v3`, `turbo`, and `nano`) carries Resemble AI's imperceptible **PerTh implicit audio watermark** (`resemble-perth==1.0.1`). Verified directly on Nano CPU output (`get_watermark == 1.0`). Per SPEC D15, Skald never disables, patches, or strips this watermark.
+
+## Known issues
+
+1. **`pkg_resources` deprecation warning:** `resemble-perth==1.0.1` imports `pkg_resources.resource_filename` (removed in `setuptools>=82`). `packs/chatterbox/requirements.in` pins `setuptools==80.10.2`; the runtime deprecation warning is preserved unsilenced per AGENTS rule 4.
+2. **`diffusers` `LoRACompatibleLinear` FutureWarning:** emitted unsilenced during model import by upstream `diffusers==0.29.0`.
+3. **`Reference mel length is not equal to 2 * reference token length`:** warning emitted by upstream Chatterbox when conditioning on some reference clips; synthesis completes normally.
+4. **Japanese (`ja`) omitted:** excluded because upstream Japanese G2P requires GPL-3.0 `pykakasi` (D10).
+5. **Style parameters ignored on Turbo/Nano:** `exaggeration` and `cfg_weight` apply only to `multilingual-v3` (see Q4 above).
+6. **Optional multilingual normalizers:** upstream tries lazy imports of `dicta_onnx` (`he`), `spacy_pkuseg` (`zh`, included in pack), and `russian_text_stresser` (`ru`). Hebrew diacritization and Russian stress labeling log warnings and fall back cleanly if unavailable.
+7. **Unmeasured GPU fields:** `multilingual-v3` and `turbo` VRAM, RTF, and V4 error thresholds await the owner's Colab/Kaggle GPU self-test.

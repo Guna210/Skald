@@ -300,7 +300,7 @@ class ChatterboxAdapter(Adapter):
         "tr",
         "zh",
     )
-    deterministic_cpu: ClassVar[bool] = False
+    deterministic_cpu: ClassVar[bool] = True
     params_model: ClassVar[type[BaseModel]] = ChatterboxParams
     clone_reference: ClassVar[CloneReferenceSpec | None] = CloneReferenceSpec(
         sample_rate=_CLONE_SAMPLE_RATE,
