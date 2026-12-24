@@ -246,6 +246,17 @@ def test_load_voices_unload_and_shutdown_lifecycle(
     worker_client.assert_all_stdout_valid_jsonrpc()
 
 
+def _write_contract_clone_ref(path: Path, hello: dict[str, Any]) -> None:
+    clone_ref = hello.get("clone_reference") or {}
+    sr = int(clone_ref.get("sample_rate", 24000))
+    min_s = float(clone_ref.get("min_seconds", 0.5))
+    duration_s = max(1.0, min_s + 0.5)
+    n_samples = int(round(sr * duration_s))
+    t = np.arange(n_samples, dtype=np.float32) / float(sr)
+    wave = (0.2 * np.sin(2.0 * np.pi * 220.0 * t)).astype(np.float32)
+    sf.write(str(path), wave, sr, subtype="PCM_16")
+
+
 def test_synthesize_wav_and_cpu_determinism(
     worker_client: WorkerClient,
     checkpoint_dir: Path,
@@ -261,7 +272,7 @@ def test_synthesize_wav_and_cpu_determinism(
         voice: dict[str, Any] = {"kind": "preset", "id": voices[0]["id"]}
     elif "clone" in hello["capabilities"]:
         ref_wav = tmp_path / "ref.wav"
-        sf.write(str(ref_wav), np.full(24000, 0.1, dtype=np.float32), 24000, subtype="PCM_16")
+        _write_contract_clone_ref(ref_wav, hello)
         voice = {"kind": "clone", "reference_wav": str(ref_wav)}
     else:
         pytest.skip("Adapter supports neither presets nor clone.")
@@ -412,7 +423,7 @@ def test_optional_capabilities_blend_clone_design(
 
     if "clone" in caps:
         ref_wav = tmp_path / "reference.wav"
-        sf.write(str(ref_wav), np.full(24000, 0.2, dtype=np.float32), 24000, subtype="PCM_16")
+        _write_contract_clone_ref(ref_wav, hello)
         clone_wav = tmp_path / "clone.wav"
         clone_resp = worker_client.call(
             "worker.synthesize",

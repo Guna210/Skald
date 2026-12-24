@@ -48,8 +48,14 @@ files = ["skald_worker"]
 exclude = ["^skald_worker/_vendor/"]
 
 [[tool.mypy.overrides]]
-module = ["soundfile", "onnxruntime", "misaki", "misaki.*", "spacy", "spacy.*"]
+module = ["soundfile", "onnxruntime", "misaki", "misaki.*", "spacy", "spacy.*", "torch", "torch.*"]
 ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = ["skald_worker._vendor", "skald_worker._vendor.*"]
+follow_imports = "skip"
+ignore_missing_imports = true
+ignore_errors = true
 
 [tool.pytest.ini_options]
 pythonpath = ["."]
