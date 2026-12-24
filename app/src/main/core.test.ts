@@ -1,10 +1,12 @@
 // @vitest-environment node
+import type { spawn } from 'child_process'
 import { EventEmitter } from 'events'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
+  attachBeforeQuitShutdown,
   buildCoreEnv,
   CoreCrashedError,
   CoreProcessManager,
@@ -12,7 +14,9 @@ import {
   CoreTimeoutError,
   DEFAULT_REQUEST_TIMEOUT_MS,
   DEFAULT_SHUTDOWN_TIMEOUT_MS,
+  DEFAULT_TASKKILL_TIMEOUT_MS,
   killProcessTree,
+  LineFramer,
   RenderPowerSaveGuard,
   resolveCoreCommand,
   type CoreCrashEvent,
@@ -164,21 +168,77 @@ describe('core command and environment resolution', () => {
     expect(prodEnv.SKALD_STORAGE_DIR).toBe(path.resolve(customStorage))
   })
 
-  it('uses taskkill /PID /T /F with windowsHide on win32', async () => {
-    const fakeChild = new EventEmitter()
-    const spawnFn = vi.fn(() => {
-      queueMicrotask(() => fakeChild.emit('close', 0))
+  it('uses taskkill /PID /T /F with windowsHide on win32 and returns true on 0 or 128', async () => {
+    for (const exitCode of [0, 128]) {
+      const fakeChild = new EventEmitter()
+      const spawnFn = vi.fn(() => {
+        queueMicrotask(() => fakeChild.emit('close', exitCode))
+        return fakeChild as never
+      })
+      const killFn = vi.fn()
+
+      const killed = await killProcessTree(1234, {
+        platform: 'win32',
+        spawnFn: spawnFn as never,
+        killFn
+      })
+
+      expect(killed).toBe(true)
+      expect(spawnFn).toHaveBeenCalledWith('taskkill', ['/PID', '1234', '/T', '/F'], {
+        stdio: 'ignore',
+        windowsHide: true
+      })
+      expect(killFn).not.toHaveBeenCalled()
+    }
+  })
+
+  it('falls back to killFn on non-zero taskkill exit and treats ESRCH as success (R1-5)', async () => {
+    const spawnNonZero = (): typeof spawn =>
+      vi.fn(() => {
+        const fakeChild = new EventEmitter()
+        queueMicrotask(() => fakeChild.emit('close', 1))
+        return fakeChild as never
+      }) as never
+
+    const killOk = vi.fn()
+    expect(
+      await killProcessTree(1234, { platform: 'win32', spawnFn: spawnNonZero(), killFn: killOk })
+    ).toBe(true)
+    expect(killOk).toHaveBeenCalledWith(1234, 'SIGKILL')
+
+    const killEsrch = vi.fn(() => {
+      throw Object.assign(new Error('not found'), { code: 'ESRCH' })
+    })
+    expect(
+      await killProcessTree(1234, { platform: 'win32', spawnFn: spawnNonZero(), killFn: killEsrch })
+    ).toBe(true)
+
+    const killEperm = vi.fn(() => {
+      throw Object.assign(new Error('access denied'), { code: 'EPERM' })
+    })
+    expect(
+      await killProcessTree(1234, { platform: 'win32', spawnFn: spawnNonZero(), killFn: killEperm })
+    ).toBe(false)
+  })
+
+  it('bounds taskkill duration and falls back to killFn on timeout (R1-5)', async () => {
+    const killerKill = vi.fn()
+    const spawnHanging = vi.fn(() => {
+      const fakeChild = Object.assign(new EventEmitter(), { kill: killerKill })
       return fakeChild as never
     })
     const killFn = vi.fn()
 
-    await killProcessTree(1234, { platform: 'win32', spawnFn: spawnFn as never, killFn })
-
-    expect(spawnFn).toHaveBeenCalledWith('taskkill', ['/PID', '1234', '/T', '/F'], {
-      stdio: 'ignore',
-      windowsHide: true
+    const killed = await killProcessTree(5678, {
+      platform: 'win32',
+      spawnFn: spawnHanging as never,
+      killFn,
+      taskkillTimeoutMs: 50
     })
-    expect(killFn).not.toHaveBeenCalled()
+
+    expect(killed).toBe(true)
+    expect(killerKill).toHaveBeenCalledTimes(1)
+    expect(killFn).toHaveBeenCalledWith(5678, 'SIGKILL')
   })
 })
 
@@ -218,6 +278,7 @@ describe('CoreProcessManager with fake core', () => {
   it('exposes the expected default timeouts', () => {
     expect(DEFAULT_REQUEST_TIMEOUT_MS).toBe(30_000)
     expect(DEFAULT_SHUTDOWN_TIMEOUT_MS).toBe(3_000)
+    expect(DEFAULT_TASKKILL_TIMEOUT_MS).toBe(5_000)
   })
 
   it('routes concurrent responses by id, maps RPC errors, delivers notifications, and passes env', async () => {
@@ -436,35 +497,276 @@ describe('CoreProcessManager with fake core', () => {
     expect(manager.getState()).toBe('stopped')
   })
 
-  it('tracks render.* job ids with powerSaveBlocker and clears on finish or crash', async () => {
+  it('tracks only render.start, render.resume, and render.rerender with powerSaveBlocker (R1-3)', async () => {
     const blocker = createFakePowerSaveBlocker()
     const { manager } = createManager({ powerSaveBlocker: blocker })
     manager.start()
 
-    // Non-job render.* and non-render jobs must not block sleep.
+    // Non-job render.* methods (including render.status with a job_id) and non-render jobs must not block sleep.
     await manager.request('render.plan')
+    await manager.request('render.status', { job_id: 'j_status1' })
     await manager.request('book.import', { job_id: 'j_import1' })
     expect(manager.isPowerSaveBlocking()).toBe(false)
     expect(blocker.starts).toHaveLength(0)
 
-    await manager.request('render.start', { job_id: 'j_render1' })
-    expect(manager.isPowerSaveBlocking()).toBe(true)
-    expect(blocker.starts).toHaveLength(1)
+    for (const [method, jobId] of [
+      ['render.start', 'j_render1'],
+      ['render.resume', 'j_render2'],
+      ['render.rerender', 'j_render3']
+    ] as const) {
+      await manager.request(method, { job_id: jobId })
+      expect(manager.isPowerSaveBlocking()).toBe(true)
 
-    await manager.request('test.finish_job', { job_id: 'j_render1' })
-    await vi.waitFor(() => {
-      expect(manager.isPowerSaveBlocking()).toBe(false)
-    })
-    expect(blocker.stops).toHaveLength(1)
+      await manager.request('test.finish_job', { job_id: jobId })
+      await vi.waitFor(() => {
+        expect(manager.isPowerSaveBlocking()).toBe(false)
+      })
+    }
+    expect(blocker.starts).toHaveLength(3)
+    expect(blocker.stops).toHaveLength(3)
 
     // Crash while a render job is active must clear the blocker.
-    await manager.request('render.start', { job_id: 'j_render2' })
+    await manager.request('render.start', { job_id: 'j_render4' })
     expect(manager.isPowerSaveBlocking()).toBe(true)
     await expect(manager.request('test.crash', { code: 1 })).rejects.toBeInstanceOf(
       CoreCrashedError
     )
     expect(manager.isPowerSaveBlocking()).toBe(false)
-    expect(blocker.stops).toHaveLength(2)
+    expect(blocker.stops).toHaveLength(4)
+  })
+
+  it('reaps the old process tree on unexpected POSIX exit before restarting (R1-7)', async () => {
+    const { manager } = createManager()
+    const crashes: CoreCrashEvent[] = []
+    manager.onNotification((method, params) => {
+      if (method === 'core.crashed') {
+        crashes.push(params as CoreCrashEvent)
+      }
+    })
+    manager.start()
+
+    const firstPid = manager.getPid()
+    expect(firstPid).not.toBeNull()
+    const { childPid } = await manager.request<{ childPid: number }>('test.spawn_child')
+    expect(isProcessAlive(childPid)).toBe(true)
+
+    await expect(manager.request('test.crash', { code: 1 })).rejects.toBeInstanceOf(
+      CoreCrashedError
+    )
+    expect(crashes).toHaveLength(1)
+    expect(crashes[0].restarting).toBe(true)
+    expect(manager.getPid()).not.toBe(firstPid)
+
+    await waitForExit(childPid)
+  })
+
+  it('reaps the old process tree via taskkill on unexpected win32 exit (R1-7)', async () => {
+    const fakeCore = Object.assign(new EventEmitter(), {
+      pid: 4321,
+      exitCode: null as number | null,
+      signalCode: null as NodeJS.Signals | null,
+      stdin: Object.assign(new EventEmitter(), { write: vi.fn() }),
+      stdout: new EventEmitter(),
+      stderr: new EventEmitter()
+    })
+    const fakeReplacement = Object.assign(new EventEmitter(), {
+      pid: 9876,
+      exitCode: null as number | null,
+      signalCode: null as NodeJS.Signals | null,
+      stdin: Object.assign(new EventEmitter(), { write: vi.fn() }),
+      stdout: new EventEmitter(),
+      stderr: new EventEmitter()
+    })
+    const taskkillChild = new EventEmitter()
+    const calls: string[] = []
+    const spawnFn = vi.fn((cmd: string) => {
+      calls.push(cmd)
+      if (cmd === 'taskkill') {
+        queueMicrotask(() => taskkillChild.emit('close', 0))
+        return taskkillChild as never
+      }
+      return (
+        calls.filter((c) => c !== 'taskkill').length === 1 ? fakeCore : fakeReplacement
+      ) as never
+    })
+
+    const { manager } = createManager({
+      platform: 'win32',
+      spawnFn: spawnFn as never
+    })
+    manager.start()
+    fakeCore.emit('exit', 1, null)
+
+    expect(spawnFn).toHaveBeenCalledWith('taskkill', ['/PID', '4321', '/T', '/F'], {
+      stdio: 'ignore',
+      windowsHide: true
+    })
+    expect(calls[1]).toBe('taskkill')
+    expect(manager.getPid()).toBe(9876)
+
+    fakeReplacement.exitCode = 0
+    await manager.shutdown()
+  })
+
+  it('marks manager failed when shutdown cannot confirm process termination (R1-5)', async () => {
+    const fakeChild = Object.assign(new EventEmitter(), {
+      pid: 2468,
+      exitCode: null as number | null,
+      signalCode: null as NodeJS.Signals | null,
+      stdin: Object.assign(new EventEmitter(), { write: vi.fn() }),
+      stdout: new EventEmitter(),
+      stderr: new EventEmitter()
+    })
+    const taskkillChild = new EventEmitter()
+    const spawnFn = vi.fn((cmd: string) => {
+      if (cmd === 'taskkill') {
+        queueMicrotask(() => taskkillChild.emit('close', 1))
+        return taskkillChild as never
+      }
+      return fakeChild as never
+    })
+    const killFn = vi.fn(() => {
+      throw Object.assign(new Error('access denied'), { code: 'EPERM' })
+    })
+
+    const { manager } = createManager({
+      platform: 'win32',
+      shutdownTimeoutMs: 20,
+      spawnFn: spawnFn as never,
+      killFn
+    })
+    manager.start()
+    await manager.shutdown()
+
+    expect(killFn).toHaveBeenCalledWith(2468, 'SIGKILL')
+    expect(manager.getState()).toBe('failed')
+    expect(manager.getLastError()?.message).toMatch(/failed to terminate/i)
+  })
+
+  it('handles synchronous spawn throws without escaping (R1-6)', async () => {
+    const fakeChild = Object.assign(new EventEmitter(), {
+      pid: 3333,
+      exitCode: null as number | null,
+      signalCode: null as NodeJS.Signals | null,
+      stdin: Object.assign(new EventEmitter(), { write: vi.fn() }),
+      stdout: new EventEmitter(),
+      stderr: new EventEmitter()
+    })
+
+    // First start throws synchronously once, then succeeds on restart.
+    let attempt = 0
+    const { manager: recovered } = createManager({
+      spawnFn: vi.fn(() => {
+        attempt += 1
+        if (attempt === 1) {
+          throw new Error('ENOENT sync')
+        }
+        return fakeChild as never
+      }) as never
+    })
+    const recoveredCrashes: CoreCrashEvent[] = []
+    recovered.onNotification((method, params) => {
+      if (method === 'core.crashed') {
+        recoveredCrashes.push(params as CoreCrashEvent)
+      }
+    })
+    expect(() => recovered.start()).not.toThrow()
+    expect(recoveredCrashes).toHaveLength(1)
+    expect(recoveredCrashes[0]).toMatchObject({ restarting: true })
+    expect(recovered.getState()).toBe('running')
+    fakeChild.exitCode = 0
+    await recovered.shutdown()
+
+    // Two synchronous spawn throws within 60 s stay down without throwing.
+    const { manager: failed } = createManager({
+      spawnFn: vi.fn(() => {
+        throw new Error('EACCES sync')
+      }) as never
+    })
+    const failedCrashes: CoreCrashEvent[] = []
+    failed.onNotification((method, params) => {
+      if (method === 'core.crashed') {
+        failedCrashes.push(params as CoreCrashEvent)
+      }
+    })
+    expect(() => failed.start()).not.toThrow()
+    expect(failedCrashes).toHaveLength(2)
+    expect(failedCrashes[0].restarting).toBe(true)
+    expect(failedCrashes[1].restarting).toBe(false)
+    expect(failed.getState()).toBe('failed')
+    expect(failed.getLastError()).toBeInstanceOf(CoreCrashedError)
+  })
+})
+
+describe('attachBeforeQuitShutdown (R1-2)', () => {
+  it('keeps preventing default across repeated quit attempts and exits only once after shutdown settles', async () => {
+    let beforeQuit: ((event: { preventDefault(): void }) => void) | undefined
+    const exit = vi.fn()
+    let resolveShutdown!: () => void
+    const shutdown = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveShutdown = resolve
+        })
+    )
+
+    let target: { shutdown: () => Promise<void> } | null = null
+    attachBeforeQuitShutdown(
+      {
+        on(_event, listener) {
+          beforeQuit = listener
+        },
+        exit
+      },
+      () => target
+    )
+
+    // Before core manager exists, quit is not prevented.
+    const preInitPrevent = vi.fn()
+    beforeQuit?.({ preventDefault: preInitPrevent })
+    expect(preInitPrevent).not.toHaveBeenCalled()
+
+    // Repeated quit attempts during shutdown all preventDefault and share one shutdown call.
+    target = { shutdown }
+    const firstPrevent = vi.fn()
+    const secondPrevent = vi.fn()
+    beforeQuit?.({ preventDefault: firstPrevent })
+    beforeQuit?.({ preventDefault: secondPrevent })
+
+    expect(firstPrevent).toHaveBeenCalledTimes(1)
+    expect(secondPrevent).toHaveBeenCalledTimes(1)
+    expect(shutdown).toHaveBeenCalledTimes(1)
+    expect(exit).not.toHaveBeenCalled()
+
+    resolveShutdown()
+    await vi.waitFor(() => {
+      expect(exit).toHaveBeenCalledTimes(1)
+    })
+    expect(exit).toHaveBeenCalledWith(0)
+  })
+})
+
+describe('LineFramer (R1-4)', () => {
+  it('frames a 50 MB single line across 64 KiB chunks in well under 1 s', () => {
+    const chunkSize = 64 * 1024
+    const chunkCount = 800 // 50 MiB
+    const chunk = Buffer.alloc(chunkSize, 0x61)
+    const lines: string[] = []
+    const framer = new LineFramer((line) => {
+      lines.push(line)
+    })
+
+    const start = performance.now()
+    for (let i = 0; i < chunkCount; i += 1) {
+      framer.push(chunk)
+    }
+    framer.push(Buffer.from('\n', 'utf8'))
+    framer.end()
+    const elapsedMs = performance.now() - start
+
+    expect(lines).toHaveLength(1)
+    expect(lines[0].length).toBe(chunkSize * chunkCount)
+    expect(elapsedMs).toBeLessThan(1_000)
   })
 })
 

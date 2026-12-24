@@ -2,7 +2,13 @@ import path from 'path'
 import { app, BrowserWindow, ipcMain, powerSaveBlocker, session, shell } from 'electron'
 import { IPC_APP_VERSION } from '@shared/skald-api'
 import { configureDevUserData } from './app-paths'
-import { CoreProcessManager, RotatingLogWriter, type CoreCrashEvent, type LogLevel } from './core'
+import {
+  attachBeforeQuitShutdown,
+  CoreProcessManager,
+  RotatingLogWriter,
+  type CoreCrashEvent,
+  type LogLevel
+} from './core'
 import { applyCspHeader, buildContentSecurityPolicy } from './csp'
 import { applyNavigationGuards, type NavigationScope } from './navigation'
 import { applySessionPermissionHandlers } from './permissions'
@@ -27,7 +33,6 @@ const cspPolicy = buildContentSecurityPolicy({
 
 let coreManager: CoreProcessManager | null = null
 let appLog: RotatingLogWriter | null = null
-let isQuitting = false
 
 function writeAppLog(level: LogLevel, message: string): void {
   const line = `[${level.toUpperCase()}] ${message}`
@@ -56,16 +61,7 @@ app.on('web-contents-created', (_event, contents) => {
   applyNavigationGuards(contents, navigationScope, (url) => shell.openExternal(url))
 })
 
-app.on('before-quit', (event) => {
-  if (isQuitting || !coreManager) {
-    return
-  }
-  event.preventDefault()
-  isQuitting = true
-  void coreManager.shutdown().finally(() => {
-    app.quit()
-  })
-})
+attachBeforeQuitShutdown(app, () => coreManager)
 
 void app.whenReady().then(() => {
   const userDataDir = app.getPath('userData')

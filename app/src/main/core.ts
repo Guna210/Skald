@@ -6,11 +6,18 @@ import { StringDecoder } from 'string_decoder'
 
 export const DEFAULT_REQUEST_TIMEOUT_MS = 30_000
 export const DEFAULT_SHUTDOWN_TIMEOUT_MS = 3_000
+export const DEFAULT_TASKKILL_TIMEOUT_MS = 5_000
 export const DEFAULT_CRASH_WINDOW_MS = 60_000
 export const DEFAULT_LOG_MAX_BYTES = 5 * 1024 * 1024
 
 const MAX_EARLY_FINISHED_JOB_IDS = 256
 const FORCE_KILL_WAIT_MS = 1_000
+// Only SPEC B8 render job methods return a tracked job_id released by job.finished.
+const RENDER_JOB_METHODS: ReadonlySet<string> = new Set([
+  'render.start',
+  'render.resume',
+  'render.rerender'
+])
 
 export type CoreState = 'idle' | 'running' | 'failed' | 'stopped'
 export type LogLevel = 'info' | 'warn' | 'error'
@@ -102,6 +109,12 @@ export interface KillProcessTreeOptions {
   readonly platform?: NodeJS.Platform
   readonly spawnFn?: typeof spawn
   readonly killFn?: typeof process.kill
+  readonly taskkillTimeoutMs?: number
+}
+
+export interface QuitAppLike {
+  on(event: 'before-quit', listener: (event: { preventDefault(): void }) => void): unknown
+  exit(exitCode?: number): void
 }
 
 export type CoreNotificationListener = (method: string, params: unknown) => void
@@ -117,11 +130,14 @@ export interface CoreProcessManagerOptions {
   readonly powerSaveBlocker?: PowerSaveBlockerLike
   readonly defaultTimeoutMs?: number
   readonly shutdownTimeoutMs?: number
+  readonly taskkillTimeoutMs?: number
   readonly crashWindowMs?: number
   readonly maxLogBytes?: number
   readonly now?: () => number
   readonly log?: (level: LogLevel, message: string) => void
   readonly platform?: NodeJS.Platform
+  readonly spawnFn?: typeof spawn
+  readonly killFn?: typeof process.kill
 }
 
 interface PendingRequest {
@@ -223,65 +239,156 @@ export class RotatingLogWriter {
   }
 }
 
+function fallbackKill(pid: number, killFn: typeof process.kill): boolean {
+  try {
+    killFn(pid, 'SIGKILL')
+    return true
+  } catch (err) {
+    return (err as NodeJS.ErrnoException | undefined)?.code === 'ESRCH'
+  }
+}
+
 export async function killProcessTree(
   pid: number | undefined,
   options: KillProcessTreeOptions = {}
-): Promise<void> {
+): Promise<boolean> {
   if (!pid || pid <= 0) {
-    return
+    return true
   }
 
   const platform = options.platform ?? process.platform
   const spawnFn = options.spawnFn ?? spawn
   const killFn = options.killFn ?? process.kill.bind(process)
+  const taskkillTimeoutMs = options.taskkillTimeoutMs ?? DEFAULT_TASKKILL_TIMEOUT_MS
 
   if (platform === 'win32') {
-    await new Promise<void>((resolve) => {
+    return await new Promise<boolean>((resolve) => {
       let settled = false
-      const done = (): void => {
-        if (!settled) {
-          settled = true
-          resolve()
+      let timer: ReturnType<typeof setTimeout> | undefined
+      const finish = (killed: boolean): void => {
+        if (settled) {
+          return
         }
+        settled = true
+        if (timer) {
+          clearTimeout(timer)
+        }
+        resolve(killed)
       }
+
       try {
         const killer = spawnFn('taskkill', ['/PID', String(pid), '/T', '/F'], {
           stdio: 'ignore',
           windowsHide: true
         })
-        killer.once('close', done)
-        killer.once('error', () => {
+        timer = setTimeout(() => {
           try {
-            killFn(pid, 'SIGKILL')
+            killer.kill()
           } catch {
-            // Process may already have exited.
+            // taskkill may already have exited.
           }
-          done()
+          finish(fallbackKill(pid, killFn))
+        }, taskkillTimeoutMs)
+        killer.once('close', (code) => {
+          // Windows taskkill exits 128 when the target process is not found (already gone).
+          if (code === 0 || code === 128) {
+            finish(true)
+            return
+          }
+          finish(fallbackKill(pid, killFn))
+        })
+        killer.once('error', () => {
+          finish(fallbackKill(pid, killFn))
         })
       } catch {
-        try {
-          killFn(pid, 'SIGKILL')
-        } catch {
-          // Process may already have exited.
-        }
-        done()
+        finish(fallbackKill(pid, killFn))
       }
     })
-    return
   }
 
   try {
     killFn(-pid, 'SIGKILL')
+    return true
   } catch (err) {
     const code = (err as NodeJS.ErrnoException | undefined)?.code
-    if (code !== 'ESRCH') {
-      try {
-        killFn(pid, 'SIGKILL')
-      } catch {
-        // Process may already have exited.
+    if (code === 'ESRCH') {
+      return true
+    }
+    return fallbackKill(pid, killFn)
+  }
+}
+
+export class LineFramer {
+  private readonly decoder = new StringDecoder('utf8')
+  private readonly onLine: (rawLine: string) => void
+  private pendingPieces: string[] = []
+
+  constructor(onLine: (rawLine: string) => void) {
+    this.onLine = onLine
+  }
+
+  push(chunk: Buffer): void {
+    const text = this.decoder.write(chunk)
+    let start = 0
+    let newlineIndex = text.indexOf('\n', start)
+    while (newlineIndex !== -1) {
+      const tail = text.slice(start, newlineIndex)
+      let rawLine: string
+      if (this.pendingPieces.length > 0) {
+        this.pendingPieces.push(tail)
+        rawLine = this.pendingPieces.join('')
+        this.pendingPieces = []
+      } else {
+        rawLine = tail
       }
+      this.onLine(rawLine)
+      start = newlineIndex + 1
+      newlineIndex = text.indexOf('\n', start)
+    }
+    if (start < text.length) {
+      this.pendingPieces.push(text.slice(start))
     }
   }
+
+  end(): void {
+    const tail = this.decoder.end()
+    if (tail.length > 0) {
+      this.pendingPieces.push(tail)
+    }
+    if (this.pendingPieces.length > 0) {
+      const rawLine = this.pendingPieces.join('')
+      this.pendingPieces = []
+      this.onLine(rawLine)
+    }
+  }
+}
+
+export function attachBeforeQuitShutdown(
+  electronApp: QuitAppLike,
+  getShutdownTarget: () => Pick<CoreProcessManager, 'shutdown'> | null
+): void {
+  let shutdownDone = false
+  let shutdownPromise: Promise<void> | null = null
+
+  electronApp.on('before-quit', (event) => {
+    if (shutdownDone) {
+      return
+    }
+    const target = getShutdownTarget()
+    if (!target) {
+      return
+    }
+    event.preventDefault()
+    if (!shutdownPromise) {
+      shutdownPromise = target
+        .shutdown()
+        .catch(() => {})
+        .finally(() => {
+          shutdownDone = true
+          electronApp.exit(0)
+        })
+    }
+  })
 }
 
 export class RenderPowerSaveGuard {
@@ -362,8 +469,11 @@ function formatExitReason(code: number | null, signal: NodeJS.Signals | null): s
 export class CoreProcessManager {
   private readonly options: CoreProcessManagerOptions
   private readonly platform: NodeJS.Platform
+  private readonly spawnFn: typeof spawn
+  private readonly killFn: typeof process.kill
   private readonly defaultTimeoutMs: number
   private readonly shutdownTimeoutMs: number
+  private readonly taskkillTimeoutMs: number
   private readonly crashWindowMs: number
   private readonly now: () => number
   private readonly log: (level: LogLevel, message: string) => void
@@ -384,8 +494,11 @@ export class CoreProcessManager {
   constructor(options: CoreProcessManagerOptions) {
     this.options = options
     this.platform = options.platform ?? process.platform
+    this.spawnFn = options.spawnFn ?? spawn
+    this.killFn = options.killFn ?? process.kill.bind(process)
     this.defaultTimeoutMs = options.defaultTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS
     this.shutdownTimeoutMs = options.shutdownTimeoutMs ?? DEFAULT_SHUTDOWN_TIMEOUT_MS
+    this.taskkillTimeoutMs = options.taskkillTimeoutMs ?? DEFAULT_TASKKILL_TIMEOUT_MS
     this.crashWindowMs = options.crashWindowMs ?? DEFAULT_CRASH_WINDOW_MS
     this.now = options.now ?? Date.now
     this.log = options.log ?? defaultStderrLog
@@ -499,13 +612,19 @@ export class CoreProcessManager {
     this.rejectAllPending(new Error('Core is shutting down'))
 
     this.shutdownPromise = (async () => {
+      let exitedFlag = false
       const exited = new Promise<void>((resolve) => {
         if (child.exitCode !== null || child.signalCode !== null) {
+          exitedFlag = true
           resolve()
           return
         }
-        child.once('exit', () => resolve())
-        child.once('error', () => resolve())
+        const onDone = (): void => {
+          exitedFlag = true
+          resolve()
+        }
+        child.once('exit', onDone)
+        child.once('error', onDone)
       })
 
       const shutdownMsg = JSON.stringify({
@@ -535,7 +654,12 @@ export class CoreProcessManager {
           'warn',
           `Core did not exit within ${this.shutdownTimeoutMs} ms; killing process tree (pid=${child.pid ?? 'unknown'})`
         )
-        await killProcessTree(child.pid, { platform: this.platform })
+        const killed = await killProcessTree(child.pid, {
+          platform: this.platform,
+          spawnFn: this.spawnFn,
+          killFn: this.killFn,
+          taskkillTimeoutMs: this.taskkillTimeoutMs
+        })
         let waitTimer: ReturnType<typeof setTimeout> | undefined
         await Promise.race([
           exited,
@@ -545,6 +669,17 @@ export class CoreProcessManager {
         ])
         if (waitTimer) {
           clearTimeout(waitTimer)
+        }
+
+        if (!killed && !exitedFlag) {
+          const err = new Error(
+            `Failed to terminate core process tree (pid=${child.pid ?? 'unknown'})`
+          )
+          this.state = 'failed'
+          this.lastError = err
+          this.log('error', err.message)
+          this.clearPowerSave()
+          return
         }
       }
 
@@ -556,6 +691,58 @@ export class CoreProcessManager {
     })()
 
     return this.shutdownPromise
+  }
+
+  private handleCoreFailure(
+    code: number | null,
+    signal: NodeJS.Signals | null,
+    oldPid: number | undefined,
+    spawnError?: Error
+  ): void {
+    this.child = null
+    this.clearPowerSave()
+
+    const now = this.now()
+    this.crashTimestamps = this.crashTimestamps.filter((ts) => now - ts < this.crashWindowMs)
+    this.crashTimestamps.push(now)
+
+    const restarting = this.crashTimestamps.length < 2
+    const reason = spawnError
+      ? `failed to start core: ${spawnError.message}`
+      : `core ${formatExitReason(code, signal)}`
+    const crashError = new CoreCrashedError(reason, code, signal, restarting)
+
+    if (restarting) {
+      this.log('warn', `${reason}; restarting once`)
+    } else {
+      this.state = 'failed'
+      this.lastError = crashError
+      this.log('error', `${reason}; crashed twice within ${this.crashWindowMs} ms, staying down`)
+    }
+
+    this.rejectAllPending(crashError)
+
+    // Best-effort reap of the old process tree before spawning a replacement.
+    if (oldPid && oldPid > 0) {
+      void killProcessTree(oldPid, {
+        platform: this.platform,
+        spawnFn: this.spawnFn,
+        killFn: this.killFn,
+        taskkillTimeoutMs: this.taskkillTimeoutMs
+      }).catch(() => {})
+    }
+
+    const event: CoreCrashEvent = {
+      code,
+      signal,
+      message: reason,
+      restarting
+    }
+    this.emitNotification('core.crashed', event)
+
+    if (restarting) {
+      this.spawnChild()
+    }
   }
 
   private spawnChild(): void {
@@ -578,15 +765,22 @@ export class CoreProcessManager {
     })
 
     const isWindows = this.platform === 'win32'
-    const child = spawn(resolved.command, [...resolved.args], {
-      env,
-      stdio: ['pipe', 'pipe', 'pipe'],
-      shell: false,
-      // POSIX: detached puts core + workers in a new process group for kill(-pid).
-      // Windows: windowsHide hides the console window; taskkill /T /F kills the tree.
-      detached: !isWindows,
-      windowsHide: isWindows
-    })
+    let child: CoreChild
+    try {
+      child = this.spawnFn(resolved.command, [...resolved.args], {
+        env,
+        stdio: ['pipe', 'pipe', 'pipe'],
+        shell: false,
+        // POSIX: detached puts core + workers in a new process group for kill(-pid).
+        // Windows: windowsHide hides the console window; taskkill /T /F kills the tree.
+        detached: !isWindows,
+        windowsHide: isWindows
+      })
+    } catch (err) {
+      const spawnError = err instanceof Error ? err : new Error(String(err))
+      this.handleCoreFailure(null, null, undefined, spawnError)
+      return
+    }
 
     this.child = child
     this.state = 'running'
@@ -597,26 +791,16 @@ export class CoreProcessManager {
       }
     })
 
-    const decoder = new StringDecoder('utf8')
-    let lineBuffer = ''
+    const framer = new LineFramer((rawLine) => {
+      this.handleStdoutLine(rawLine)
+    })
 
     child.stdout.on('data', (chunk: Buffer) => {
-      lineBuffer += decoder.write(chunk)
-      let newlineIndex = lineBuffer.indexOf('\n')
-      while (newlineIndex !== -1) {
-        const rawLine = lineBuffer.slice(0, newlineIndex)
-        lineBuffer = lineBuffer.slice(newlineIndex + 1)
-        this.handleStdoutLine(rawLine)
-        newlineIndex = lineBuffer.indexOf('\n')
-      }
+      framer.push(chunk)
     })
 
     child.stdout.on('end', () => {
-      lineBuffer += decoder.end()
-      if (lineBuffer.length > 0) {
-        this.handleStdoutLine(lineBuffer)
-        lineBuffer = ''
-      }
+      framer.end()
     })
 
     child.stderr.on('data', (chunk: Buffer) => {
@@ -640,40 +824,7 @@ export class CoreProcessManager {
         return
       }
 
-      this.child = null
-      this.clearPowerSave()
-
-      const now = this.now()
-      this.crashTimestamps = this.crashTimestamps.filter((ts) => now - ts < this.crashWindowMs)
-      this.crashTimestamps.push(now)
-
-      const restarting = this.crashTimestamps.length < 2
-      const reason = spawnError
-        ? `failed to start core: ${spawnError.message}`
-        : `core ${formatExitReason(code, signal)}`
-      const crashError = new CoreCrashedError(reason, code, signal, restarting)
-
-      if (restarting) {
-        this.log('warn', `${reason}; restarting once`)
-      } else {
-        this.state = 'failed'
-        this.lastError = crashError
-        this.log('error', `${reason}; crashed twice within ${this.crashWindowMs} ms, staying down`)
-      }
-
-      this.rejectAllPending(crashError)
-
-      if (restarting) {
-        this.spawnChild()
-      }
-
-      const event: CoreCrashEvent = {
-        code,
-        signal,
-        message: reason,
-        restarting
-      }
-      this.emitNotification('core.crashed', event)
+      this.handleCoreFailure(code, signal, child.pid, spawnError)
     }
 
     child.once('error', (err) => {
@@ -727,7 +878,7 @@ export class CoreProcessManager {
       if ('result' in msg) {
         this.pending.delete(msg.id)
         clearTimeout(pending.timer)
-        if (pending.method.startsWith('render.')) {
+        if (RENDER_JOB_METHODS.has(pending.method)) {
           this.trackRenderJob(msg.result)
         }
         pending.resolve(msg.result)

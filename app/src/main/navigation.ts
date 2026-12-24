@@ -81,21 +81,14 @@ export function applyNavigationGuards(
     event.preventDefault()
   })
 
-  webContents.on('will-navigate', (details) => {
-    if (!isAllowedNavigationUrl(details.url, scope)) {
-      details.preventDefault()
-      void openAllowedExternalUrl(details.url, openExternal).catch(() => {})
-    }
-  })
-
-  // Block-only: Electron 45 routes script-driven main-frame navigations (no user gesture)
-  // and subframe navigations through will-frame-navigate; neither may open the OS browser.
+  // All in-window navigation is block-only; external links must use target="_blank" or window.open.
   const blockExternalNavigation = (details: Event<{ url: string }>): void => {
     if (!isAllowedNavigationUrl(details.url, scope)) {
       details.preventDefault()
     }
   }
 
+  webContents.on('will-navigate', blockExternalNavigation)
   webContents.on('will-frame-navigate', blockExternalNavigation)
   webContents.on('will-redirect', blockExternalNavigation)
 }

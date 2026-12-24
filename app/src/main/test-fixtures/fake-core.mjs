@@ -157,6 +157,18 @@ rl.on('line', (line) => {
       respond(id, { job_id: params.job_id })
       return
 
+    case 'render.resume':
+      respond(id, { job_id: params.job_id })
+      return
+
+    case 'render.rerender':
+      respond(id, { job_id: params.job_id })
+      return
+
+    case 'render.status':
+      respond(id, { job_id: params.job_id, status: 'running' })
+      return
+
     case 'render.plan':
       respond(id, { chunks: 5 })
       return
