@@ -224,6 +224,7 @@ class CatalogCheckpoint(BaseModel):
 
     id: str = Field(min_length=1)
     max_chars: int = Field(gt=0)
+    capabilities: list[str] | None = None
     default_revision: str = Field(min_length=1)
     revisions: list[CatalogRevision] = Field(min_length=1)
 
@@ -266,6 +267,12 @@ class CatalogModel(BaseModel):
             if cp.id in seen:
                 raise ValueError(f"Duplicate checkpoint id {cp.id!r} in model {self.id!r}.")
             seen.add(cp.id)
+            undeclared = set(cp.capabilities or ()) - set(self.capabilities)
+            if undeclared:
+                raise ValueError(
+                    f"Checkpoint {cp.id!r} lists capabilities {sorted(undeclared)} "
+                    f"that model {self.id!r} does not declare."
+                )
         return self
 
 

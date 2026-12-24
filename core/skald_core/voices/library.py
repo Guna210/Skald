@@ -949,7 +949,7 @@ class VoiceLibrary:
         presets: list[PresetVoice] = []
         now = self._time_fn()
         for item in self._discover_installed_checkpoints():
-            if "presets" not in item.model.capabilities:
+            if "presets" not in item.checkpoint.capabilities:
                 continue
             key = self._cache_key(item)
             with self._lock:
@@ -996,13 +996,20 @@ class VoiceLibrary:
         spec_root = normalized_spec.root
         required_cap = spec_root.kind if spec_root.kind != "preset" else "presets"
 
-        model, _cp, installed = self._find_checkpoint(model_id, checkpoint_id)
+        model, checkpoint, installed = self._find_checkpoint(model_id, checkpoint_id)
         if required_cap not in model.capabilities:
             raise SkaldError(
                 "unsupported_format",
                 f"Model {model.id!r} does not support {spec_root.kind!r} voices.",
                 details={"model_id": model.id, "capabilities": model.capabilities},
                 hint=f"Choose a model that supports {spec_root.kind}.",
+            )
+        if required_cap not in checkpoint.capabilities:
+            raise _invalid_params(
+                "checkpoint_id",
+                f"Checkpoint {model.id}/{checkpoint.id} does not support "
+                f"{spec_root.kind!r} voices.",
+                hint=f"Choose a {model.name} checkpoint that supports {spec_root.kind}.",
             )
 
         style_dict = dict(style_params) if style_params is not None else {}

@@ -431,6 +431,7 @@ def test_core_models_round_trip_json() -> None:
                     AnnotatedCatalogCheckpoint(
                         id="kokoro-v1.0",
                         max_chars=400,
+                        capabilities=["presets"],
                         default_revision="r1",
                         revisions=[
                             AnnotatedCatalogRevision(

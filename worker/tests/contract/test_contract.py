@@ -59,7 +59,8 @@ def _load_default_checkpoint(
     checkpoint_id: str,
     checkpoint_dir: Path,
     target_device: str | None,
-) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+) -> tuple[dict[str, Any], set[str], list[dict[str, Any]]]:
+    """Return hello, the loaded checkpoint's own capabilities, and its preset voices."""
     hello_resp = client.call("worker.hello")
     assert "result" in hello_resp, hello_resp
     hello = hello_resp["result"]
@@ -75,12 +76,15 @@ def _load_default_checkpoint(
         },
     )
     assert "result" in load_resp, load_resp
+    capabilities = set(load_resp["result"]["capabilities"])
+    assert capabilities and capabilities.issubset(hello["capabilities"])
 
     voices_resp = client.call("worker.voices")
     assert "result" in voices_resp, voices_resp
     voices = voices_resp["result"]["voices"]
     assert isinstance(voices, list)
-    return hello, voices
+    assert bool(voices) is ("presets" in capabilities)
+    return hello, capabilities, voices
 
 
 def _assert_valid_mono_wav(wav_path: Path, expected_rate: int) -> tuple[np.ndarray[Any, Any], int]:
@@ -224,11 +228,10 @@ def test_load_voices_unload_and_shutdown_lifecycle(
     )
     assert bad_load["error"]["data"]["kind"] == "adapter_unavailable"
 
-    hello, voices = _load_default_checkpoint(
+    hello, caps, voices = _load_default_checkpoint(
         worker_client, checkpoint_id, checkpoint_dir, target_device
     )
-    if "presets" in hello["capabilities"]:
-        assert len(voices) >= 1
+    if "presets" in caps:
         for voice in voices:
             assert isinstance(voice["id"], str) and voice["id"]
             assert isinstance(voice["name"], str) and voice["name"]
@@ -253,18 +256,18 @@ def test_synthesize_wav_and_cpu_determinism(
     target_device: str | None,
     tmp_path: Path,
 ) -> None:
-    hello, voices = _load_default_checkpoint(
+    hello, caps, voices = _load_default_checkpoint(
         worker_client, checkpoint_id, checkpoint_dir, target_device
     )
     language = str(hello["languages"][0])
-    if "presets" in hello["capabilities"]:
+    if "presets" in caps:
         voice: dict[str, Any] = {"kind": "preset", "id": voices[0]["id"]}
-    elif "clone" in hello["capabilities"]:
+    elif "clone" in caps:
         ref_wav = tmp_path / "ref.wav"
         sf.write(str(ref_wav), np.full(24000, 0.1, dtype=np.float32), 24000, subtype="PCM_16")
         voice = {"kind": "clone", "reference_wav": str(ref_wav)}
     else:
-        pytest.skip("Adapter supports neither presets nor clone.")
+        pytest.skip("Checkpoint supports neither presets nor clone.")
 
     synth_dir = tmp_path / "synth_out"
     synth_dir.mkdir()
@@ -319,7 +322,9 @@ def test_param_validation_and_errors(
     target_device: str | None,
     tmp_path: Path,
 ) -> None:
-    hello, _ = _load_default_checkpoint(worker_client, checkpoint_id, checkpoint_dir, target_device)
+    hello, caps, _ = _load_default_checkpoint(
+        worker_client, checkpoint_id, checkpoint_dir, target_device
+    )
     language = str(hello["languages"][0])
 
     # Missing required field -> -32602
@@ -353,7 +358,7 @@ def test_param_validation_and_errors(
     assert unknown_param["error"]["data"]["kind"] == "internal"
 
     # Unknown preset voice -> application error from allowed subset
-    if "presets" in hello["capabilities"]:
+    if "presets" in caps:
         bad_voice = worker_client.call(
             "worker.synthesize",
             {
@@ -380,11 +385,10 @@ def test_optional_capabilities_blend_clone_design(
     target_device: str | None,
     tmp_path: Path,
 ) -> None:
-    hello, voices = _load_default_checkpoint(
+    hello, caps, voices = _load_default_checkpoint(
         worker_client, checkpoint_id, checkpoint_dir, target_device
     )
     language = str(hello["languages"][0])
-    caps = set(hello["capabilities"])
 
     if "blend" in caps:
         assert len(voices) >= 1
@@ -460,6 +464,8 @@ def test_optional_capabilities_blend_clone_design(
     if "design" in caps:
         assert "result" in design_resp, design_resp
         _assert_valid_mono_wav(design_wav, design_resp["result"]["sample_rate"])
+    elif "design" in hello["capabilities"]:
+        assert design_resp["error"]["data"]["kind"] == "unsupported_format"
     else:
         assert design_resp["error"]["code"] == METHOD_NOT_FOUND
 
@@ -479,7 +485,7 @@ def test_fake_modes_and_stdout_protection(
     if adapter_name != "fake":
         pytest.skip("Fake-mode tests only run against the fake adapter.")
 
-    _, voices = _load_default_checkpoint(
+    _, _, voices = _load_default_checkpoint(
         worker_client, checkpoint_id, checkpoint_dir, target_device
     )
     voice = {"kind": "preset", "id": voices[0]["id"]}
@@ -655,7 +661,7 @@ def test_fake_crash_mode(
     if adapter_name != "fake":
         pytest.skip("Crash mode test only runs against the fake adapter.")
 
-    _, voices = _load_default_checkpoint(
+    _, _, voices = _load_default_checkpoint(
         worker_client, checkpoint_id, checkpoint_dir, target_device
     )
     crash_wav = tmp_path / "crash.wav"
@@ -689,7 +695,7 @@ def test_cancel_by_kill_leaves_no_partial_wav_and_fresh_worker_works(
     if adapter_name != "fake":
         pytest.skip("Cancel hang test uses fake_mode='hang'.")
 
-    _, voices = _load_default_checkpoint(
+    _, _, voices = _load_default_checkpoint(
         worker_client, checkpoint_id, checkpoint_dir, target_device
     )
     cancel_wav = tmp_path / "cancelled.wav"
@@ -719,7 +725,7 @@ def test_cancel_by_kill_leaves_no_partial_wav_and_fresh_worker_works(
     # Verify a fresh worker starts and synthesizes cleanly after kill.
     fresh = WorkerClient(adapter_name, worker_python=worker_python, call_timeout=call_timeout)
     try:
-        _, fresh_voices = _load_default_checkpoint(
+        _, _, fresh_voices = _load_default_checkpoint(
             fresh, checkpoint_id, checkpoint_dir, target_device
         )
         ok_wav = tmp_path / "fresh_ok.wav"

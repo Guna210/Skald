@@ -135,7 +135,7 @@ def _setup_fake_espeak(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple
 
 
 def test_lazy_imports_and_adapter_registry() -> None:
-    assert ADAPTER_VERSIONS == {"kokoro": "0.1.0"}
+    assert ADAPTER_VERSIONS["kokoro"] == "0.1.0"
     assert "fake" not in ADAPTER_VERSIONS
 
     code = (

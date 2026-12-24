@@ -38,6 +38,8 @@ Every default from `SPEC.md` C1, each with a one-line rationale. Tasks that impl
 - **Speed:** 1.0 (range 0.5–2.0, only for adapters that support it). *Rationale: the model's natural pace; the range is what models handle without artifacts.*
 - **Kokoro defaults (`max_chars` / `speed`):** `max_chars` = **350**, `speed` = **1.0** (range **0.5–2.0**). *Rationale: 350 characters keeps most prose under Kokoro's 510-phoneme-token ONNX window while the adapter splits digit-heavy chunks internally, and speed 1.0 (range 0.5–2.0) preserves natural Kokoro prosody without synthesis artifacts.*
 
+- **Qwen3-TTS defaults (`max_chars` / `instruct` / dtype):** `max_chars` = **400**, `instruct` = **empty** (at most 500 characters, 1.7B CustomVoice only), dtype `auto` = **bfloat16** on GPUs with native support, else **float32**; sampling settings are upstream's own. *Rationale: upstream publishes no text limit, and 0.6B CustomVoice spoke 397 English characters completely (word error rate 0.0, one sample); float16 is reported to crash during sampling on Turing GPUs such as the T4 ([QwenLM/Qwen3-TTS#43](https://github.com/QwenLM/Qwen3-TTS/issues/43)).*
+
 ## C1.4 Per-chunk quality checks (in the app)
 
 | Check | Default | On failure | Rationale |
