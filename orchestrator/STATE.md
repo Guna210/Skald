@@ -13,7 +13,7 @@ Current log file: `CONTEXT4.md` (E-0191 onward). Older: `CONTEXT3.md` (E-0118 �
 
 ## Available, not started (prompt only when the owner asks; E-0057)
 - **T04.4** Chatterbox [GPU] (prerequisites below; owner Colab), **T04.5** Qwen3-TTS [GPU] [STRONG MODEL], **T04.6** VoxCPM2 [GPU], **T04.7** non-commercial spike [SPIKE] [STRONG MODEL] [REVIEW] (owner licence reading), **T05.2** voice design, **T05.3** voice assignments, **T06.3** typed RPC bridge, **T06.4** UI foundation (gated on the owner's Liquid Glass screenshots + glass spike).
-- Next unlocks: T04.3 ← T04.2 (+T03.8, T03.6, T03.5); T04.4–T04.7 ← T04.3; T05.2/T05.3 ← T05.1; T06.2 ← T06.1 + T01.3; T05.8 needs T04.1.
+- Next unlocks: T04.8 ← T04.7; T05.4 ← T05.3; T06.5 ← T06.4; T06.6 ← T06.3; T07.1 ← T06.3 + T06.4; T07.2 ← T06.3 + T06.4; T07.10 ← T06.3 + T06.4; T08.2 ← T04.4–T04.6 + T04.8.
 
 ## Waiting on the owner
 1. Pick the next task(s).
