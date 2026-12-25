@@ -784,3 +784,20 @@ Decision: the cause is unknown, so no fix prompt yet. Asked the owner for:
  (1) the report's Failures section (cli.py puts the worker error's details = str(exc) there);
  (2) a diagnostic cell loading ChatterboxTurboTTS.from_local(<turbo dir>, device="cuda:0") directly in the cu12 pack, plus a torch.cuda check, for the full traceback.
 Also noted for the fix round: the selftest must show the worker's full traceback (all stderr lines of the exception, capped) in the cell/report, so GPU failures are diagnosable without extra cells.
+
+### E-0246 · 2026-12-25 (Asia/Colombo) · T04.4 · GPU-RUN (2nd attempt result) + FIX-PROMPT (O-3)
+Context:
+ - The owner's 2nd Colab report (7c0d822): Driver CUDA 13.0, Tesla T4.
+   - multilingual-v3 FAIL and turbo FAIL ("Internal error", with no details in Failures);
+   - nano (cpu) PASS: install 60.66 s, load 13.73 s, RTF 3.56 on the 2-core Colab CPU, en-us WER 0.0000 (max 0.08), en-gb 0.0375 (max 0.10), duration ratios 0.99/1.03, QC PASS.
+   - Overall FAIL (1/3).
+ - Diagnostics (owner cells):
+   (1) loading ChatterboxTurboTTS.from_local(<turbo>, device="cuda:0") directly in the cu12 pack WORKS ("TURBO LOADED OK on cuda:0"; torch.cuda.is_available True, Tesla T4);
+   (2) driving the worker over stdio with hello + load(turbo, cuda:0) gives a traceback: adapters/chatterbox.py:400 `torch.cuda.reset_peak_memory_stats(device)` → torch/cuda/memory.py → RuntimeError: "Invalid device argument". torch raises this when the CUDA caching allocator isn't initialised yet (called before any CUDA use).
+ - The error response carried details "Invalid device argument", but the selftest Failures section showed only "Internal error".
+Decision: pre-review fix O-3:
+ a) initialise CUDA before any memory-stats call (for example torch.cuda.set_device(device) / torch.cuda.init(), or a tiny allocation) at chatterbox.py:400 and :501;
+ b) a measurement helper must NEVER fail a load or synthesis: wrap reset/max_memory calls in try/except RuntimeError → log a warning (to stderr), peak = None; the same in protocol.py:438 _query_peak_vram_mb;
+ c) the unit test's fake torch must model "reset before init raises", so the test fails on the old code;
+ d) the selftest report's Failures and summary show the worker error's kind + details (e.g. "internal: Invalid device argument") and the selftest cell shows all the stderr lines of a worker exception (capped about 40 lines), not just the first.
+Then the owner's 3rd Colab run.
