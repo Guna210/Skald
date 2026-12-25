@@ -736,3 +736,29 @@ Decisions:
  - Q5a → (a): omit ja from V3's advertised languages (no GPL pykakasi); 22 languages, with the reason in the card (as G-K4).
  - Q5b → (b), per E-0241: reference_cps null on provisional rows; the duration-ratio check reports "n/a (provisional)"; silence/clipping/NaN QC still run. Not 15.0 (a guess could false-fail and isn't a measurement).
 Owner informed in plain terms.
+
+### E-0243 · 2026-12-25 (Asia/Colombo) · T04.4 · FIX-PROMPT (O-1) + OWNER-ACTION (GPU self-test)
+Context: T04.4 Builder handoff, round 1 (AGENT: Antigravity/Gemini). PR #36 (Guna210/Skald) head 403d1be: 6 commits, 104 files (+19716/−72).
+ - Contents:
+   - the T04.3 prerequisites (resolve_worker_wheel → installer + selftest; R2-1/2/3);
+   - ★ per-checkpoint hardware/languages, min_vram_gb null, provisional thresholds (reference_cps null; PROVISIONAL reporting);
+   - the vendored MIT chatterbox @ab55923c27 (54 files incl. LICENSE, SOURCE.md, PATCHES.md) + scripts/verify_chatterbox_mirror.py;
+   - packs/chatterbox: 8 locks, torch 2.6.0, torchaudio allowlisted, 101 packages, no GPL / pykakasi / gradio; soxr LGPL; NVIDIA wheels user-downloaded;
+   - 8 Kokoro starter clips (3.01 MiB, provenance);
+   - catalog chatterbox (V3 @5bb1f6ee, turbo @749d1c1a, nano @71ccd1d0; zero pickle; 22 languages without ja);
+   - Nano thresholds en-us 0.08 / en-gb 0.10 (N=5: worst 0.025 / 0.05; arithmetic checked: max(0.075, 0.0375) → 0.08; max(0.10, 0.075) → 0.10);
+   - Nano deterministic_cpu True (max_abs_diff 0); max_chars 300;
+   - the .pt vs .safetensors tensors verified identical (ve 16/16; s3gen 2490 vs 2489, only tokenizer.window).
+ - Builder decisions:
+   - Patch 3 (the version() fallback);
+   - Patch 1 strict=False plus an explicit allowlist check;
+   - setuptools==80.10.2 pin (perth needs pkg_resources);
+   - omegaconf 2.4.0 (avoids an sdist-only antlr4);
+   - test updates for the adapter registry.
+ - The T04.5 Builder (Opus) said its CI can only be fixed after T04.4 merges; that is expected (E-0240 coordination).
+CI on 403d1be: core (windows-latest) FAILED; everything else success. Diagnosis (job log): scripts/tests test_verify_chatterbox_mirror_offline gives 49 "SHA-256 mismatch" entries (LICENSE first). The Windows git checkout converts the vendored files to CRLF (core.autocrlf), so the byte hashes against upstream fail. Same class as T02.8's golden files (E-0168/.gitattributes).
+Decision: pre-review fix O-1:
+ - .gitattributes: `worker/skald_worker/_vendor/** -text`, so the mirror is checked out byte-identical on every OS; verify the existing files are stored LF in the index (renormalise if needed);
+ - add worker/build/ to .gitignore (the Builder's own follow-up);
+ - no product change; report Windows CI green.
+In parallel: the owner's Colab GPU self-test on task/T04.4-chatterbox-adapter with MODELS = ["chatterbox/multilingual-v3", "chatterbox/turbo", "chatterbox/nano"], PACKS = [] (O-1 doesn't affect Linux/Colab). The expected overall result is PROVISIONAL (V3/Turbo) + PASS (nano). Then: the Orchestrator approves the GPU thresholds → a fix round records them with VRAM/RTF → a fresh Opus Reviewer (the Reviewer may start once O-1 is green).
