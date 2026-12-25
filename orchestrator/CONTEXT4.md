@@ -777,3 +777,10 @@ Decision:
  - grep the other adapters/protocol for the same pattern.
  - Then the owner re-runs Colab (re-open the notebook from GitHub).
  - The O-1 push (cf4269f) has landed; its CI status is checked with O-2.
+
+### E-0245 · 2026-12-25 (Asia/Colombo) · T04.4 · GPU-RUN (2nd attempt, GPU loads fail)
+Context: T04.4 O-2 landed: 7c0d822 "use indexed cuda:N device_options…"; CI on 7c0d822 is all success (verified). The owner re-ran Colab: --check now reports devices ["cpu","cuda:0"] (O-2 works). But worker.load raised "ERROR [skald_worker.protocol] Unhandled error in worker method worker.load" for BOTH multilingual-v3 and turbo (03:24:20 and 03:25:08); Nano (cpu) started. The cell shows no exception text: the selftest relays only the first stderr line of logger.exception.
+Decision: the cause is unknown, so no fix prompt yet. Asked the owner for:
+ (1) the report's Failures section (cli.py puts the worker error's details = str(exc) there);
+ (2) a diagnostic cell loading ChatterboxTurboTTS.from_local(<turbo dir>, device="cuda:0") directly in the cu12 pack, plus a torch.cuda check, for the full traceback.
+Also noted for the fix round: the selftest must show the worker's full traceback (all stderr lines of the exception, capped) in the cell/report, so GPU failures are diagnosable without extra cells.
