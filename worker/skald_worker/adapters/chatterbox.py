@@ -219,7 +219,7 @@ def _load_starter_voices(checkpoint_id: str) -> tuple[list[VoiceInfo], dict[str,
 def _cuda_peak_vram_mb(torch_mod: Any, device: str) -> float | None:
     if not device.startswith("cuda") or not torch_mod.cuda.is_available():
         return None
-    return float(torch_mod.cuda.max_memory_allocated()) / (1024.0 * 1024.0)
+    return float(torch_mod.cuda.max_memory_allocated(device)) / (1024.0 * 1024.0)
 
 
 def _validate_ref_audio(wav_path: Path, *, checkpoint_id: str) -> None:
@@ -330,7 +330,7 @@ class ChatterboxAdapter(Adapter):
         except ImportError:
             return ["cpu"]
         if torch.cuda.is_available():
-            return ["cuda", "cpu"]
+            return ["cpu"] + [f"cuda:{i}" for i in range(int(torch.cuda.device_count()))]
         return ["cpu"]
 
     def check_dependencies(self) -> None:
@@ -397,7 +397,7 @@ class ChatterboxAdapter(Adapter):
         if device == "cpu" and threads is not None and threads > 0:
             torch.set_num_threads(threads)
         if device.startswith("cuda") and torch.cuda.is_available():
-            torch.cuda.reset_peak_memory_stats()
+            torch.cuda.reset_peak_memory_stats(device)
 
         voice_infos, voice_paths = _load_starter_voices(checkpoint_id)
 
@@ -498,7 +498,7 @@ class ChatterboxAdapter(Adapter):
             audio_prompt_arg = str(ref_path)
 
         if device.startswith("cuda") and torch_mod.cuda.is_available():
-            torch_mod.cuda.reset_peak_memory_stats()
+            torch_mod.cuda.reset_peak_memory_stats(device)
 
         _set_seed(torch_mod, device, seed)
 

@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 import subprocess
 import time
 from pathlib import Path
@@ -44,6 +45,18 @@ ALLOWED_WORKER_ERROR_KINDS = {
     "adapter_unavailable",
     "unsupported_format",
 }
+_CUDA_DEVICE_RE = re.compile(r"^cuda:\d+$")
+
+
+def _assert_valid_device_options(devices: Any) -> None:
+    assert isinstance(devices, list) and len(devices) >= 1
+    assert all(isinstance(d, str) for d in devices), devices
+    assert "cpu" in devices, devices
+    assert len(devices) == len(set(devices)), devices
+    for dev in devices:
+        assert dev == "cpu" or _CUDA_DEVICE_RE.fullmatch(dev) is not None, (
+            f"Invalid device option {dev!r}; expected 'cpu' or 'cuda:<index>'."
+        )
 
 
 def _select_device(hello: dict[str, Any], target_device: str | None) -> str:
@@ -120,7 +133,7 @@ def test_check_cli_succeeds_with_empty_stdout(
     assert parsed["adapter"] == adapter_name
     assert isinstance(parsed["adapter_version"], str) and parsed["adapter_version"]
     assert isinstance(parsed["worker_version"], str) and parsed["worker_version"]
-    assert isinstance(parsed["devices"], list) and parsed["devices"]
+    _assert_valid_device_options(parsed["devices"])
 
 
 def test_check_cli_unknown_adapter_fails_with_empty_stdout(
@@ -159,7 +172,7 @@ def test_hello_contract(
     assert isinstance(hello["worker_version"], str) and hello["worker_version"]
     assert isinstance(hello["python"], str) and hello["python"]
     assert hello["torch"] is None or isinstance(hello["torch"], str)
-    assert isinstance(hello["device_options"], list) and len(hello["device_options"]) >= 1
+    _assert_valid_device_options(hello["device_options"])
     assert set(hello["capabilities"]).issubset(ALLOWED_CAPABILITIES)
     assert isinstance(hello["max_chars"], int) and hello["max_chars"] > 0
     assert isinstance(hello["languages"], list) and len(hello["languages"]) >= 1
