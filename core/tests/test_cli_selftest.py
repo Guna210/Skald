@@ -1006,7 +1006,7 @@ def test_selftest_relays_worker_traceback_stderr_capped_at_40_lines(
         proc.kill_and_close()
 
     error_msgs = [r.message for r in caplog.records if r.levelno == logging.ERROR]
-    # ERROR header + Traceback header + 40 continuation lines (frame_0..frame_39); frame_40+ dropped.
+    # ERROR header + Traceback header + 40 continuations (frame_0..frame_39); frame_40+ dropped.
     assert any("Unhandled error in worker method worker.load" in m for m in error_msgs)
     assert any("Traceback (most recent call last):" in m for m in error_msgs)
     assert any('File "frame_0.py"' in m for m in error_msgs)
