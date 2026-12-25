@@ -801,3 +801,8 @@ Decision: pre-review fix O-3:
  c) the unit test's fake torch must model "reset before init raises", so the test fails on the old code;
  d) the selftest report's Failures and summary show the worker error's kind + details (e.g. "internal: Invalid device argument") and the selftest cell shows all the stderr lines of a worker exception (capped about 40 lines), not just the first.
 Then the owner's 3rd Colab run.
+
+### E-0247 · 2026-12-25 (Asia/Colombo) · — · DECISION (owner preference)
+Context: Owner: "going forward stop wasting tokens on asking questions like 'Have you pasted the fix…' at the end."
+Decision (standing): no closing confirmation questions ("Have you pasted…?", "Have you merged…?", etc.). End replies with the content only; ask only when a real decision is needed.
+Also answered: the notebook re-clones the branch on every run (cell 2 deletes /content/Skald and clones BRANCH), so O-3 (cli.py and adapter code only, not the notebook) is picked up by Runtime → Run all, with no re-open needed. Re-opening or refreshing is needed only when the notebook file itself changes; refreshing a tab opened from GitHub does re-fetch it.

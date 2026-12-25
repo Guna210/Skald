@@ -1,6 +1,6 @@
 # Orchestrator state — snapshot
 
-Last updated: 2026-12-23 (Asia/Colombo) · last entry: E-0246
+Last updated: 2026-12-23 (Asia/Colombo) · last entry: E-0247
 Current log file: `CONTEXT4.md` (E-0191 onward). Older: `CONTEXT3.md` (E-0118 … E-0190), `CONTEXT2.md` (E-0058 … E-0117), `CONTEXT.md` (E-0001 … E-0057). Grep the older files for history.
 
 ## Where the project is
@@ -28,6 +28,8 @@ None. `core/requirements.lock` (B3) → owned by T09.1 (E-0193).
 - Reviewer: a fresh Claude session per task; Sonnet by default; **Opus** for catalog, packs, licences, defaults, untrusted-input parsers, concurrency/processes; never the Builder's model. Same Reviewer session for later rounds.
 - A PR that conflicts with master gets a rebase-only prompt first. CI red or an obvious gap → an Orchestrator pre-review fix (O-n), which isn't a Reviewer round.
 - Round 3 CHANGES REQUESTED → rethink (CLAUDE.md). For a third round: give EXACT replacement text, and pre-check the diff and smoke-test the Reviewer's exact failing inputs before re-review (E-0135, E-0188).
+- **Owner preference (E-0247): no closing confirmation questions** ("Have you pasted/merged…?"). Ask only when a real decision is needed.
+- Colab: the notebook re-clones BRANCH on every run, so code-only pushes need just Runtime → Run all; re-open/refresh only when selftest.ipynb itself changes (E-0247).
 - Owner laptop steps: Windows 10, WezTerm opens cmd.exe by default → always say "type `powershell` first" (E-0200). The laptop has Python 3.14.4 (no 3.12): bootstrap core\.venv with `python -I scripts\fetch_deps.py` + `$env:Path = "$PWD\vendor\python\win64;$env:Path"` + setup.ps1 (E-0232).
 - Approved minors are usually carried to the next task touching the same file (listed below), not fixed in a new round.
 
