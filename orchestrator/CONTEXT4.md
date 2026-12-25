@@ -762,3 +762,18 @@ Decision: pre-review fix O-1:
  - add worker/build/ to .gitignore (the Builder's own follow-up);
  - no product change; report Windows CI green.
 In parallel: the owner's Colab GPU self-test on task/T04.4-chatterbox-adapter with MODELS = ["chatterbox/multilingual-v3", "chatterbox/turbo", "chatterbox/nano"], PACKS = [] (O-1 doesn't affect Linux/Colab). The expected overall result is PROVISIONAL (V3/Turbo) + PASS (nano). Then: the Orchestrator approves the GPU thresholds → a fix round records them with VRAM/RTF → a fresh Opus Reviewer (the Reviewer may start once O-1 is green).
+
+### E-0244 · 2026-12-25 (Asia/Colombo) · T04.4 · GPU-RUN (failed: device) + FIX-PROMPT (O-2)
+Context: the owner's Colab run (cell 3 output pasted, still running):
+ - the cu12 pack installed (100 packages, torch 2.6.0+cu126; the worker wheel installed; --check ok, with devices ["cuda","cpu"]);
+ - then worker.load for multilingual-v3 AND turbo failed: "adapter_unavailable: Device 'cuda:0' is not available; options: ['cuda', 'cpu']";
+ - Nano (cpu) proceeded. The GPU was never used. The owner asked whether to stop.
+Diagnosis (branch code): adapters/chatterbox.py device_options() returns ["cuda","cpu"], but B6 requires device_options ["cpu","cuda:0",…] (indexed). The core/selftest requests "cuda:<gpu_index>" (E-0144/E-0175), and load() checks `device not in allowed_devices`. The contract suite doesn't check the device-option format, so CI couldn't catch it (CI has no GPU).
+Decision:
+ - the owner stops the run (Runtime → Interrupt execution); the result is void and Nano is already measured;
+ - pre-review fix O-2: device_options returns ["cpu"] + [f"cuda:{i}" for i in range(torch.cuda.device_count())]; load() accepts exactly those;
+ - contract suite: every device option is "cpu" or matches ^cuda:\d+$, and "cpu" is present;
+ - a unit test with a mocked torch reporting 1 GPU;
+ - grep the other adapters/protocol for the same pattern.
+ - Then the owner re-runs Colab (re-open the notebook from GitHub).
+ - The O-1 push (cf4269f) has landed; its CI status is checked with O-2.
