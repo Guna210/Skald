@@ -295,7 +295,7 @@ def _run_pack_check(
             "torch_cuda": None,
             "device": None,
             "passed": False,
-            "failure_reasons": [str(exc)],
+            "failure_reasons": [_format_exception_reason(exc)],
         }
 
     install_time_s = round(time.monotonic() - t0, 3)
@@ -556,7 +556,7 @@ def _run_checkpoint(
                 pack_dir = Path(raw_pack_dir)
     except Exception as exc:
         record["install_time_s"] = round(time.monotonic() - t_inst, 3)
-        record["failure_reasons"].append(f"Install failed: {exc}")
+        record["failure_reasons"].append(f"Install failed: {_format_exception_reason(exc)}")
         return record, meta
     record["install_time_s"] = round(time.monotonic() - t_inst, 3)
 
@@ -636,7 +636,7 @@ def _run_checkpoint(
                     flush=True,
                 )
     except Exception as exc:
-        record["failure_reasons"].append(str(exc))
+        record["failure_reasons"].append(_format_exception_reason(exc))
     finally:
         worker_manager.unload(target)
 
@@ -659,6 +659,32 @@ def _run_checkpoint(
         bool(passage_results) and any(p.provisional for p in passage_results) and record["passed"]
     )
     return record, meta
+
+
+def _format_exception_reason(exc: BaseException) -> str:
+    """Format an exception for selftest failure_reasons and markdown table cells."""
+    if isinstance(exc, SkaldError):
+        detail = ""
+        if isinstance(exc.details, str):
+            detail = exc.details
+        elif isinstance(exc.details, dict):
+            compact = {k: v for k, v in exc.details.items() if k != "stderr_tail"}
+            if compact:
+                detail = json.dumps(compact, ensure_ascii=False, sort_keys=True)
+        elif exc.details is not None:
+            detail = str(exc.details)
+        detail = " ".join(detail.split())
+        msg = " ".join(exc.message.split())
+        if detail and detail != msg:
+            if msg.lower() in {"internal error", "worker error"}:
+                text = f"{exc.kind}: {detail}"
+            else:
+                text = f"{exc.kind}: {msg} ({detail})"
+        else:
+            text = f"{exc.kind}: {msg}"
+    else:
+        text = " ".join(str(exc).split())
+    return text.replace("|", "/")
 
 
 def _fmt_num(val: float | None, digits: int = 2) -> str:

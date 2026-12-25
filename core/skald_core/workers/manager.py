@@ -7,6 +7,7 @@ import logging
 import os
 import platform
 import queue
+import re
 import subprocess
 import sys
 import threading
@@ -43,10 +44,14 @@ DEFAULT_SYNTHESIZE_TIMEOUT_S = 300.0
 DEFAULT_CALL_TIMEOUT_S = 30.0
 DEFAULT_IDLE_TIMEOUT_S = 300.0
 STDERR_TAIL_LINES = 200
+MAX_EXCEPTION_CONTINUATION_LINES = 40
 OOM_HINT = "Try a smaller checkpoint or run on CPU"
 
 _CREATE_NO_WINDOW = 0x08000000
 _VALID_ERROR_KINDS: frozenset[str] = frozenset(get_args(ErrorKind))
+_LOG_RECORD_START_RE = re.compile(
+    r"^(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2}|(?:DEBUG|INFO|WARNING|ERROR|CRITICAL):)"
+)
 _LOG_LEVEL_MAP: dict[str, int] = {
     "debug": logging.DEBUG,
     "info": logging.INFO,
@@ -311,6 +316,8 @@ class _WorkerProcess:
         pipe = self.proc.stderr
         if pipe is None:
             return
+        in_exception = False
+        continuation_lines = 0
         while True:
             try:
                 raw = pipe.readline()
@@ -324,7 +331,24 @@ class _WorkerProcess:
                 ctx = self._active_ctx
             if not line:
                 continue
-            level = _infer_log_level(line)
+            inferred = _infer_log_level(line)
+            if inferred == "error" or line.startswith("Traceback (most recent call last):"):
+                level = "error"
+                in_exception = True
+                continuation_lines = 0
+            elif _LOG_RECORD_START_RE.match(line) or inferred in {"warning", "debug"}:
+                in_exception = False
+                continuation_lines = 0
+                level = inferred
+            elif in_exception:
+                if continuation_lines < MAX_EXCEPTION_CONTINUATION_LINES:
+                    level = "error"
+                    continuation_lines += 1
+                else:
+                    in_exception = False
+                    level = inferred
+            else:
+                level = inferred
             try:
                 if ctx is not None:
                     ctx.log(level, f"[worker:{self.adapter}] {line}")

@@ -216,10 +216,37 @@ def _load_starter_voices(checkpoint_id: str) -> tuple[list[VoiceInfo], dict[str,
     return infos, paths
 
 
+def _ensure_cuda_device_initialized(torch_mod: Any, device: str) -> None:
+    cuda = torch_mod.cuda
+    set_device = getattr(cuda, "set_device", None)
+    if callable(set_device):
+        set_device(device)
+    init_fn = getattr(cuda, "init", None)
+    if callable(init_fn):
+        init_fn()
+    empty_fn = getattr(torch_mod, "empty", None)
+    if callable(empty_fn):
+        empty_fn(0, device=device)
+
+
+def _reset_cuda_peak_memory(torch_mod: Any, device: str) -> None:
+    if not device.startswith("cuda") or not torch_mod.cuda.is_available():
+        return
+    try:
+        _ensure_cuda_device_initialized(torch_mod, device)
+        torch_mod.cuda.reset_peak_memory_stats(device)
+    except RuntimeError as exc:
+        logger.warning("Could not reset CUDA peak memory stats for %s: %s", device, exc)
+
+
 def _cuda_peak_vram_mb(torch_mod: Any, device: str) -> float | None:
     if not device.startswith("cuda") or not torch_mod.cuda.is_available():
         return None
-    return float(torch_mod.cuda.max_memory_allocated(device)) / (1024.0 * 1024.0)
+    try:
+        return float(torch_mod.cuda.max_memory_allocated(device)) / (1024.0 * 1024.0)
+    except RuntimeError as exc:
+        logger.warning("Could not query CUDA peak VRAM for %s: %s", device, exc)
+        return None
 
 
 def _validate_ref_audio(wav_path: Path, *, checkpoint_id: str) -> None:
@@ -396,8 +423,7 @@ class ChatterboxAdapter(Adapter):
 
         if device == "cpu" and threads is not None and threads > 0:
             torch.set_num_threads(threads)
-        if device.startswith("cuda") and torch.cuda.is_available():
-            torch.cuda.reset_peak_memory_stats(device)
+        _reset_cuda_peak_memory(torch, device)
 
         voice_infos, voice_paths = _load_starter_voices(checkpoint_id)
 
@@ -497,8 +523,7 @@ class ChatterboxAdapter(Adapter):
         if self._cond_cache_key != cache_key:
             audio_prompt_arg = str(ref_path)
 
-        if device.startswith("cuda") and torch_mod.cuda.is_available():
-            torch_mod.cuda.reset_peak_memory_stats(device)
+        _reset_cuda_peak_memory(torch_mod, device)
 
         _set_seed(torch_mod, device, seed)
 

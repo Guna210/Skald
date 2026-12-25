@@ -731,3 +731,13 @@ def test_query_peak_vram_mb(monkeypatch: pytest.MonkeyPatch) -> None:
     )
     monkeypatch.setitem(sys.modules, "torch", SimpleNamespace(cuda=fake_cuda_unavailable))
     assert _query_peak_vram_mb("cuda:0") is None
+
+    def _raise_invalid_device(_device: str) -> int:
+        raise RuntimeError("Invalid device argument")
+
+    fake_cuda_error = SimpleNamespace(
+        is_available=lambda: True,
+        max_memory_allocated=_raise_invalid_device,
+    )
+    monkeypatch.setitem(sys.modules, "torch", SimpleNamespace(cuda=fake_cuda_error))
+    assert _query_peak_vram_mb("cuda:0") is None

@@ -340,11 +340,12 @@ def test_worker_server_maps_cuda_oom_error(tmp_path: Path) -> None:
 
 
 def test_cuda_device_options_and_load_validation(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     import types
 
     events: list[tuple[str, Any]] = []
+    initialized_devices: set[str] = set()
 
     class _FakeCuda:
         @staticmethod
@@ -356,7 +357,17 @@ def test_cuda_device_options_and_load_validation(
             return 1
 
         @staticmethod
+        def set_device(device: str) -> None:
+            events.append(("set_device", device))
+
+        @staticmethod
+        def init() -> None:
+            events.append(("init", None))
+
+        @staticmethod
         def reset_peak_memory_stats(device: str | None = None) -> None:
+            if device not in initialized_devices:
+                raise RuntimeError("Invalid device argument")
             events.append(("reset_peak_memory_stats", device))
 
         @staticmethod
@@ -372,9 +383,16 @@ def test_cuda_device_options_and_load_validation(
         def empty_cache() -> None:
             events.append(("empty_cache", None))
 
+    def _fake_empty(size: int, *, device: str | None = None) -> None:
+        del size
+        if device is not None:
+            initialized_devices.add(device)
+        events.append(("empty", device))
+
     fake_torch = types.SimpleNamespace(
         __version__="2.6.0+cu126",
         cuda=_FakeCuda(),
+        empty=_fake_empty,
         set_num_threads=lambda _n: None,
         manual_seed=lambda seed: events.append(("manual_seed", seed)),
     )
@@ -423,26 +441,150 @@ def test_cuda_device_options_and_load_validation(
     assert rpc_err["error"]["data"]["kind"] == "adapter_unavailable"
     assert rpc_err["error"]["data"]["details"]["device_options"] == ["cpu", "cuda:0"]
 
-    # Indexed "cuda:0" is accepted and passed through to upstream + VRAM/seed helpers.
-    load_res = adapter.load("turbo", tmp_path, "cuda:0", "auto", None)
+    # Indexed "cuda:0" is initialized before reset_peak_memory_stats and succeeds cleanly.
+    caplog.clear()
+    with caplog.at_level(logging.WARNING, logger="skald_worker.adapters.chatterbox"):
+        load_res = adapter.load("turbo", tmp_path, "cuda:0", "auto", None)
     assert load_res.device == "cuda:0"
     assert load_res.peak_vram_mb == 512.0
+    assert not caplog.records
+    init_idx = events.index(("empty", "cuda:0"))
+    reset_idx = events.index(("reset_peak_memory_stats", "cuda:0"))
+    assert init_idx < reset_idx
+    assert ("set_device", "cuda:0") in events
+    assert ("init", None) in events
     assert ("from_local", (tmp_path, "cuda:0", False)) in events
-    assert ("reset_peak_memory_stats", "cuda:0") in events
     assert ("max_memory_allocated", "cuda:0") in events
 
     events.clear()
-    synth_res = adapter.synthesize(
-        text="Hello CUDA.",
-        language="en-us",
-        voice=PresetVoiceSpec(id="cb_en_us_female"),
-        params=ChatterboxParams(),
-        seed=99,
-    )
+    initialized_devices.clear()
+    with caplog.at_level(logging.WARNING, logger="skald_worker.adapters.chatterbox"):
+        synth_res = adapter.synthesize(
+            text="Hello CUDA.",
+            language="en-us",
+            voice=PresetVoiceSpec(id="cb_en_us_female"),
+            params=ChatterboxParams(),
+            seed=99,
+        )
     assert synth_res.peak_vram_mb == 512.0
-    assert ("reset_peak_memory_stats", "cuda:0") in events
+    assert not caplog.records
+    assert events.index(("empty", "cuda:0")) < events.index(("reset_peak_memory_stats", "cuda:0"))
     assert ("manual_seed_all", 99) in events
     assert ("max_memory_allocated", "cuda:0") in events
 
     adapter.unload()
     assert ("empty_cache", None) in events
+
+
+def test_cuda_memory_stats_error_does_not_fail_load_or_synthesize(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    import types
+
+    class _RaisingCuda:
+        @staticmethod
+        def is_available() -> bool:
+            return True
+
+        @staticmethod
+        def device_count() -> int:
+            return 1
+
+        @staticmethod
+        def set_device(_device: str) -> None:
+            pass
+
+        @staticmethod
+        def init() -> None:
+            pass
+
+        @staticmethod
+        def reset_peak_memory_stats(_device: str | None = None) -> None:
+            raise RuntimeError("Invalid device argument")
+
+        @staticmethod
+        def max_memory_allocated(_device: str | None = None) -> int:
+            raise RuntimeError("Invalid device argument")
+
+        @staticmethod
+        def manual_seed_all(_seed: int) -> None:
+            pass
+
+        @staticmethod
+        def empty_cache() -> None:
+            pass
+
+    fake_torch = types.SimpleNamespace(
+        __version__="2.6.0+cu126",
+        cuda=_RaisingCuda(),
+        empty=lambda _size, *, device=None: None,
+        set_num_threads=lambda _n: None,
+        manual_seed=lambda _seed: None,
+    )
+
+    class _FakeTurboModel:
+        sr = 24000
+
+        def generate(self, text: str, **kwargs: Any) -> np.ndarray[Any, np.dtype[np.float32]]:
+            del text, kwargs
+            return np.full(2400, 0.05, dtype=np.float32)
+
+    class _FakeChatterboxTurboTTS:
+        @classmethod
+        def from_local(cls, files_dir: Path, *, device: str, nano: bool) -> _FakeTurboModel:
+            del files_dir, device, nano
+            return _FakeTurboModel()
+
+    fake_turbo_mod = types.SimpleNamespace(ChatterboxTurboTTS=_FakeChatterboxTurboTTS)
+    monkeypatch.setitem(sys.modules, "torch", fake_torch)
+    monkeypatch.setitem(sys.modules, "skald_worker._vendor.chatterbox.tts_turbo", fake_turbo_mod)
+
+    adapter = ChatterboxAdapter()
+    monkeypatch.setattr(adapter, "check_dependencies", lambda: None)
+
+    with caplog.at_level(logging.WARNING, logger="skald_worker.adapters.chatterbox"):
+        load_res = adapter.load("turbo", tmp_path, "cuda:0", "auto", None)
+        synth_res = adapter.synthesize(
+            text="Still works.",
+            language="en-us",
+            voice=PresetVoiceSpec(id="cb_en_us_female"),
+            params=ChatterboxParams(),
+            seed=7,
+        )
+    assert load_res.device == "cuda:0"
+    assert load_res.peak_vram_mb is None
+    assert synth_res.peak_vram_mb is None
+    assert any("Could not reset CUDA peak memory stats" in r.message for r in caplog.records)
+    assert any("Could not query CUDA peak VRAM" in r.message for r in caplog.records)
+
+    # Also verify via WorkerRpcServer (protocol._query_peak_vram_mb fallback guarded too).
+    adapter.unload()
+    reqs = [
+        {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "worker.load",
+            "params": {"checkpoint_id": "turbo", "files_dir": str(tmp_path), "device": "cuda:0"},
+        },
+        {
+            "jsonrpc": "2.0",
+            "id": 2,
+            "method": "worker.synthesize",
+            "params": {
+                "text": "Still works over RPC.",
+                "language": "en-us",
+                "voice": {"kind": "preset", "id": "cb_en_us_female"},
+                "params": {},
+                "seed": 7,
+                "out_path": str(tmp_path / "out.wav"),
+            },
+        },
+    ]
+    in_stream = io.BytesIO("".join(json.dumps(r) + "\n" for r in reqs).encode("utf-8"))
+    out_stream = io.BytesIO()
+    WorkerRpcServer(adapter, in_stream, out_stream).serve()
+    responses = [json.loads(ln) for ln in out_stream.getvalue().decode("utf-8").splitlines()]
+    assert responses[0]["result"]["ok"] is True
+    assert responses[0]["result"]["peak_vram_mb"] is None
+    assert responses[1]["result"]["sample_rate"] == 24000
+    assert responses[1]["result"]["peak_vram_mb"] is None

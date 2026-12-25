@@ -15,6 +15,7 @@ import pytest
 from skald_core import cli
 from skald_core.catalog.schema import _REPO_ROOT
 from skald_core.packs.manager import PackManager
+from skald_core.rpc.server import SkaldError
 from skald_core.schemas import GpuInfo, HardwareInfo
 from skald_core.workers.manager import WorkerLoadInfo, WorkerManager
 
@@ -933,3 +934,105 @@ def test_selftest_provisional_reporting_and_exit_codes(short_tmp: Path) -> None:
     assert fail_report["overall_provisional"] is False
     fail_md = fail_path.with_suffix(".md").read_text(encoding="utf-8")
     assert "**Overall: FAIL**" in fail_md
+
+
+def test_selftest_report_includes_worker_error_kind_and_details(tmp_path: Path) -> None:
+    cat_path = tmp_path / "catalog.json"
+    _write_synthetic_catalog(cat_path, model_id="tb-model", has_cuda=False, status="active")
+    thresholds_path, passages_dir, text = _write_synthetic_thresholds_and_passages(
+        tmp_path, checkpoint_key="tb-model/v1"
+    )
+    report_path = tmp_path / "err_report" / "report.json"
+
+    with (
+        WorkerManager() as wm,
+        patch.object(cli, "ensure_bundled_revision", return_value=tmp_path),
+        patch.object(
+            wm,
+            "load",
+            side_effect=SkaldError(
+                "internal",
+                "Internal error",
+                details="Invalid device argument ",
+            ),
+        ),
+    ):
+        report = cli.run_selftest(
+            models=["tb-model"],
+            catalog_path=cat_path,
+            report_path=report_path,
+            thresholds_path=thresholds_path,
+            passages_dir=passages_dir,
+            storage_dir=tmp_path / "storage",
+            data_dir=tmp_path / "data",
+            worker_manager=wm,
+            transcriber=lambda *_a: text,
+            hardware=_cpu_hw(),
+        )
+
+    assert report["overall_passed"] is False
+    reasons = report["checkpoints"][0]["failure_reasons"]
+    assert reasons == ["internal: Invalid device argument"]
+    md = report_path.with_suffix(".md").read_text(encoding="utf-8")
+    summary_line = next(line for line in md.splitlines() if line.startswith("| tb-model/v1 |"))
+    assert "internal: Invalid device argument" in summary_line
+    assert "## Failures" in md
+    failures_section = md.split("## Failures", 1)[1]
+    assert "internal: Invalid device argument" in failures_section
+
+
+def test_selftest_relays_worker_traceback_stderr_capped_at_40_lines(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    import logging
+    import sys
+
+    from skald_core.workers.manager import MAX_EXCEPTION_CONTINUATION_LINES, _WorkerProcess
+
+    assert MAX_EXCEPTION_CONTINUATION_LINES == 40
+    script = (
+        "import sys\n"
+        "sys.stderr.write('2026-12-25 00:00:00,000 ERROR [skald_worker.protocol] "
+        "Unhandled error in worker method worker.load\\n')\n"
+        "sys.stderr.write('Traceback (most recent call last):\\n')\n"
+        "for i in range(46):\n"
+        "    sys.stderr.write(f'  File \"frame_{i}.py\", line {i}, in fn\\n')\n"
+        "sys.stderr.write('RuntimeError: Invalid device argument\\n')\n"
+        "sys.stderr.flush()\n"
+    )
+    with caplog.at_level(logging.WARNING, logger="skald_core.workers.manager"):
+        proc = _WorkerProcess("chatterbox", [sys.executable, "-c", script], {})
+        proc.proc.wait(timeout=5)
+        proc.kill_and_close()
+
+    error_msgs = [r.message for r in caplog.records if r.levelno == logging.ERROR]
+    # ERROR header + Traceback header + 40 continuation lines (frame_0..frame_39); frame_40+ dropped.
+    assert any("Unhandled error in worker method worker.load" in m for m in error_msgs)
+    assert any("Traceback (most recent call last):" in m for m in error_msgs)
+    assert any('File "frame_0.py"' in m for m in error_msgs)
+    assert any('File "frame_39.py"' in m for m in error_msgs)
+    assert not any('File "frame_40.py"' in m for m in error_msgs)
+    assert not any("RuntimeError: Invalid device argument" in m for m in error_msgs)
+    assert len(error_msgs) == 2 + MAX_EXCEPTION_CONTINUATION_LINES
+
+    # A typical short traceback relays every line including the exception message.
+    caplog.clear()
+    short_script = (
+        "import sys\n"
+        "sys.stderr.write('2026-12-25 00:00:00,000 ERROR [skald_worker.protocol] "
+        "Unhandled error in worker method worker.load\\n')\n"
+        "sys.stderr.write('Traceback (most recent call last):\\n')\n"
+        "sys.stderr.write('  File \"chatterbox.py\", line 400, in load\\n')\n"
+        "sys.stderr.write('    torch.cuda.reset_peak_memory_stats(device)\\n')\n"
+        "sys.stderr.write('RuntimeError: Invalid device argument\\n')\n"
+        "sys.stderr.flush()\n"
+    )
+    with caplog.at_level(logging.WARNING, logger="skald_core.workers.manager"):
+        proc2 = _WorkerProcess("chatterbox", [sys.executable, "-c", short_script], {})
+        proc2.proc.wait(timeout=5)
+        proc2.kill_and_close()
+
+    short_errors = [r.message for r in caplog.records if r.levelno == logging.ERROR]
+    assert any("Traceback (most recent call last):" in m for m in short_errors)
+    assert any('File "chatterbox.py", line 400, in load' in m for m in short_errors)
+    assert any("RuntimeError: Invalid device argument" in m for m in short_errors)
