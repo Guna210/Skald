@@ -26,6 +26,33 @@
           "minItems": 1,
           "title": "Revisions",
           "type": "array"
+        },
+        "hardware": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CatalogHardware"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "languages": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "minItems": 1,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Languages"
         }
       },
       "required": [
@@ -379,9 +406,17 @@
       "description": "NVIDIA CUDA hardware requirements and reference speed for a model.",
       "properties": {
         "min_vram_gb": {
-          "exclusiveMinimum": 0,
-          "title": "Min Vram Gb",
-          "type": "number"
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Min Vram Gb"
         },
         "min_ram_gb": {
           "anyOf": [
@@ -410,9 +445,6 @@
           "title": "Rtf Reference"
         }
       },
-      "required": [
-        "min_vram_gb"
-      ],
       "title": "CudaHardware",
       "type": "object"
     }

@@ -24,9 +24,20 @@ dev = [
 where = ["."]
 include = ["skald_worker*"]
 
+[tool.setuptools.package-data]
+skald_worker = [
+  "_vendor/chatterbox/LICENSE",
+  "_vendor/chatterbox/LICENSE-APACHE-2.0",
+  "_vendor/chatterbox/SOURCE.md",
+  "_vendor/chatterbox/PATCHES.md",
+  "assets/chatterbox/*.wav",
+  "assets/chatterbox/PROVENANCE.json",
+]
+
 [tool.ruff]
 line-length = 100
 target-version = "py311"
+extend-exclude = ["skald_worker/_vendor"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP"]
@@ -35,10 +46,17 @@ select = ["E", "F", "I", "UP"]
 python_version = "3.11"
 strict = true
 files = ["skald_worker"]
+exclude = ["^skald_worker/_vendor/"]
 
 [[tool.mypy.overrides]]
-module = ["soundfile", "onnxruntime", "misaki", "misaki.*", "spacy", "spacy.*"]
+module = ["soundfile", "onnxruntime", "misaki", "misaki.*", "spacy", "spacy.*", "torch", "torch.*"]
 ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = ["skald_worker._vendor", "skald_worker._vendor.*"]
+follow_imports = "skip"
+ignore_missing_imports = true
+ignore_errors = true
 
 [tool.pytest.ini_options]
 pythonpath = ["."]

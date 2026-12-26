@@ -13,7 +13,9 @@
       1004,
       1005
     ],
-    "formula": "ceil_0.01(max(worst_of_5 + 0.05, worst_of_5 * 1.5))"
+    "formula": "ceil_0.01(max(worst_of_5 + 0.05, worst_of_5 * 1.5))",
+    "gpu_single_run_formula": "ceil_0.01(max(worst + 0.08, worst * 1.75))",
+    "gpu_single_run_note": "Single-run (N=1) GPU baselines; one seed because GPU output is non-deterministic. May be tightened from more runs with Orchestrator approval (C3.5)."
   },
   "whisper_models": {
     "small": {
@@ -103,6 +105,142 @@
         "whisper_repo": "Systran/faster-whisper-small",
         "whisper_revision": "536b0662742c02347bc0e980a01041f333bce120",
         "reference_cps": 16.23,
+        "duration_ratio_min": 0.5,
+        "duration_ratio_max": 2.0
+      }
+    },
+    "chatterbox/multilingual-v3": {
+      "en-us": {
+        "voice": "cb_en_us_female",
+        "metric": "wer",
+        "provisional": false,
+        "max_error_rate": 0.08,
+        "whisper_size": "small",
+        "whisper_repo": "Systran/faster-whisper-small",
+        "whisper_revision": "536b0662742c02347bc0e980a01041f333bce120",
+        "reference_cps": 16.65,
+        "duration_ratio_min": 0.5,
+        "duration_ratio_max": 2.0
+      },
+      "en-gb": {
+        "voice": "cb_en_gb_female",
+        "metric": "wer",
+        "provisional": false,
+        "max_error_rate": 0.1,
+        "whisper_size": "small",
+        "whisper_repo": "Systran/faster-whisper-small",
+        "whisper_revision": "536b0662742c02347bc0e980a01041f333bce120",
+        "reference_cps": 16.84,
+        "duration_ratio_min": 0.5,
+        "duration_ratio_max": 2.0
+      },
+      "es": {
+        "voice": "cb_es_female",
+        "metric": "wer",
+        "provisional": false,
+        "max_error_rate": 0.27,
+        "whisper_size": "small",
+        "whisper_repo": "Systran/faster-whisper-small",
+        "whisper_revision": "536b0662742c02347bc0e980a01041f333bce120",
+        "reference_cps": 16.77,
+        "duration_ratio_min": 0.5,
+        "duration_ratio_max": 2.0
+      },
+      "fr": {
+        "voice": "cb_fr_female",
+        "metric": "wer",
+        "provisional": false,
+        "max_error_rate": 0.18,
+        "whisper_size": "small",
+        "whisper_repo": "Systran/faster-whisper-small",
+        "whisper_revision": "536b0662742c02347bc0e980a01041f333bce120",
+        "reference_cps": 19.32,
+        "duration_ratio_min": 0.5,
+        "duration_ratio_max": 2.0
+      },
+      "hi": {
+        "voice": "cb_hi_female",
+        "metric": "wer",
+        "provisional": false,
+        "max_error_rate": 0.67,
+        "whisper_size": "medium",
+        "whisper_repo": "Systran/faster-whisper-medium",
+        "whisper_revision": "08e178d48790749d25932bbc082711ddcfdfbc4f",
+        "reference_cps": 13.66,
+        "duration_ratio_min": 0.5,
+        "duration_ratio_max": 2.0
+      },
+      "it": {
+        "voice": "cb_it_female",
+        "metric": "wer",
+        "provisional": false,
+        "max_error_rate": 0.6,
+        "whisper_size": "small",
+        "whisper_repo": "Systran/faster-whisper-small",
+        "whisper_revision": "536b0662742c02347bc0e980a01041f333bce120",
+        "reference_cps": 17.87,
+        "duration_ratio_min": 0.5,
+        "duration_ratio_max": 2.0
+      },
+      "pt-br": {
+        "voice": "cb_pt_br_female",
+        "metric": "wer",
+        "provisional": false,
+        "max_error_rate": 0.42,
+        "whisper_size": "small",
+        "whisper_repo": "Systran/faster-whisper-small",
+        "whisper_revision": "536b0662742c02347bc0e980a01041f333bce120",
+        "reference_cps": 16.29,
+        "duration_ratio_min": 0.5,
+        "duration_ratio_max": 2.0
+      }
+    },
+    "chatterbox/turbo": {
+      "en-us": {
+        "voice": "cb_en_us_female",
+        "metric": "wer",
+        "provisional": false,
+        "max_error_rate": 0.08,
+        "whisper_size": "small",
+        "whisper_repo": "Systran/faster-whisper-small",
+        "whisper_revision": "536b0662742c02347bc0e980a01041f333bce120",
+        "reference_cps": 15.0,
+        "duration_ratio_min": 0.5,
+        "duration_ratio_max": 2.0
+      },
+      "en-gb": {
+        "voice": "cb_en_gb_female",
+        "metric": "wer",
+        "provisional": false,
+        "max_error_rate": 0.08,
+        "whisper_size": "small",
+        "whisper_repo": "Systran/faster-whisper-small",
+        "whisper_revision": "536b0662742c02347bc0e980a01041f333bce120",
+        "reference_cps": 16.64,
+        "duration_ratio_min": 0.5,
+        "duration_ratio_max": 2.0
+      }
+    },
+    "chatterbox/nano": {
+      "en-us": {
+        "voice": "cb_en_us_female",
+        "metric": "wer",
+        "max_error_rate": 0.08,
+        "whisper_size": "small",
+        "whisper_repo": "Systran/faster-whisper-small",
+        "whisper_revision": "536b0662742c02347bc0e980a01041f333bce120",
+        "reference_cps": 16.75,
+        "duration_ratio_min": 0.5,
+        "duration_ratio_max": 2.0
+      },
+      "en-gb": {
+        "voice": "cb_en_gb_female",
+        "metric": "wer",
+        "max_error_rate": 0.1,
+        "whisper_size": "small",
+        "whisper_repo": "Systran/faster-whisper-small",
+        "whisper_revision": "536b0662742c02347bc0e980a01041f333bce120",
+        "reference_cps": 16.41,
         "duration_ratio_min": 0.5,
         "duration_ratio_max": 2.0
       }

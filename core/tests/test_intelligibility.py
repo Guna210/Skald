@@ -299,3 +299,170 @@ def test_kokoro_all_languages_intelligibility(
     res = results[0]
     assert res.qc.passed is True, res.qc.reasons
     assert res.passed is True, res.failure_reasons
+
+
+def test_provisional_threshold_validation_and_qc(tmp_path: Path) -> None:
+    raw = json.loads(_THRESHOLDS_PATH.read_text(encoding="utf-8"))
+    # Valid provisional row: max_error_rate and reference_cps both null.
+    prov_ok = json.loads(json.dumps(raw))
+    prov_ok["checkpoints"]["chatterbox/turbo"] = {
+        "en-us": {
+            "voice": "cb_en_us_female",
+            "metric": "wer",
+            "provisional": True,
+            "max_error_rate": None,
+            "whisper_size": "small",
+            "whisper_repo": "Systran/faster-whisper-small",
+            "whisper_revision": "536b0662742c02347bc0e980a01041f333bce120",
+            "reference_cps": None,
+            "duration_ratio_min": 0.5,
+            "duration_ratio_max": 2.0,
+        }
+    }
+    ThresholdsFile.model_validate(prov_ok)
+
+    # Provisional row with max_error_rate set must be rejected.
+    prov_bad = json.loads(json.dumps(prov_ok))
+    prov_bad["checkpoints"]["chatterbox/turbo"]["en-us"]["max_error_rate"] = 0.1
+    with pytest.raises(ValidationError):
+        ThresholdsFile.model_validate(prov_bad)
+
+    # Non-provisional row missing reference_cps must be rejected.
+    non_prov_bad = json.loads(json.dumps(raw))
+    non_prov_bad["checkpoints"]["kokoro/v1.0"]["en-us"]["reference_cps"] = None
+    with pytest.raises(ValidationError):
+        ThresholdsFile.model_validate(non_prov_bad)
+
+    # Provisional evaluation skips duration_ratio QC while still catching clipping.
+    passage = tmp_path / "passage.txt"
+    text = "Short provisional evaluation sentence."
+    passage.write_text(text, encoding="utf-8")
+    with WorkerManager() as wm:
+        res_ok = evaluate_passage(
+            wm,
+            _fake_target(),
+            passage_path=passage,
+            language="en-us",
+            voice="fake_narrator",
+            whisper_size="small",
+            whisper_repo="Systran/faster-whisper-small",
+            whisper_revision="5" * 40,
+            transcriber=lambda *_a: "completely wrong words",
+            reference_cps=None,
+            max_error_rate=None,
+            provisional=True,
+        )
+        assert res_ok.provisional is True
+        assert res_ok.passed is True
+        assert res_ok.qc.duration_ratio is None
+        assert res_ok.qc.passed is True
+
+        res_clip = evaluate_passage(
+            wm,
+            _fake_target(),
+            passage_path=passage,
+            language="en-us",
+            voice="fake_narrator",
+            whisper_size="small",
+            whisper_repo="Systran/faster-whisper-small",
+            whisper_revision="5" * 40,
+            params={"fake_mode": "clip"},
+            transcriber=lambda *_a: text,
+            reference_cps=None,
+            max_error_rate=None,
+            provisional=True,
+        )
+        assert res_clip.passed is False
+        assert any("clipping" in r for r in res_clip.qc.reasons)
+
+
+def test_duration_uncalibrated_validation_and_eval(tmp_path: Path) -> None:
+    raw = json.loads(_THRESHOLDS_PATH.read_text(encoding="utf-8"))
+    # Current repo thresholds are calibrated for chatterbox GPU rows (O-4).
+    loaded = ThresholdsFile.model_validate(raw)
+    v3_en = loaded.checkpoints["chatterbox/multilingual-v3"]["en-us"]
+    assert v3_en.provisional is False
+    assert v3_en.duration_uncalibrated is False
+    assert v3_en.reference_cps == 16.65
+    assert v3_en.max_error_rate == 0.08
+
+    # Non-provisional with duration_uncalibrated=True and reference_cps=None must validate.
+    uncal_ok = json.loads(json.dumps(raw))
+    uncal_ok["checkpoints"]["chatterbox/turbo"]["en-us"].update(
+        {"duration_uncalibrated": True, "reference_cps": None}
+    )
+    ThresholdsFile.model_validate(uncal_ok)
+
+    # Non-provisional with duration_uncalibrated=False and reference_cps=None must fail.
+    bad_missing = json.loads(json.dumps(raw))
+    bad_missing["checkpoints"]["chatterbox/turbo"]["en-us"].update(
+        {"duration_uncalibrated": False, "reference_cps": None}
+    )
+    with pytest.raises(ValidationError):
+        ThresholdsFile.model_validate(bad_missing)
+
+    # Non-provisional with duration_uncalibrated=True and non-null reference_cps must fail.
+    bad_both = json.loads(json.dumps(raw))
+    bad_both["checkpoints"]["chatterbox/turbo"]["en-us"].update(
+        {"duration_uncalibrated": True, "reference_cps": 15.0}
+    )
+    with pytest.raises(ValidationError):
+        ThresholdsFile.model_validate(bad_both)
+
+    # Provisional with duration_uncalibrated=True must fail.
+    bad_prov = json.loads(json.dumps(raw))
+    bad_prov["checkpoints"]["chatterbox/turbo"]["en-us"].update(
+        {
+            "provisional": True,
+            "max_error_rate": None,
+            "duration_uncalibrated": True,
+            "reference_cps": None,
+        }
+    )
+    with pytest.raises(ValidationError):
+        ThresholdsFile.model_validate(bad_prov)
+
+    # Evaluating an uncalibrated row skips duration_ratio QC but still catches clipping.
+    passage = tmp_path / "uncal.txt"
+    text = "Uncalibrated baseline sentence."
+    passage.write_text(text, encoding="utf-8")
+    with WorkerManager() as wm:
+        res_ok = evaluate_passage(
+            wm,
+            _fake_target(),
+            passage_path=passage,
+            language="en-us",
+            voice="fake_narrator",
+            whisper_size="small",
+            whisper_repo="Systran/faster-whisper-small",
+            whisper_revision="5" * 40,
+            transcriber=lambda *_a: text,
+            reference_cps=None,
+            max_error_rate=0.08,
+            provisional=False,
+            duration_uncalibrated=True,
+        )
+        assert res_ok.provisional is False
+        assert res_ok.duration_uncalibrated is True
+        assert res_ok.passed is True
+        assert res_ok.qc.duration_ratio is None
+        assert res_ok.qc.passed is True
+
+        res_clip = evaluate_passage(
+            wm,
+            _fake_target(),
+            passage_path=passage,
+            language="en-us",
+            voice="fake_narrator",
+            whisper_size="small",
+            whisper_repo="Systran/faster-whisper-small",
+            whisper_revision="5" * 40,
+            params={"fake_mode": "clip"},
+            transcriber=lambda *_a: text,
+            reference_cps=None,
+            max_error_rate=0.08,
+            provisional=False,
+            duration_uncalibrated=True,
+        )
+        assert res_clip.passed is False
+        assert any("clipping" in r for r in res_clip.qc.reasons)

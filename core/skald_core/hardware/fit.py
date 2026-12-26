@@ -98,7 +98,7 @@ def _gpu_failure_reasons(
         if cap is None or cap < _MIN_COMPUTE_CAP:
             reasons.append("gpu_too_old")
 
-    if gpu.memory_total_mb < cuda.min_vram_gb * _MB_PER_GB:
+    if cuda.min_vram_gb is not None and gpu.memory_total_mb < cuda.min_vram_gb * _MB_PER_GB:
         reasons.append("not_enough_vram")
 
     try:
@@ -199,8 +199,11 @@ def rate_model_fit(
 
         if eligible:
             best_idx, best_gpu = max(eligible, key=lambda item: (item[1].memory_total_mb, -item[0]))
-            min_vram_mb = cuda.min_vram_gb * _MB_PER_GB
-            headroom_ok = best_gpu.memory_total_mb >= _GREAT_HEADROOM_MULTIPLIER * min_vram_mb
+            if cuda.min_vram_gb is not None:
+                min_vram_mb = cuda.min_vram_gb * _MB_PER_GB
+                headroom_ok = best_gpu.memory_total_mb >= _GREAT_HEADROOM_MULTIPLIER * min_vram_mb
+            else:
+                headroom_ok = False
             rtf = cuda.rtf_reference
             rating = _compute_tier_rating(headroom_ok=headroom_ok, rtf=rtf)
 

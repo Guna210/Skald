@@ -6,6 +6,7 @@ vendor/
 dist/
 out/
 release/
+worker/build/
 __pycache__/
 *.pyc
 *.egg-info/

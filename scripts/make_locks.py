@@ -46,7 +46,8 @@ REQUIRED_BYTES_BY_OS_BACKEND: dict[tuple[str, str], int] = {
     ("windows", "cu126"): int(4326 * 1_000_000 * 1.2),
 }
 
-PYTORCH_INDEX_ALLOWLIST: frozenset[str] = frozenset({"torch", "triton"})
+# torchaudio is required by chatterbox and s3tokenizer from the PyTorch index matching torch (B5).
+PYTORCH_INDEX_ALLOWLIST: frozenset[str] = frozenset({"torch", "triton", "torchaudio"})
 PYPI_HOSTS: frozenset[str] = frozenset({"pypi.org", "files.pythonhosted.org"})
 PYTORCH_HOSTS: frozenset[str] = frozenset({"download.pytorch.org", "download-r2.pytorch.org"})
 

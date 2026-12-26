@@ -843,3 +843,61 @@ def test_catalog_get_propagates_fit_and_estimate_to_model_and_checkpoints(tmp_pa
         assert model["checkpoints"][1]["fit"] == model["fit"]
     finally:
         manager.shutdown(timeout=2.0)
+
+
+def test_annotate_catalog_per_checkpoint_fit_override() -> None:
+    from skald_core.catalog.client import annotate_catalog
+    from skald_core.catalog.schema import Catalog
+    from skald_core.schemas import GpuInfo, HardwareInfo
+
+    cp_cpu = _make_checkpoint("nano")
+    cp_cpu["hardware"] = {"cpu": {"min_ram_gb": 4.0, "rtf_reference": 0.5}, "cuda": None}
+    cp_cpu["languages"] = ["en-us"]
+    cp_gpu = _make_checkpoint("turbo")
+    cp_gpu["hardware"] = {
+        "cpu": None,
+        "cuda": {"min_vram_gb": None, "min_ram_gb": 8.0, "rtf_reference": None},
+    }
+    cp_gpu["languages"] = ["en-us"]
+    payload = _make_catalog(
+        [
+            {
+                **_make_model("cb", checkpoints=[cp_cpu, cp_gpu]),
+                "languages": ["en-us", "fr"],
+                "hardware": {
+                    "cpu": {"min_ram_gb": 4.0, "rtf_reference": None},
+                    "cuda": {"min_vram_gb": 8.0, "min_ram_gb": 8.0, "rtf_reference": None},
+                },
+            }
+        ],
+        updated_at="2026-12-24",
+    )
+    gpu_hw = HardwareInfo(
+        os="Linux",
+        cpu_model="CPU",
+        physical_cores=4,
+        logical_cores=8,
+        ram_total_bytes=16 * 1024**3,
+        ram_free_bytes=8 * 1024**3,
+        disk_free_bytes=100 * 1024**3,
+        gpus=[
+            GpuInfo(
+                name="T4",
+                memory_total_mb=15360,
+                driver_version="560.28.03",
+                compute_cap="7.5",
+                bfloat16_capable=False,
+            )
+        ],
+    )
+    view = annotate_catalog(
+        Catalog.model_validate(payload),
+        source="bundled",
+        adapter_versions={"kokoro": "1.0.0"},
+        hardware=gpu_hw,
+    )
+    cps = {cp.id: cp for cp in view.models[0].checkpoints}
+    assert cps["nano"].fit is not None and cps["nano"].fit.tier == "cpu"
+    assert cps["nano"].languages == ["en-us"]
+    assert cps["turbo"].fit is not None and cps["turbo"].fit.tier == "cuda"
+    assert cps["turbo"].languages == ["en-us"]

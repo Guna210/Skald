@@ -1007,3 +1007,43 @@ def test_fit_multi_gpu_selection_and_failure_details() -> None:
     assert fit_ram.details["actual_ram_gb"] == 4.0
 
     assert CHARS_PER_SECOND_ESTIMATE == 15.0
+
+
+def test_fit_rating_null_min_vram_skips_vram_check_only() -> None:
+    unmeasured_cuda = CatalogHardware(
+        cpu=None,
+        cuda=CudaHardware(min_vram_gb=None, min_ram_gb=8.0, rtf_reference=0.2),
+    )
+
+    # Valid driver, compute cap, and RAM: VRAM check is skipped and rating caps at good.
+    fit_ok = rate_model_fit(
+        unmeasured_cuda,
+        _fake_hw(ram_gb=16.0, gpus=[_gpu(vram_mb=2048, driver="560.28.03", compute_cap="8.6")]),
+    )
+    assert fit_ok.tier == "cuda"
+    assert fit_ok.rating == "good"
+    assert fit_ok.reason is None
+
+    # No GPU still fails with needs_nvidia_gpu.
+    fit_no_gpu = rate_model_fit(unmeasured_cuda, _fake_hw(gpus=[]))
+    assert fit_no_gpu.rating == "not_supported"
+    assert fit_no_gpu.reason == "needs_nvidia_gpu"
+
+    # Driver, compute capability, and RAM checks still apply.
+    fit_driver = rate_model_fit(
+        unmeasured_cuda,
+        _fake_hw(ram_gb=16.0, gpus=[_gpu(vram_mb=16384, driver="500.00", compute_cap="8.6")]),
+    )
+    assert fit_driver.reason == "driver_too_old"
+
+    fit_cap = rate_model_fit(
+        unmeasured_cuda,
+        _fake_hw(ram_gb=16.0, gpus=[_gpu(vram_mb=16384, driver="560.28.03", compute_cap="3.5")]),
+    )
+    assert fit_cap.reason == "gpu_too_old"
+
+    fit_ram = rate_model_fit(
+        unmeasured_cuda,
+        _fake_hw(ram_gb=4.0, gpus=[_gpu(vram_mb=16384, driver="560.28.03", compute_cap="8.6")]),
+    )
+    assert fit_ram.reason == "not_enough_ram"

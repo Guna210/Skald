@@ -138,8 +138,10 @@ def test_adapter_registry_literal() -> None:
             for target in node.targets:
                 if isinstance(target, ast.Name) and target.id == "ADAPTER_VERSIONS":
                     found = ast.literal_eval(node.value)
-    assert found == {"kokoro": "0.1.0"}
-    assert ADAPTER_VERSIONS == {"kokoro": "0.1.0"}
+    assert isinstance(found, dict)
+    assert found == ADAPTER_VERSIONS
+    assert found.get("kokoro") == "0.1.0"
+    assert found.get("chatterbox") == "0.1.0"
     assert "fake" not in ADAPTER_VERSIONS
 
 
@@ -728,4 +730,14 @@ def test_query_peak_vram_mb(monkeypatch: pytest.MonkeyPatch) -> None:
         max_memory_allocated=lambda _device: 128 * 1024 * 1024,
     )
     monkeypatch.setitem(sys.modules, "torch", SimpleNamespace(cuda=fake_cuda_unavailable))
+    assert _query_peak_vram_mb("cuda:0") is None
+
+    def _raise_invalid_device(_device: str) -> int:
+        raise RuntimeError("Invalid device argument")
+
+    fake_cuda_error = SimpleNamespace(
+        is_available=lambda: True,
+        max_memory_allocated=_raise_invalid_device,
+    )
+    monkeypatch.setitem(sys.modules, "torch", SimpleNamespace(cuda=fake_cuda_error))
     assert _query_peak_vram_mb("cuda:0") is None

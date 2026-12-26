@@ -49,6 +49,7 @@ from skald_core.catalog.schema import (
     CatalogCheckpoint,
     CatalogHardware,
     CatalogModel,
+    effective_checkpoint_hardware,
 )
 from skald_core.catalog.validate import load_adapter_versions
 from skald_core.hardware.fit import rate_model_fit
@@ -56,7 +57,12 @@ from skald_core.hardware.probe import _find_nvidia_smi, probe_hardware
 from skald_core.jobs.manager import JobManager
 from skald_core.models.bundled import default_bundled_dest_dir, ensure_bundled_revision
 from skald_core.models.installer import submit_model_install
-from skald_core.packs.manager import PackManager, _pack_python_path, build_python_env
+from skald_core.packs.manager import (
+    PackManager,
+    _pack_python_path,
+    build_python_env,
+    resolve_worker_wheel,
+)
 from skald_core.project.store import atomic_write_json
 from skald_core.rpc.server import SkaldError
 from skald_core.schemas import HardwareInfo
@@ -267,10 +273,16 @@ def _run_pack_check(
     print(f"[selftest] Pack: {pack_name}", flush=True)
     accel = "unknown"
     t0 = time.monotonic()
+    custom_check = packs_source_dir / pack_name / "check.py"
+    worker_wheel: Path | None = None
     try:
         accel = _resolve_pack_accel(pack_manager, pack_name, hw)
+        if not custom_check.is_file():
+            worker_wheel = resolve_worker_wheel()
         res = job_runner.run(
-            lambda jm: pack_manager.submit_install(jm, pack_name, accel=accel, worker_wheel=None)
+            lambda jm: pack_manager.submit_install(
+                jm, pack_name, accel=accel, worker_wheel=worker_wheel
+            )
         )
     except Exception as exc:
         install_time_s = round(time.monotonic() - t0, 3)
@@ -283,7 +295,7 @@ def _run_pack_check(
             "torch_cuda": None,
             "device": None,
             "passed": False,
-            "failure_reasons": [str(exc)],
+            "failure_reasons": [_format_exception_reason(exc)],
         }
 
     install_time_s = round(time.monotonic() - t0, 3)
@@ -376,8 +388,9 @@ def _resolve_selected_checkpoints(
             gpu_models = [
                 (m, cp)
                 for m in catalog.models
-                if m.status == "active" and m.hardware.cuda is not None
+                if m.status == "active"
                 for cp in m.checkpoints
+                if effective_checkpoint_hardware(m, cp).cuda is not None
             ]
             if not gpu_models:
                 print("No GPU models in the catalog yet.", flush=True)
@@ -430,6 +443,8 @@ def _passage_to_dict(
         "transcript": res.transcript,
         "sample_path": sample_path,
         "passed": res.passed,
+        "provisional": res.provisional,
+        "duration_uncalibrated": res.duration_uncalibrated,
         "failure_reasons": list(res.failure_reasons),
         "peak_vram_mb": res.peak_vram_mb,
     }
@@ -455,16 +470,17 @@ def _run_checkpoint(
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     cp_key = f"{model.id}/{cp.id}"
     rev = next(r for r in cp.revisions if r.id == cp.default_revision)
+    eff_hw = effective_checkpoint_hardware(model, cp)
     fit_reason: str | None = None
     fit_details: Any = None
-    if model.id == "kokoro" or model.hardware.cuda is None:
+    if model.id == "kokoro" or eff_hw.cuda is None:
         device = "cpu"
     else:
-        fit = rate_model_fit(model.hardware, hw)
+        fit = rate_model_fit(eff_hw, hw)
         device = device_from_fit(fit)
-        if hw.gpus and device == "cpu":
+        if (hw.gpus or eff_hw.cpu is None) and device == "cpu":
             cuda_fit = (
-                rate_model_fit(CatalogHardware(cpu=None, cuda=model.hardware.cuda), hw)
+                rate_model_fit(CatalogHardware(cpu=None, cuda=eff_hw.cuda), hw)
                 if fit.reason is None
                 else fit
             )
@@ -488,6 +504,7 @@ def _run_checkpoint(
         "peak_vram_mb": None,
         "qc_passed": False,
         "passed": False,
+        "provisional": False,
         "failure_reasons": [],
         "passages": [],
     }
@@ -540,7 +557,7 @@ def _run_checkpoint(
                 pack_dir = Path(raw_pack_dir)
     except Exception as exc:
         record["install_time_s"] = round(time.monotonic() - t_inst, 3)
-        record["failure_reasons"].append(f"Install failed: {exc}")
+        record["failure_reasons"].append(f"Install failed: {_format_exception_reason(exc)}")
         return record, meta
     record["install_time_s"] = round(time.monotonic() - t_inst, 3)
 
@@ -565,12 +582,7 @@ def _run_checkpoint(
         load_info = worker_manager.load(target)
         raw_torch = load_info.hello.get("torch")
         torch_ver = raw_torch if isinstance(raw_torch, str) and raw_torch else None
-        raw_torch_cuda = load_info.hello.get("torch_cuda")
-        torch_cuda = (
-            raw_torch_cuda
-            if isinstance(raw_torch_cuda, str) and raw_torch_cuda
-            else _cuda_from_torch_version(torch_ver)
-        )
+        torch_cuda = _cuda_from_torch_version(torch_ver)
         record["torch"] = torch_ver
         record["torch_cuda"] = torch_cuda
         meta["adapter"] = load_info.hello.get("adapter")
@@ -601,6 +613,8 @@ def _run_checkpoint(
                     duration_ratio_min=cfg.duration_ratio_min,
                     duration_ratio_max=cfg.duration_ratio_max,
                     out_wav_path=out_wav,
+                    provisional=cfg.provisional,
+                    duration_uncalibrated=cfg.duration_uncalibrated,
                 )
                 passage_results.append(res)
                 total_synth_s += res.synth_wall_s
@@ -611,15 +625,21 @@ def _run_checkpoint(
                 except ValueError:
                     rel_sample = out_wav.as_posix()
                 passage_dicts.append(_passage_to_dict(res, sample_path=rel_sample))
-                status = "PASS" if res.passed else "FAIL"
+                status = ("PROVISIONAL" if res.provisional else "PASS") if res.passed else "FAIL"
+                max_label = (
+                    "provisional"
+                    if res.provisional and res.max_error_rate is None
+                    else res.max_error_rate
+                )
                 print(
                     f"  [{status}] {cp_key} {lang}/{res.passage_name} "
-                    f"{res.metric}={res.error_rate:.4f} (max={res.max_error_rate}) "
-                    f"rtf={res.rtf:.2f} qc={'ok' if res.qc.passed else res.qc.reasons}",
+                    f"{res.metric}={res.error_rate:.4f} (max={max_label}) "
+                    f"rtf={res.rtf:.2f} cps={res.chars_per_s:.2f} "
+                    f"qc={'ok' if res.qc.passed else res.qc.reasons}",
                     flush=True,
                 )
     except Exception as exc:
-        record["failure_reasons"].append(str(exc))
+        record["failure_reasons"].append(_format_exception_reason(exc))
     finally:
         worker_manager.unload(target)
 
@@ -638,7 +658,36 @@ def _run_checkpoint(
         and all(p.passed for p in passage_results)
         and not record["failure_reasons"]
     )
+    record["provisional"] = (
+        bool(passage_results) and any(p.provisional for p in passage_results) and record["passed"]
+    )
     return record, meta
+
+
+def _format_exception_reason(exc: BaseException) -> str:
+    """Format an exception for selftest failure_reasons and markdown table cells."""
+    if isinstance(exc, SkaldError):
+        detail = ""
+        if isinstance(exc.details, str):
+            detail = exc.details
+        elif isinstance(exc.details, dict):
+            compact = {k: v for k, v in exc.details.items() if k != "stderr_tail"}
+            if compact:
+                detail = json.dumps(compact, ensure_ascii=False, sort_keys=True)
+        elif exc.details is not None:
+            detail = str(exc.details)
+        detail = " ".join(detail.split())
+        msg = " ".join(exc.message.split())
+        if detail and detail != msg:
+            if msg.lower() in {"internal error", "worker error"}:
+                text = f"{exc.kind}: {detail}"
+            else:
+                text = f"{exc.kind}: {msg} ({detail})"
+        else:
+            text = f"{exc.kind}: {msg}"
+    else:
+        text = " ".join(str(exc).split())
+    return text.replace("|", "/")
 
 
 def _fmt_num(val: float | None, digits: int = 2) -> str:
@@ -684,7 +733,7 @@ def _render_report_md(report: dict[str, Any]) -> str:
 
     for pk in packs:
         torch_col = _fmt_torch_cuda(pk["torch"], pk["torch_cuda"])
-        metric = "ok" if pk["passed"] else "; ".join(pk["failure_reasons"])
+        metric = "ok" if pk["passed"] else "failed"
         status = "PASS" if pk["passed"] else "FAIL"
         lines.append(
             f"| {pk['name']} | pack ({pk['accel']}) | {pk['device'] or '-'} | {torch_col} "
@@ -697,15 +746,23 @@ def _render_report_md(report: dict[str, Any]) -> str:
         passages = cp["passages"]
         if passages:
             worst = max(passages, key=lambda p: float(p["error_rate"]))
+            if worst.get("provisional") and worst["max_error_rate"] is None:
+                bound = "provisional"
+            else:
+                bound = f"max={worst['max_error_rate']}"
             metric = (
-                f"worst {worst['metric']}={worst['error_rate']:.4f} "
-                f"({worst['language']}, max={worst['max_error_rate']})"
+                f"worst {worst['metric']}={worst['error_rate']:.4f} ({worst['language']}, {bound})"
             )
             qc_str = "PASS" if cp["qc_passed"] else "FAIL"
         else:
             metric = "; ".join(cp["failure_reasons"]) if cp["failure_reasons"] else "-"
             qc_str = "-"
-        status = "PASS" if cp["passed"] else "FAIL"
+        if not cp["passed"]:
+            status = "FAIL"
+        elif cp.get("provisional"):
+            status = "PROVISIONAL"
+        else:
+            status = "PASS"
         lines.append(
             f"| {target_name} | model | {cp['device']} | {torch_col} "
             f"| {_fmt_num(cp['install_time_s'])} | {_fmt_num(cp['load_time_s'])} "
@@ -725,20 +782,36 @@ def _render_report_md(report: dict[str, Any]) -> str:
                 "## Checkpoint Details",
                 "",
                 "| Checkpoint | Language | Passage | Voice | Metric | Score | Max "
-                "| RTF | Duration Ratio | QC | Sample | Status |",
-                "|---|---|---|---|---|---:|---:|---:|---:|---|---|---|",
+                "| RTF | Chars/s | Duration Ratio | QC | Sample | Status |",
+                "|---|---|---|---|---|---:|---:|---:|---:|---:|---|---|---|",
             ]
         )
         for cp in checkpoints:
             cp_key = f"{cp['model_id']}/{cp['checkpoint_id']}"
             for p in cp["passages"]:
                 ratio = p["qc"].get("duration_ratio")
+                if ratio is None and p.get("provisional"):
+                    ratio_str = "n/a (provisional)"
+                elif ratio is None and p.get("duration_uncalibrated"):
+                    ratio_str = "n/a (uncalibrated)"
+                else:
+                    ratio_str = _fmt_num(ratio)
+                max_str = (
+                    "provisional"
+                    if p.get("provisional") and p["max_error_rate"] is None
+                    else str(p["max_error_rate"])
+                )
                 qc_str = "PASS" if p["qc"].get("passed") else "FAIL"
-                status = "PASS" if p["passed"] else "FAIL"
+                if not p["passed"]:
+                    status = "FAIL"
+                elif p.get("provisional"):
+                    status = "PROVISIONAL"
+                else:
+                    status = "PASS"
                 lines.append(
                     f"| {cp_key} | {p['language']} | {p['passage_name']} | {p['voice']} "
-                    f"| {p['metric']} | {p['error_rate']:.4f} | {p['max_error_rate']} "
-                    f"| {p['rtf']:.2f} | {_fmt_num(ratio)} | {qc_str} "
+                    f"| {p['metric']} | {p['error_rate']:.4f} | {max_str} "
+                    f"| {p['rtf']:.2f} | {_fmt_num(p.get('chars_per_s'))} | {ratio_str} | {qc_str} "
                     f"| {p['sample_path'] or '-'} | {status} |"
                 )
 
@@ -756,10 +829,22 @@ def _render_report_md(report: dict[str, Any]) -> str:
 
     total = len(packs) + len(checkpoints)
     passed_count = sum(1 for pk in packs if pk["passed"]) + sum(
-        1 for cp in checkpoints if cp["passed"]
+        1 for cp in checkpoints if cp["passed"] and not cp.get("provisional")
     )
-    overall_label = "PASS" if report["overall_passed"] else "FAIL"
-    lines.extend(["", f"**Overall: {overall_label}** ({passed_count}/{total} passed)", ""])
+    provisional_count = sum(1 for cp in checkpoints if cp["passed"] and cp.get("provisional"))
+    if not report["overall_passed"]:
+        lines.extend(["", f"**Overall: FAIL** ({passed_count}/{total} passed)", ""])
+    elif report.get("overall_provisional"):
+        lines.extend(
+            [
+                "",
+                f"**Overall: PROVISIONAL — thresholds pending** "
+                f"({passed_count} passed, {provisional_count} provisional / {total} total)",
+                "",
+            ]
+        )
+    else:
+        lines.extend(["", f"**Overall: PASS** ({passed_count}/{total} passed)", ""])
     return "\n".join(lines)
 
 
@@ -859,10 +944,12 @@ def run_selftest(
     overall_passed = all(pk["passed"] for pk in pack_results) and all(
         cp["passed"] for cp in checkpoint_results
     )
+    overall_provisional = overall_passed and any(cp.get("provisional") for cp in checkpoint_results)
     report: dict[str, Any] = {
         "schema_version": REPORT_SCHEMA_VERSION,
         "timestamp_utc": _utc_now_iso(),
         "overall_passed": overall_passed,
+        "overall_provisional": overall_provisional,
         "catalog_path": str(resolved_catalog),
         "thresholds_path": str(thresholds_path),
         "environment": environment,

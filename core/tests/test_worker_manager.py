@@ -26,6 +26,7 @@ from skald_core.schemas import ErrorKind, FitRating, VoiceSpec
 from skald_core.workers import (
     OOM_HINT,
     STDERR_TAIL_LINES,
+    STDERR_TAIL_MAX_BYTES,
     WorkerManager,
     WorkerTarget,
     device_from_fit,
@@ -441,8 +442,14 @@ def test_warm_reuse_voices_design_and_log_forwarding(
 def test_kill_mid_call_restarts_once_and_succeeds(tmp_path: Path) -> None:
     target = _fake_target(tmp_path)
     out_wav = tmp_path / "recovered.wav"
+    spawns = 0
 
-    with WorkerManager() as wm:
+    def counting_resolver(t: WorkerTarget) -> tuple[list[str], dict[str, str]]:
+        nonlocal spawns
+        spawns += 1
+        return resolve_worker_command(t)
+
+    with WorkerManager(command_resolver=counting_resolver) as wm:
         pid1 = wm.load(target).pid
         result_box: dict[str, Any] = {}
         error_box: list[BaseException] = []
@@ -470,6 +477,7 @@ def test_kill_mid_call_restarts_once_and_succeeds(tmp_path: Path) -> None:
         assert not error_box, error_box
         assert result_box["res"]["sample_rate"] == 24000
         _assert_valid_wav(out_wav)
+        assert spawns == 2
 
         pids = wm.active_pids()
         assert target in pids
@@ -485,8 +493,14 @@ def test_crash_twice_raises_worker_crashed_with_stderr_tail(tmp_path: Path) -> N
     target = _fake_target(tmp_path)
     crash_wav = tmp_path / "crash.wav"
     ok_wav = tmp_path / "after_crash.wav"
+    spawns = 0
 
-    with WorkerManager() as wm:
+    def counting_resolver(t: WorkerTarget) -> tuple[list[str], dict[str, str]]:
+        nonlocal spawns
+        spawns += 1
+        return resolve_worker_command(t)
+
+    with WorkerManager(command_resolver=counting_resolver) as wm:
         with pytest.raises(SkaldError) as exc_info:
             wm.synthesize(
                 target,
@@ -504,6 +518,7 @@ def test_crash_twice_raises_worker_crashed_with_stderr_tail(tmp_path: Path) -> N
         assert len(err.details["stderr_tail"]) > 0
         assert not crash_wav.exists()
         assert wm.active_pids() == {}
+        assert spawns == 2
 
         # Next call lazily respawns and succeeds
         res = wm.synthesize(
@@ -515,6 +530,7 @@ def test_crash_twice_raises_worker_crashed_with_stderr_tail(tmp_path: Path) -> N
             seed=2,
         )
         assert res["sample_rate"] == 24000
+        assert spawns == 3
         _assert_valid_wav(ok_wav)
 
 
@@ -524,10 +540,25 @@ def test_hang_triggers_timeout_without_retry_and_cleans_temp_wav(tmp_path: Path)
     hang_wav = tmp_path / "hang [1].wav"
     stale_tmp = tmp_path / f".{hang_wav.stem}.deadbeef.tmp.wav"
     stale_tmp.write_bytes(b"partial")
+    siblings = [
+        tmp_path / "other.wav",
+        tmp_path / ".other.deadbeef.tmp.wav",
+        tmp_path / f".{hang_wav.stem}.keep.wav",
+        tmp_path / f".{hang_wav.stem}..tmp.wav",
+    ]
+    for sib in siblings:
+        sib.write_bytes(b"keep")
     ok_wav = tmp_path / "after_timeout.wav"
+    spawns = 0
 
-    with WorkerManager(synthesize_timeout_s=0.45) as wm:
+    def counting_resolver(t: WorkerTarget) -> tuple[list[str], dict[str, str]]:
+        nonlocal spawns
+        spawns += 1
+        return resolve_worker_command(t)
+
+    with WorkerManager(synthesize_timeout_s=0.45, command_resolver=counting_resolver) as wm:
         pid1 = wm.load(target).pid
+        assert spawns == 1
         t0 = time.monotonic()
         with pytest.raises(SkaldError) as exc_info:
             wm.synthesize(
@@ -542,9 +573,12 @@ def test_hang_triggers_timeout_without_retry_and_cleans_temp_wav(tmp_path: Path)
         elapsed = time.monotonic() - t0
         assert exc_info.value.kind == "timeout"
         assert elapsed < 1.8, f"Elapsed {elapsed:.2f}s suggests unexpected retry"
+        assert spawns == 1
         _wait_pid_gone(pid1)
         assert not stale_tmp.exists()
         assert not hang_wav.exists()
+        for sib in siblings:
+            assert sib.exists(), f"Sibling file was deleted: {sib.name}"
         assert wm.active_pids() == {}
 
         res = wm.synthesize(
@@ -556,6 +590,7 @@ def test_hang_triggers_timeout_without_retry_and_cleans_temp_wav(tmp_path: Path)
             seed=2,
         )
         assert res["sample_rate"] == 24000
+        assert spawns == 2
         _assert_valid_wav(ok_wav)
 
 
@@ -1058,5 +1093,151 @@ def test_shutdown_during_active_call_waits_and_cleans_up_worker(tmp_path: Path) 
     assert not errs, errs
     assert res_box["res"]["sample_rate"] == 24000
     _assert_valid_wav(out_wav)
+    assert wm.active_pids() == {}
+    _wait_pid_gone(pid1)
+
+
+@pytest.mark.timeout(30)
+def test_stderr_tail_capped_at_8kb(tmp_path: Path) -> None:
+    script = _custom_worker_script(
+        "class _CustomAdapter(FakeAdapter):\n"
+        "    def synthesize(self, *, text, language, voice, params, seed):\n"
+        "        if text == 'MANY_LONG_LINES':\n"
+        "            for i in range(60):\n"
+        "                sys.stderr.write(f'long-{i:03d}-' + ('a' * 400) + '\\n')\n"
+        "            sys.stderr.flush()\n"
+        "            os._exit(9)\n"
+        "        if text == 'SINGLE_HUGE_LINE':\n"
+        "            sys.stderr.write('H' * 16000 + 'ENDMARK\\n')\n"
+        "            sys.stderr.flush()\n"
+        "            os._exit(10)\n"
+        "        return super().synthesize(\n"
+        "            text=text, language=language, voice=voice, params=params, seed=seed\n"
+        "        )\n"
+    )
+    target = _fake_target(tmp_path)
+
+    def resolve_custom(_t: WorkerTarget) -> tuple[list[str], dict[str, str]]:
+        return ([sys.executable, "-c", script], dict(os.environ))
+
+    with WorkerManager(command_resolver=resolve_custom) as wm:
+        with pytest.raises(SkaldError) as exc_many:
+            wm.synthesize(
+                target,
+                text="MANY_LONG_LINES",
+                language="en",
+                voice={"kind": "preset", "id": "fake_narrator"},
+                out_path=tmp_path / "many.wav",
+                seed=1,
+            )
+        tail_many = exc_many.value.details["stderr_tail"]
+        bytes_many = sum(len(line.encode("utf-8")) for line in tail_many)
+        assert bytes_many <= STDERR_TAIL_MAX_BYTES
+        assert tail_many[-1].startswith("long-059-")
+        assert not any(line.startswith("long-000-") for line in tail_many)
+
+        with pytest.raises(SkaldError) as exc_huge:
+            wm.synthesize(
+                target,
+                text="SINGLE_HUGE_LINE",
+                language="en",
+                voice={"kind": "preset", "id": "fake_narrator"},
+                out_path=tmp_path / "huge.wav",
+                seed=2,
+            )
+        tail_huge = exc_huge.value.details["stderr_tail"]
+        bytes_huge = sum(len(line.encode("utf-8")) for line in tail_huge)
+        assert bytes_huge <= STDERR_TAIL_MAX_BYTES
+        assert tail_huge[-1].endswith("ENDMARK")
+
+
+@pytest.mark.timeout(30)
+def test_shutdown_during_in_flight_call_raises_skald_error(tmp_path: Path) -> None:
+    target = _fake_target(tmp_path)
+    out_wav = tmp_path / "shutdown_abort.wav"
+    wm = WorkerManager()
+    pid1 = wm.load(target).pid
+
+    errors: list[BaseException] = []
+
+    def run_very_slow() -> None:
+        try:
+            wm.synthesize(
+                target,
+                text="Block until shutdown kills worker.",
+                language="en",
+                voice={"kind": "preset", "id": "fake_narrator"},
+                params={"delay_s": 10.0},
+                out_path=out_wav,
+                seed=1,
+            )
+        except BaseException as exc:
+            errors.append(exc)
+
+    th = threading.Thread(target=run_very_slow)
+    th.start()
+    time.sleep(0.15)
+    wm.shutdown(timeout_s=0.1)
+    th.join(timeout=5.0)
+
+    assert not th.is_alive()
+    assert len(errors) == 1
+    assert isinstance(errors[0], SkaldError)
+    assert errors[0].kind == "adapter_unavailable"
+    assert "shut down" in errors[0].message.lower()
+    assert wm.active_pids() == {}
+    _wait_pid_gone(pid1)
+
+    # Calls after shutdown also raise SkaldError (not RuntimeError).
+    with pytest.raises(SkaldError) as post_exc:
+        wm.load(target)
+    assert post_exc.value.kind == "adapter_unavailable"
+
+
+@pytest.mark.timeout(30)
+def test_job_cancelled_during_shutdown_reports_cancelled(
+    tmp_path: Path,
+    job_manager: JobManager,
+    notifier: _RecordingNotifier,
+) -> None:
+    target = _fake_target(tmp_path)
+    out_wav = tmp_path / "cancel_during_shutdown.wav"
+    wm = WorkerManager()
+    pid1 = wm.load(target).pid
+    in_synth = threading.Event()
+    caught: list[BaseException] = []
+
+    def run_job(ctx: JobContext) -> dict[str, Any]:
+        in_synth.set()
+        try:
+            return wm.synthesize(
+                target,
+                text="Cancelled while shutting down.",
+                language="en",
+                voice={"kind": "preset", "id": "fake_narrator"},
+                params={"delay_s": 10.0},
+                out_path=out_wav,
+                seed=1,
+                ctx=ctx,
+            )
+        except BaseException as exc:
+            caught.append(exc)
+            raise
+
+    jid = job_manager.submit("test.cancel_shutdown", run_job)
+    assert in_synth.wait(timeout=5.0)
+    time.sleep(0.15)
+
+    shutdown_thread = threading.Thread(target=lambda: wm.shutdown(timeout_s=0.3))
+    shutdown_thread.start()
+    time.sleep(0.05)
+    job_manager.cancel(jid)
+
+    shutdown_thread.join(timeout=5.0)
+    fin = notifier.wait_finished(jid, timeout=5.0)
+    assert not shutdown_thread.is_alive()
+    assert len(caught) == 1
+    assert isinstance(caught[0], JobCancelled)
+    assert fin["status"] == "cancelled"
     assert wm.active_pids() == {}
     _wait_pid_gone(pid1)
