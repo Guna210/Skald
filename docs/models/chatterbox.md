@@ -38,8 +38,8 @@ The vendored mirror is MIT, with the following 16 files under Apache-2.0 (from W
 
 | Checkpoint | Revision | Source repo | Device tier | Languages | Size (weights) | Status |
 |---|---|---|---|---|---|---|
-| `multilingual-v3` | `5bb1f6ee58` | `ResembleAI/chatterbox` | **CUDA only** (`cpu: null`, `min_vram_gb: 5.0`, `min_ram_gb: 8.0` policy, `rtf_reference: 1.13`) | 21 languages (omits `ja`, `zh`) | ~3.21 GB | **Verified on Tesla T4** (N=1 baseline; `duration_uncalibrated`) |
-| `turbo` | `749d1c1a46` | `ResembleAI/chatterbox-turbo` | **CUDA only** (`cpu: null`, `min_vram_gb: 4.0`, `min_ram_gb: 8.0` policy, `rtf_reference: 0.57`) | `en-us`, `en-gb` | ~2.99 GB | **Verified on Tesla T4** (N=1 baseline; `duration_uncalibrated`) |
+| `multilingual-v3` | `5bb1f6ee58` | `ResembleAI/chatterbox` | **CUDA only** (`cpu: null`, `min_vram_gb: 5.0`, `min_ram_gb: 8.0` policy, `rtf_reference: 1.13`) | 21 languages (omits `ja`, `zh`) | ~3.21 GB | **Verified on Tesla T4** (N=1 baseline; `reference_cps` calibrated on `84ea225`) |
+| `turbo` | `749d1c1a46` | `ResembleAI/chatterbox-turbo` | **CUDA only** (`cpu: null`, `min_vram_gb: 4.0`, `min_ram_gb: 8.0` policy, `rtf_reference: 0.57`) | `en-us`, `en-gb` | ~2.99 GB | **Verified on Tesla T4** (N=1 baseline; `reference_cps` calibrated on `84ea225`) |
 | `nano` | `71ccd1d008` | `ResembleAI/chatterbox-nano` | **CPU only** (`cuda: null`, `min_ram_gb: 8.0`, `rtf_reference: 1.35`) | `en-us`, `en-gb` | ~1.94 GB | **Verified on CPU** (V3 contract + V4 N=5 calibrated) |
 
 ### Measured CPU performance (`nano`)
@@ -55,12 +55,19 @@ Measured on cloud Linux (`Intel(R) Xeon(R) CPU @ 2.00GHz`, 4 logical cores, 15.6
 
 ### Measured GPU performance (`multilingual-v3`, `turbo`)
 
-Measured on Google Colab (`2026-12-26`, commit `5c939bc`): **Tesla T4**, driver `580.82.07`, Driver CUDA `13.0`, `torch 2.6.0+cu126 / 12.6`.
+First run — Google Colab (`2026-12-26`, commit `5c939bc`): **Tesla T4**, driver `580.82.07`, Driver CUDA `13.0`, `torch 2.6.0+cu126 / 12.6`.
 
 | Checkpoint | Device | Install (s) | Load (s) | RTF | Peak VRAM (MiB) | Catalog `min_vram_gb` (`ceil_0.5(peak × 1.25 / 1024)`) | Catalog `min_ram_gb` | Catalog `rtf_reference` | QC |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---|
 | `multilingual-v3` | `cuda:0` | `144.37` | `25.39` | **`1.13`** | `3,725.7` | **`5.0`** | `8.0` *(policy figure, not measured)* | **`1.13`** | PASS |
 | `turbo` | `cuda:0` | `54.98` | `31.30` | **`0.57`** | `3,199.4` | **`4.0`** | `8.0` *(policy figure, not measured)* | **`0.57`** | PASS |
+
+Second run — Google Colab (`2026-12-26T13:01:07Z`, commit `84ea225`): **Tesla T4**, Overall **PASS (2/2)**, verifying the lazy-`pkuseg` Multilingual V3 load path on GPU and recording `Chars/s` for `reference_cps`.
+
+| Checkpoint | Device | Install (s) | Load (s) | RTF | Peak VRAM (MiB) | QC |
+|---|---|---:|---:|---:|---:|---|
+| `multilingual-v3` | `cuda:0` | `156.32` | `22.83` | `1.14` | `3,725.7` | PASS |
+| `turbo` | `cuda:0` | `72.95` | `27.66` | `0.57` | `3,199.4` | PASS |
 
 Model-level `chatterbox.hardware.cuda` carries `min_vram_gb: 4.0`, `min_ram_gb: 8.0` *(policy figure, not measured)*, and `rtf_reference: null`.
 
@@ -114,19 +121,19 @@ Calibrated with `faster-whisper` `small` (`536b0662742c02347bc0e980a01041f333bce
 
 ### `multilingual-v3` and `turbo` (Tesla T4, N=1 baseline)
 
-Measured on `2026-12-26` (commit `5c939bc`) using the single-run (N=1) GPU formula `ceil_0.01(max(worst + 0.08, worst * 1.75))` (one seed because GPU output is non-deterministic; may be tightened from additional runs with Orchestrator approval per C3.5). Because the Colab runtime did not preserve `chars_per_s`, these rows carry `"duration_uncalibrated": true` and `reference_cps: null` (duration ratio reports `n/a (uncalibrated)` while silence, clipping, and NaN QC still run; `validate --release` rejects uncalibrated rows until calibrated from a report containing the new `Chars/s` column).
+`max_error_rate` values come from the `2026-12-26` run on `5c939bc` using the single-run (N=1) GPU formula `ceil_0.01(max(worst + 0.08, worst * 1.75))` (one seed because GPU output is non-deterministic; may be tightened from additional runs with Orchestrator approval per C3.5). `reference_cps` from the 2026-12-26 run on `84ea225`.
 
-| Checkpoint | Language | Voice | Whisper | Measured WER | `max_error_rate` | `reference_cps` | QC |
-|---|---|---|---|---:|---:|---|---|
-| `multilingual-v3` | `en-us` | `cb_en_us_female` | `small` | `0.0000` | **`0.08`** | `null` (`duration_uncalibrated`) | PASS |
-| `multilingual-v3` | `en-gb` | `cb_en_gb_female` | `small` | `0.0125` | **`0.10`** | `null` (`duration_uncalibrated`) | PASS |
-| `multilingual-v3` | `es` | `cb_es_female` | `small` | `0.1538` | **`0.27`** | `null` (`duration_uncalibrated`) | PASS |
-| `multilingual-v3` | `fr` | `cb_fr_female` | `small` | `0.0928` | **`0.18`** | `null` (`duration_uncalibrated`) | PASS |
-| `multilingual-v3` | `hi` | `cb_hi_female` | `medium` | `0.3784` | **`0.67`** | `null` (`duration_uncalibrated`) | PASS |
-| `multilingual-v3` | `it` | `cb_it_female` | `small` | `0.3425` | **`0.60`** | `null` (`duration_uncalibrated`) | PASS |
-| `multilingual-v3` | `pt-br` | `cb_pt_br_female` | `small` | `0.2353` | **`0.42`** | `null` (`duration_uncalibrated`) | PASS |
-| `turbo` | `en-us` | `cb_en_us_female` | `small` | `0.0000` | **`0.08`** | `null` (`duration_uncalibrated`) | PASS |
-| `turbo` | `en-gb` | `cb_en_gb_female` | `small` | `0.0000` | **`0.08`** | `null` (`duration_uncalibrated`) | PASS |
+| Checkpoint | Language | Voice | Whisper | WER (`5c939bc`) | WER (`84ea225`) | `max_error_rate` | `reference_cps` | QC |
+|---|---|---|---|---:|---:|---:|---:|---|
+| `multilingual-v3` | `en-us` | `cb_en_us_female` | `small` | `0.0000` | `0.0000` | **`0.08`** | **`16.65`** | PASS |
+| `multilingual-v3` | `en-gb` | `cb_en_gb_female` | `small` | `0.0125` | `0.0125` | **`0.10`** | **`16.84`** | PASS |
+| `multilingual-v3` | `es` | `cb_es_female` | `small` | `0.1538` | `0.1538` | **`0.27`** | **`16.77`** | PASS |
+| `multilingual-v3` | `fr` | `cb_fr_female` | `small` | `0.0928` | `0.1134` | **`0.18`** | **`19.32`** | PASS |
+| `multilingual-v3` | `hi` | `cb_hi_female` | `medium` | `0.3784` | `0.3784` | **`0.67`** | **`13.66`** | PASS |
+| `multilingual-v3` | `it` | `cb_it_female` | `small` | `0.3425` | `0.3425` | **`0.60`** | **`17.87`** | PASS |
+| `multilingual-v3` | `pt-br` | `cb_pt_br_female` | `small` | `0.2353` | `0.2353` | **`0.42`** | **`16.29`** | PASS |
+| `turbo` | `en-us` | `cb_en_us_female` | `small` | `0.0000` | `0.0000` | **`0.08`** | **`15.00`** | PASS |
+| `turbo` | `en-gb` | `cb_en_gb_female` | `small` | `0.0000` | `0.0000` | **`0.08`** | **`16.64`** | PASS |
 
 ## Watermarks
 
@@ -142,4 +149,3 @@ Every output from Chatterbox (`multilingual-v3`, `turbo`, and `nano`) carries Re
 6. **Style parameters ignored on Turbo/Nano:** `exaggeration` and `cfg_weight` apply only to `multilingual-v3` (see Q4 above).
 7. **Optional multilingual normalizers:** upstream tries lazy imports of `dicta_onnx` (`he`) and `russian_text_stresser` (`ru`). Hebrew diacritization and Russian stress labeling log warnings and fall back cleanly if unavailable.
 8. **Higher Multilingual V3 WER on some languages:** Multilingual V3's WER is notably higher than Kokoro's on the same passages for it (0.34 vs 0.16), hi (0.38 vs 0.29) and pt-br (0.24 vs 0.09). The cause is unknown (possibly the cross-lingual Kokoro-made reference clips); to be checked in the T08.3 listening review.
-9. **Uncalibrated GPU duration ratios:** `multilingual-v3` and `turbo` threshold rows carry `duration_uncalibrated: true` (`reference_cps: null`) until calibrated from a future GPU report containing the `Chars/s` column; `validate --release` rejects them until then.

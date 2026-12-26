@@ -378,30 +378,46 @@ def test_provisional_threshold_validation_and_qc(tmp_path: Path) -> None:
 
 def test_duration_uncalibrated_validation_and_eval(tmp_path: Path) -> None:
     raw = json.loads(_THRESHOLDS_PATH.read_text(encoding="utf-8"))
-    # Current repo thresholds must validate cleanly (chatterbox GPU rows are uncalibrated).
+    # Current repo thresholds are calibrated for chatterbox GPU rows (O-4).
     loaded = ThresholdsFile.model_validate(raw)
     v3_en = loaded.checkpoints["chatterbox/multilingual-v3"]["en-us"]
     assert v3_en.provisional is False
-    assert v3_en.duration_uncalibrated is True
-    assert v3_en.reference_cps is None
+    assert v3_en.duration_uncalibrated is False
+    assert v3_en.reference_cps == 16.65
     assert v3_en.max_error_rate == 0.08
+
+    # Non-provisional with duration_uncalibrated=True and reference_cps=None must validate.
+    uncal_ok = json.loads(json.dumps(raw))
+    uncal_ok["checkpoints"]["chatterbox/turbo"]["en-us"].update(
+        {"duration_uncalibrated": True, "reference_cps": None}
+    )
+    ThresholdsFile.model_validate(uncal_ok)
 
     # Non-provisional with duration_uncalibrated=False and reference_cps=None must fail.
     bad_missing = json.loads(json.dumps(raw))
-    bad_missing["checkpoints"]["chatterbox/turbo"]["en-us"]["duration_uncalibrated"] = False
+    bad_missing["checkpoints"]["chatterbox/turbo"]["en-us"].update(
+        {"duration_uncalibrated": False, "reference_cps": None}
+    )
     with pytest.raises(ValidationError):
         ThresholdsFile.model_validate(bad_missing)
 
     # Non-provisional with duration_uncalibrated=True and non-null reference_cps must fail.
     bad_both = json.loads(json.dumps(raw))
-    bad_both["checkpoints"]["chatterbox/turbo"]["en-us"]["reference_cps"] = 15.0
+    bad_both["checkpoints"]["chatterbox/turbo"]["en-us"].update(
+        {"duration_uncalibrated": True, "reference_cps": 15.0}
+    )
     with pytest.raises(ValidationError):
         ThresholdsFile.model_validate(bad_both)
 
     # Provisional with duration_uncalibrated=True must fail.
     bad_prov = json.loads(json.dumps(raw))
     bad_prov["checkpoints"]["chatterbox/turbo"]["en-us"].update(
-        {"provisional": True, "max_error_rate": None, "duration_uncalibrated": True}
+        {
+            "provisional": True,
+            "max_error_rate": None,
+            "duration_uncalibrated": True,
+            "reference_cps": None,
+        }
     )
     with pytest.raises(ValidationError):
         ThresholdsFile.model_validate(bad_prov)
