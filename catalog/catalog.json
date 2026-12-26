@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "min_app_version": "0.1.0",
-  "updated_at": "2026-12-24",
+  "updated_at": "2026-12-26",
   "models": [
     {
       "id": "kokoro",
@@ -127,8 +127,8 @@
           "rtf_reference": null
         },
         "cuda": {
-          "min_vram_gb": null,
-          "min_ram_gb": null,
+          "min_vram_gb": 4.0,
+          "min_ram_gb": 8.0,
           "rtf_reference": null
         }
       },
@@ -143,9 +143,9 @@
           "hardware": {
             "cpu": null,
             "cuda": {
-              "min_vram_gb": null,
-              "min_ram_gb": null,
-              "rtf_reference": null
+              "min_vram_gb": 5.0,
+              "min_ram_gb": 8.0,
+              "rtf_reference": 1.13
             }
           },
           "revisions": [
@@ -206,9 +206,9 @@
           "hardware": {
             "cpu": null,
             "cuda": {
-              "min_vram_gb": null,
-              "min_ram_gb": null,
-              "rtf_reference": null
+              "min_vram_gb": 4.0,
+              "min_ram_gb": 8.0,
+              "rtf_reference": 0.57
             }
           },
           "languages": [

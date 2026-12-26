@@ -444,6 +444,7 @@ def _passage_to_dict(
         "sample_path": sample_path,
         "passed": res.passed,
         "provisional": res.provisional,
+        "duration_uncalibrated": res.duration_uncalibrated,
         "failure_reasons": list(res.failure_reasons),
         "peak_vram_mb": res.peak_vram_mb,
     }
@@ -613,6 +614,7 @@ def _run_checkpoint(
                     duration_ratio_max=cfg.duration_ratio_max,
                     out_wav_path=out_wav,
                     provisional=cfg.provisional,
+                    duration_uncalibrated=cfg.duration_uncalibrated,
                 )
                 passage_results.append(res)
                 total_synth_s += res.synth_wall_s
@@ -632,7 +634,8 @@ def _run_checkpoint(
                 print(
                     f"  [{status}] {cp_key} {lang}/{res.passage_name} "
                     f"{res.metric}={res.error_rate:.4f} (max={max_label}) "
-                    f"rtf={res.rtf:.2f} qc={'ok' if res.qc.passed else res.qc.reasons}",
+                    f"rtf={res.rtf:.2f} cps={res.chars_per_s:.2f} "
+                    f"qc={'ok' if res.qc.passed else res.qc.reasons}",
                     flush=True,
                 )
     except Exception as exc:
@@ -779,19 +782,20 @@ def _render_report_md(report: dict[str, Any]) -> str:
                 "## Checkpoint Details",
                 "",
                 "| Checkpoint | Language | Passage | Voice | Metric | Score | Max "
-                "| RTF | Duration Ratio | QC | Sample | Status |",
-                "|---|---|---|---|---|---:|---:|---:|---:|---|---|---|",
+                "| RTF | Chars/s | Duration Ratio | QC | Sample | Status |",
+                "|---|---|---|---|---|---:|---:|---:|---:|---:|---|---|---|",
             ]
         )
         for cp in checkpoints:
             cp_key = f"{cp['model_id']}/{cp['checkpoint_id']}"
             for p in cp["passages"]:
                 ratio = p["qc"].get("duration_ratio")
-                ratio_str = (
-                    "n/a (provisional)"
-                    if p.get("provisional") and ratio is None
-                    else _fmt_num(ratio)
-                )
+                if ratio is None and p.get("provisional"):
+                    ratio_str = "n/a (provisional)"
+                elif ratio is None and p.get("duration_uncalibrated"):
+                    ratio_str = "n/a (uncalibrated)"
+                else:
+                    ratio_str = _fmt_num(ratio)
                 max_str = (
                     "provisional"
                     if p.get("provisional") and p["max_error_rate"] is None
@@ -807,7 +811,7 @@ def _render_report_md(report: dict[str, Any]) -> str:
                 lines.append(
                     f"| {cp_key} | {p['language']} | {p['passage_name']} | {p['voice']} "
                     f"| {p['metric']} | {p['error_rate']:.4f} | {max_str} "
-                    f"| {p['rtf']:.2f} | {ratio_str} | {qc_str} "
+                    f"| {p['rtf']:.2f} | {_fmt_num(p.get('chars_per_s'))} | {ratio_str} | {qc_str} "
                     f"| {p['sample_path'] or '-'} | {status} |"
                 )
 

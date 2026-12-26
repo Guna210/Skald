@@ -25,6 +25,7 @@ from skald_core.rpc import SkaldError
 _REPO_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_ADAPTERS_PATH = _REPO_ROOT / "worker" / "skald_worker" / "adapters" / "__init__.py"
 DEFAULT_MODELS_DOC_DIR = _REPO_ROOT / "docs" / "models"
+DEFAULT_THRESHOLDS_PATH = _REPO_ROOT / "selftest" / "thresholds.json"
 
 
 def load_adapter_versions(adapters_path: Path | None = None) -> dict[str, str]:
@@ -124,6 +125,7 @@ def validate_catalog(
     network: bool = False,
     adapters_path: Path | None = None,
     models_doc_dir: Path | None = None,
+    thresholds_path: Path | None = None,
     base_catalog: Catalog | None = None,
     use_git_diff: bool = True,
 ) -> list[str]:
@@ -191,6 +193,40 @@ def validate_catalog(
                         f"Release catalog active checkpoint {model.id}/{cp.id} has unmeasured "
                         "cuda.min_vram_gb (must not be null)."
                     )
+
+    if release:
+        resolved_thresholds = (
+            DEFAULT_THRESHOLDS_PATH if thresholds_path is None else thresholds_path
+        )
+        if thresholds_path is not None and not resolved_thresholds.is_file():
+            errors.append(f"Thresholds file not found: {resolved_thresholds}")
+        elif resolved_thresholds.is_file():
+            from skald_core.verify.intelligibility import ThresholdsFile
+
+            try:
+                thresholds = ThresholdsFile.model_validate_json(
+                    resolved_thresholds.read_text(encoding="utf-8")
+                )
+            except (OSError, ValidationError, json.JSONDecodeError) as exc:
+                errors.append(f"Thresholds validation failed: {exc}")
+            else:
+                for model in active_models:
+                    for cp in model.checkpoints:
+                        cp_key = f"{model.id}/{cp.id}"
+                        lang_map = thresholds.checkpoints.get(cp_key)
+                        if lang_map is None:
+                            continue
+                        for lang, entry in lang_map.items():
+                            if entry.provisional:
+                                errors.append(
+                                    f"Release catalog active checkpoint {cp_key} ({lang}) has "
+                                    "provisional threshold row."
+                                )
+                            elif entry.duration_uncalibrated or entry.reference_cps is None:
+                                errors.append(
+                                    f"Release catalog active checkpoint {cp_key} ({lang}) has "
+                                    "duration_uncalibrated threshold row (missing reference_cps)."
+                                )
 
     if network:
         effective_base = base_catalog
@@ -262,6 +298,12 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help="Optional path to worker adapters __init__.py.",
     )
+    parser.add_argument(
+        "--thresholds",
+        type=Path,
+        default=None,
+        help="Optional path to selftest/thresholds.json (used with --release).",
+    )
     args = parser.parse_args(argv)
 
     errors = validate_catalog(
@@ -269,6 +311,7 @@ def main(argv: list[str] | None = None) -> int:
         release=args.release,
         network=args.network,
         adapters_path=args.adapters_file,
+        thresholds_path=args.thresholds,
     )
     if errors:
         for err in errors:

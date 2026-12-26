@@ -147,6 +147,7 @@ class LanguageThreshold(BaseModel):
     voice: str = Field(min_length=1)
     metric: MetricName
     provisional: bool = False
+    duration_uncalibrated: bool = False
     max_error_rate: float | None = Field(default=None, ge=0.0, le=1.0)
     whisper_size: str = Field(min_length=1)
     whisper_repo: str = Field(min_length=3)
@@ -169,10 +170,15 @@ class LanguageThreshold(BaseModel):
         if self.provisional:
             if self.max_error_rate is not None:
                 raise ValueError("Provisional threshold row must not set max_error_rate.")
+            if self.duration_uncalibrated:
+                raise ValueError("Provisional threshold row must not set duration_uncalibrated.")
         else:
             if self.max_error_rate is None:
                 raise ValueError("Non-provisional threshold row requires max_error_rate.")
-            if self.reference_cps is None:
+            if self.duration_uncalibrated:
+                if self.reference_cps is not None:
+                    raise ValueError("Uncalibrated threshold row must not set reference_cps.")
+            elif self.reference_cps is None:
                 raise ValueError("Non-provisional threshold row requires reference_cps.")
         return self
 
@@ -314,6 +320,7 @@ class PassageEvalResult:
     failure_reasons: list[str]
     peak_vram_mb: float | None = None
     provisional: bool = False
+    duration_uncalibrated: bool = False
 
 
 def load_passages(passages_dir: Path, language: str) -> list[Path]:
@@ -376,6 +383,7 @@ def evaluate_passage(
     duration_ratio_max: float = MAX_DURATION_RATIO,
     out_wav_path: Path | None = None,
     provisional: bool = False,
+    duration_uncalibrated: bool = False,
 ) -> PassageEvalResult:
     """Synthesize `passage_path` with `target`, run C1.4 QC, transcribe, and compute WER/CER."""
     reference_text = passage_path.read_text(encoding="utf-8").strip()
@@ -525,6 +533,7 @@ def evaluate_passage(
         failure_reasons=failure_reasons,
         peak_vram_mb=peak_vram_mb,
         provisional=provisional,
+        duration_uncalibrated=duration_uncalibrated,
     )
 
 
@@ -632,6 +641,7 @@ def evaluate_checkpoint(
                         duration_ratio_min=cfg.duration_ratio_min,
                         duration_ratio_max=cfg.duration_ratio_max,
                         provisional=cfg.provisional,
+                        duration_uncalibrated=cfg.duration_uncalibrated,
                     )
                 )
     finally:
@@ -682,11 +692,12 @@ def main(argv: list[str] | None = None) -> int:
     all_passed = True
     for r in results:
         status = ("PROVISIONAL" if r.provisional else "PASS") if r.passed else "FAIL"
-        ratio_str = (
-            "n/a (provisional)"
-            if r.provisional and r.qc.duration_ratio is None
-            else str(r.qc.duration_ratio)
-        )
+        if r.provisional and r.qc.duration_ratio is None:
+            ratio_str = "n/a (provisional)"
+        elif r.duration_uncalibrated and r.qc.duration_ratio is None:
+            ratio_str = "n/a (uncalibrated)"
+        else:
+            ratio_str = str(r.qc.duration_ratio)
         max_str = "provisional" if r.provisional and r.max_error_rate is None else r.max_error_rate
         print(
             f"[{status}] {r.checkpoint_key} {r.language}/{r.passage_name} "

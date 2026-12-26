@@ -374,3 +374,79 @@ def test_provisional_threshold_validation_and_qc(tmp_path: Path) -> None:
         )
         assert res_clip.passed is False
         assert any("clipping" in r for r in res_clip.qc.reasons)
+
+
+def test_duration_uncalibrated_validation_and_eval(tmp_path: Path) -> None:
+    raw = json.loads(_THRESHOLDS_PATH.read_text(encoding="utf-8"))
+    # Current repo thresholds must validate cleanly (chatterbox GPU rows are uncalibrated).
+    loaded = ThresholdsFile.model_validate(raw)
+    v3_en = loaded.checkpoints["chatterbox/multilingual-v3"]["en-us"]
+    assert v3_en.provisional is False
+    assert v3_en.duration_uncalibrated is True
+    assert v3_en.reference_cps is None
+    assert v3_en.max_error_rate == 0.08
+
+    # Non-provisional with duration_uncalibrated=False and reference_cps=None must fail.
+    bad_missing = json.loads(json.dumps(raw))
+    bad_missing["checkpoints"]["chatterbox/turbo"]["en-us"]["duration_uncalibrated"] = False
+    with pytest.raises(ValidationError):
+        ThresholdsFile.model_validate(bad_missing)
+
+    # Non-provisional with duration_uncalibrated=True and non-null reference_cps must fail.
+    bad_both = json.loads(json.dumps(raw))
+    bad_both["checkpoints"]["chatterbox/turbo"]["en-us"]["reference_cps"] = 15.0
+    with pytest.raises(ValidationError):
+        ThresholdsFile.model_validate(bad_both)
+
+    # Provisional with duration_uncalibrated=True must fail.
+    bad_prov = json.loads(json.dumps(raw))
+    bad_prov["checkpoints"]["chatterbox/turbo"]["en-us"].update(
+        {"provisional": True, "max_error_rate": None, "duration_uncalibrated": True}
+    )
+    with pytest.raises(ValidationError):
+        ThresholdsFile.model_validate(bad_prov)
+
+    # Evaluating an uncalibrated row skips duration_ratio QC but still catches clipping.
+    passage = tmp_path / "uncal.txt"
+    text = "Uncalibrated baseline sentence."
+    passage.write_text(text, encoding="utf-8")
+    with WorkerManager() as wm:
+        res_ok = evaluate_passage(
+            wm,
+            _fake_target(),
+            passage_path=passage,
+            language="en-us",
+            voice="fake_narrator",
+            whisper_size="small",
+            whisper_repo="Systran/faster-whisper-small",
+            whisper_revision="5" * 40,
+            transcriber=lambda *_a: text,
+            reference_cps=None,
+            max_error_rate=0.08,
+            provisional=False,
+            duration_uncalibrated=True,
+        )
+        assert res_ok.provisional is False
+        assert res_ok.duration_uncalibrated is True
+        assert res_ok.passed is True
+        assert res_ok.qc.duration_ratio is None
+        assert res_ok.qc.passed is True
+
+        res_clip = evaluate_passage(
+            wm,
+            _fake_target(),
+            passage_path=passage,
+            language="en-us",
+            voice="fake_narrator",
+            whisper_size="small",
+            whisper_repo="Systran/faster-whisper-small",
+            whisper_revision="5" * 40,
+            params={"fake_mode": "clip"},
+            transcriber=lambda *_a: text,
+            reference_cps=None,
+            max_error_rate=0.08,
+            provisional=False,
+            duration_uncalibrated=True,
+        )
+        assert res_clip.passed is False
+        assert any("clipping" in r for r in res_clip.qc.reasons)

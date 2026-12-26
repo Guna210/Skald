@@ -1036,3 +1036,85 @@ def test_selftest_relays_worker_traceback_stderr_capped_at_40_lines(
     assert any("Traceback (most recent call last):" in m for m in short_errors)
     assert any('File "chatterbox.py", line 400, in load' in m for m in short_errors)
     assert any("RuntimeError: Invalid device argument" in m for m in short_errors)
+
+
+def test_selftest_duration_uncalibrated_report_and_chars_per_s(
+    short_tmp: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from skald_core.verify.intelligibility import load_thresholds
+
+    cat_path = _write_synthetic_catalog(short_tmp / "uncal_cat.json")
+    passages_dir = short_tmp / "uncal_passages"
+    (passages_dir / "en-us").mkdir(parents=True)
+    text = "Hello uncalibrated self test passage."
+    (passages_dir / "en-us" / "01.txt").write_text(text, encoding="utf-8")
+
+    thresholds = {
+        "schema_version": 1,
+        "whisper_settings": {"device": "cpu", "compute_type": "int8", "temperature": 0.0},
+        "whisper_models": {
+            "small": {
+                "repo": "Systran/faster-whisper-small",
+                "revision": "5" * 40,
+                "license": "MIT",
+            }
+        },
+        "checkpoints": {
+            "fake/v1": {
+                "en-us": {
+                    "voice": "fake_narrator",
+                    "metric": "wer",
+                    "provisional": False,
+                    "duration_uncalibrated": True,
+                    "max_error_rate": 0.08,
+                    "whisper_size": "small",
+                    "whisper_repo": "Systran/faster-whisper-small",
+                    "whisper_revision": "5" * 40,
+                    "reference_cps": None,
+                    "duration_ratio_min": 0.5,
+                    "duration_ratio_max": 2.0,
+                }
+            }
+        },
+    }
+    thresholds_path = short_tmp / "uncal_thresholds.json"
+    thresholds_path.write_text(json.dumps(thresholds), encoding="utf-8")
+    loaded = load_thresholds(thresholds_path)
+    passages = sorted((passages_dir / "en-us").glob("*.txt"))
+
+    report_path = short_tmp / "uncal_out" / "report.json"
+    with (
+        patch.object(cli, "load_thresholds", return_value=loaded),
+        patch.object(cli, "load_passages", return_value=passages),
+        patch.object(cli, "ensure_bundled_revision", return_value=short_tmp),
+        patch.object(cli, "probe_hardware", return_value=_cpu_hw()),
+        patch.object(cli, "FasterWhisperTranscriber", return_value=lambda *_a: text),
+    ):
+        rc = cli.main(
+            [
+                "selftest",
+                "--models",
+                "fake",
+                "--catalog",
+                str(cat_path),
+                "--report",
+                str(report_path),
+            ]
+        )
+    assert rc == 0
+    stdout = capsys.readouterr().out
+    assert "cps=" in stdout
+
+    data = json.loads(report_path.read_text(encoding="utf-8"))
+    assert data["overall_passed"] is True
+    assert data["overall_provisional"] is False
+    passage_rec = data["checkpoints"][0]["passages"][0]
+    assert passage_rec["duration_uncalibrated"] is True
+    assert passage_rec["chars_per_s"] > 0.0
+    assert passage_rec["qc"]["duration_ratio"] is None
+
+    md = report_path.with_suffix(".md").read_text(encoding="utf-8")
+    assert "| RTF | Chars/s | Duration Ratio |" in md
+    assert "n/a (uncalibrated)" in md
+    assert f"{passage_rec['chars_per_s']:.2f}" in md
+    assert "**Overall: PASS" in md

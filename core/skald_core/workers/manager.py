@@ -44,6 +44,7 @@ DEFAULT_SYNTHESIZE_TIMEOUT_S = 300.0
 DEFAULT_CALL_TIMEOUT_S = 30.0
 DEFAULT_IDLE_TIMEOUT_S = 300.0
 STDERR_TAIL_LINES = 200
+STDERR_TAIL_MAX_BYTES = 8192
 MAX_EXCEPTION_CONTINUATION_LINES = 40
 OOM_HINT = "Try a smaller checkpoint or run on CPU"
 
@@ -261,7 +262,8 @@ class _WorkerProcess:
         self._next_id = 1
         self._stdout_queue: queue.Queue[bytes | None] = queue.Queue()
         self._stderr_lock = threading.Lock()
-        self._stderr_tail: deque[str] = deque(maxlen=STDERR_TAIL_LINES)
+        self._stderr_tail: deque[str] = deque()
+        self._stderr_tail_bytes = 0
         self._active_ctx: JobContext | None = None
 
         self.loaded = False
@@ -326,8 +328,22 @@ class _WorkerProcess:
             if raw == b"":
                 break
             line = raw.decode("utf-8", errors="replace").rstrip("\r\n")
+            tail_bytes = line.encode("utf-8")
+            if len(tail_bytes) > STDERR_TAIL_MAX_BYTES:
+                tail_line = tail_bytes[-STDERR_TAIL_MAX_BYTES:].decode("utf-8", errors="ignore")
+                tail_len = len(tail_line.encode("utf-8"))
+            else:
+                tail_line = line
+                tail_len = len(tail_bytes)
             with self._stderr_lock:
-                self._stderr_tail.append(line)
+                while self._stderr_tail and (
+                    len(self._stderr_tail) >= STDERR_TAIL_LINES
+                    or self._stderr_tail_bytes + tail_len > STDERR_TAIL_MAX_BYTES
+                ):
+                    evicted = self._stderr_tail.popleft()
+                    self._stderr_tail_bytes -= len(evicted.encode("utf-8"))
+                self._stderr_tail.append(tail_line)
+                self._stderr_tail_bytes += tail_len
                 ctx = self._active_ctx
             if not line:
                 continue
@@ -652,7 +668,7 @@ class WorkerManager:
             with self._cond:
                 while True:
                     if self._closed:
-                        raise RuntimeError("WorkerManager is shut down")
+                        raise SkaldError("adapter_unavailable", "WorkerManager is shut down")
                     if ctx is not None and ctx.cancelled:
                         raise JobCancelled(ctx.job_id)
 
@@ -768,7 +784,7 @@ class WorkerManager:
                 if handle is None:
                     with self._cond:
                         if self._closed:
-                            raise RuntimeError("WorkerManager is shut down")
+                            raise SkaldError("adapter_unavailable", "WorkerManager is shut down")
                     cmd, env = self._resolve_command(target)
                     try:
                         handle = _WorkerProcess(target.adapter, cmd, env)
@@ -856,6 +872,14 @@ class WorkerManager:
                         slot.proc_handle.kill_and_close()
                         slot.proc_handle = None
                     _cleanup_tmp_wavs(out_path)
+                    with self._cond:
+                        closed = self._closed
+                    if closed:
+                        keep_warm = False
+                        raise SkaldError(
+                            "adapter_unavailable",
+                            "WorkerManager shut down during active call.",
+                        ) from exc
                     if ctx is not None and ctx.cancelled:
                         keep_warm = False
                         raise JobCancelled(ctx.job_id) from exc

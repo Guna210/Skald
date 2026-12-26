@@ -29,8 +29,8 @@ The full 101-package lockfile license audit is recorded in the T04.4 PR handoff.
 
 | Checkpoint | Revision | Source repo | Device tier | Languages | Size (weights) | Status |
 |---|---|---|---|---|---|---|
-| `multilingual-v3` | `5bb1f6ee58` | `ResembleAI/chatterbox` | **CUDA only** (`cpu: null`, `min_vram_gb: pending`) | 22 languages (omits `ja`) | ~3.21 GB | **Pending owner GPU self-test** (provisional thresholds) |
-| `turbo` | `749d1c1a46` | `ResembleAI/chatterbox-turbo` | **CUDA only** (`cpu: null`, `min_vram_gb: pending`) | `en-us`, `en-gb` | ~2.99 GB | **Pending owner GPU self-test** (provisional thresholds) |
+| `multilingual-v3` | `5bb1f6ee58` | `ResembleAI/chatterbox` | **CUDA only** (`cpu: null`, `min_vram_gb: 5.0`, `min_ram_gb: 8.0` policy, `rtf_reference: 1.13`) | 22 languages (omits `ja`) | ~3.21 GB | **Verified on Tesla T4** (N=1 baseline; `duration_uncalibrated`) |
+| `turbo` | `749d1c1a46` | `ResembleAI/chatterbox-turbo` | **CUDA only** (`cpu: null`, `min_vram_gb: 4.0`, `min_ram_gb: 8.0` policy, `rtf_reference: 0.57`) | `en-us`, `en-gb` | ~2.99 GB | **Verified on Tesla T4** (N=1 baseline; `duration_uncalibrated`) |
 | `nano` | `71ccd1d008` | `ResembleAI/chatterbox-nano` | **CPU only** (`cuda: null`, `min_ram_gb: 8.0`, `rtf_reference: 1.35`) | `en-us`, `en-gb` | ~1.94 GB | **Verified on CPU** (V3 contract + V4 N=5 calibrated) |
 
 ### Measured CPU performance (`nano`)
@@ -42,16 +42,24 @@ Measured on cloud Linux (`Intel(R) Xeon(R) CPU @ 2.00GHz`, 4 logical cores, 15.6
 - **Peak RSS:** `4,281.6 MiB` (`~4.18 GiB`); `min_ram_gb` set conservatively to `8.0`.
 - **CPU determinism (`deterministic_cpu`):** **`True`** (verified `exact=True`, `max_abs_diff = 0.0`, and byte-identical WAV output in V3 `test_synthesize_wav_and_cpu_determinism`).
 - **PerTh watermark:** verified active (`perth.PerthImplicitWatermarker().get_watermark(...) == 1.0`).
+- **Colab 2-core reference run (`2026-12-25`, on `5c939bc`):** PASS (`en-us` WER `0.0000`, `en-gb` WER `0.0375`, RTF `3.45` on Colab's 2 CPU cores).
 
-### GPU performance (`multilingual-v3`, `turbo`)
+### Measured GPU performance (`multilingual-v3`, `turbo`)
 
-Minimum VRAM, RTF, peak VRAM, and V4 intelligibility thresholds for `multilingual-v3` and `turbo` are **pending owner GPU self-test** (`selftest/selftest.ipynb` with `BRANCH = "task/T04.4-chatterbox-adapter"`, `MODELS = ["chatterbox/multilingual-v3", "chatterbox/turbo", "chatterbox/nano"]`, `PACKS = []`). `catalog/catalog.json` keeps `cuda.min_vram_gb: null` until measured (`validate --release` rejects `null`).
+Measured on Google Colab (`2026-12-25`, commit `5c939bc`): **Tesla T4**, driver `580.82.07`, Driver CUDA `13.0`, `torch 2.6.0+cu126 / 12.6`.
+
+| Checkpoint | Device | Install (s) | Load (s) | RTF | Peak VRAM (MiB) | Catalog `min_vram_gb` (`ceil_0.5(peak × 1.25 / 1024)`) | Catalog `min_ram_gb` | Catalog `rtf_reference` | QC |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---|
+| `multilingual-v3` | `cuda:0` | `144.37` | `25.39` | **`1.13`** | `3,725.7` | **`5.0`** | `8.0` *(policy figure, not measured)* | **`1.13`** | PASS |
+| `turbo` | `cuda:0` | `54.98` | `31.30` | **`0.57`** | `3,199.4` | **`4.0`** | `8.0` *(policy figure, not measured)* | **`0.57`** | PASS |
+
+Model-level `chatterbox.hardware.cuda` carries `min_vram_gb: 4.0`, `min_ram_gb: 8.0` *(policy figure, not measured)*, and `rtf_reference: null`.
 
 ## Supported languages
 
 - **`turbo` and `nano`:** `en-us`, `en-gb` (mapped to English). Both are English-only; Turbo supports paralinguistic tags such as `[laugh]`.
 - **`multilingual-v3` (22 languages, mapped from BCP-47 to Chatterbox `language_id`):**
-  - **V4 passage coverage (provisional, pending owner GPU self-test):** `en-us`, `en-gb` (`-> en`), `es`, `fr`, `hi`, `it`, `pt-br` (`-> pt`).
+  - **V4 passage coverage (verified on Tesla T4, N=1 baseline):** `en-us`, `en-gb` (`-> en`), `es`, `fr`, `hi`, `it`, `pt-br` (`-> pt`).
   - **Not yet verified (no selftest passages in repo):** `ar`, `da`, `de`, `el`, `fi`, `he`, `ko`, `ms`, `nl`, `no`, `pl`, `pt`, `ru`, `sv`, `sw`, `tr`, `zh`.
 - **Omitted language:** `ja` (Japanese) is **not advertised and rejected cleanly** in the adapter because upstream Japanese G2P requires GPL-3.0 `pykakasi`, which violates SPEC D10.
 
@@ -82,7 +90,9 @@ Generated deterministically by `scripts/make_chatterbox_starters.py` into `worke
 
 `turbo` and `nano` expose only the 3 English starter voices; `multilingual-v3` exposes all 8.
 
-## V4 intelligibility calibration (`nano`, CPU)
+## V4 intelligibility calibration
+
+### `nano` (CPU, N=5)
 
 Calibrated with `faster-whisper` `small` (`536b0662742c02347bc0e980a01041f333bce120`, CPU `int8`, `temperature=0.0`, `language_forced=true`, `vad_filter=false`) across seeds `1001–1005` using `ceil_0.01(max(worst + 0.05, worst * 1.5))` and median `chars_per_s`:
 
@@ -91,7 +101,21 @@ Calibrated with `faster-whisper` `small` (`536b0662742c02347bc0e980a01041f333bce
 | `en-us` | `cb_en_us_female` | `0.0000` | `0.0000` | `0.0250` | `0.0000` | `0.0000` | `0.0250` | **`0.08`** | **`16.75`** | 5/5 PASS |
 | `en-gb` | `cb_en_gb_female` | `0.0375` | `0.0000` | `0.0375` | `0.0500` | `0.0000` | `0.0500` | **`0.10`** | **`16.41`** | 5/5 PASS |
 
-`multilingual-v3` and `turbo` entries in `selftest/thresholds.json` are flagged `"provisional": true` with `max_error_rate: null` and `reference_cps: null` pending the owner's GPU self-test.
+### `multilingual-v3` and `turbo` (Tesla T4, N=1 baseline)
+
+Measured on `2026-12-25` (commit `5c939bc`) using the single-run (N=1) GPU formula `ceil_0.01(max(worst + 0.08, worst * 1.75))` (one seed because GPU output is non-deterministic; may be tightened from additional runs with Orchestrator approval per C3.5). Because the Colab runtime did not preserve `chars_per_s`, these rows carry `"duration_uncalibrated": true` and `reference_cps: null` (duration ratio reports `n/a (uncalibrated)` while silence, clipping, and NaN QC still run; `validate --release` rejects uncalibrated rows until calibrated from a report containing the new `Chars/s` column).
+
+| Checkpoint | Language | Voice | Whisper | Measured WER | `max_error_rate` | `reference_cps` | QC |
+|---|---|---|---|---:|---:|---|---|
+| `multilingual-v3` | `en-us` | `cb_en_us_female` | `small` | `0.0000` | **`0.08`** | `null` (`duration_uncalibrated`) | PASS |
+| `multilingual-v3` | `en-gb` | `cb_en_gb_female` | `small` | `0.0125` | **`0.10`** | `null` (`duration_uncalibrated`) | PASS |
+| `multilingual-v3` | `es` | `cb_es_female` | `small` | `0.1538` | **`0.27`** | `null` (`duration_uncalibrated`) | PASS |
+| `multilingual-v3` | `fr` | `cb_fr_female` | `small` | `0.0928` | **`0.18`** | `null` (`duration_uncalibrated`) | PASS |
+| `multilingual-v3` | `hi` | `cb_hi_female` | `medium` | `0.3784` | **`0.67`** | `null` (`duration_uncalibrated`) | PASS |
+| `multilingual-v3` | `it` | `cb_it_female` | `small` | `0.3425` | **`0.60`** | `null` (`duration_uncalibrated`) | PASS |
+| `multilingual-v3` | `pt-br` | `cb_pt_br_female` | `small` | `0.2353` | **`0.42`** | `null` (`duration_uncalibrated`) | PASS |
+| `turbo` | `en-us` | `cb_en_us_female` | `small` | `0.0000` | **`0.08`** | `null` (`duration_uncalibrated`) | PASS |
+| `turbo` | `en-gb` | `cb_en_gb_female` | `small` | `0.0000` | **`0.08`** | `null` (`duration_uncalibrated`) | PASS |
 
 ## Watermarks
 
@@ -105,4 +129,5 @@ Every output from Chatterbox (`multilingual-v3`, `turbo`, and `nano`) carries Re
 4. **Japanese (`ja`) omitted:** excluded because upstream Japanese G2P requires GPL-3.0 `pykakasi` (D10).
 5. **Style parameters ignored on Turbo/Nano:** `exaggeration` and `cfg_weight` apply only to `multilingual-v3` (see Q4 above).
 6. **Optional multilingual normalizers:** upstream tries lazy imports of `dicta_onnx` (`he`), `spacy_pkuseg` (`zh`, included in pack), and `russian_text_stresser` (`ru`). Hebrew diacritization and Russian stress labeling log warnings and fall back cleanly if unavailable.
-7. **Unmeasured GPU fields:** `multilingual-v3` and `turbo` VRAM, RTF, and V4 error thresholds await the owner's Colab/Kaggle GPU self-test.
+7. **Higher Multilingual V3 WER on some languages:** Multilingual V3's WER is notably higher than Kokoro's on the same passages for it (0.34 vs 0.16), hi (0.38 vs 0.29) and pt-br (0.24 vs 0.09). The cause is unknown (possibly the cross-lingual Kokoro-made reference clips); to be checked in the T08.3 listening review.
+8. **Uncalibrated GPU duration ratios:** `multilingual-v3` and `turbo` threshold rows carry `duration_uncalibrated: true` (`reference_cps: null`) until calibrated from a future GPU report containing the `Chars/s` column; `validate --release` rejects them until then.
