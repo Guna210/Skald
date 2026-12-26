@@ -878,3 +878,16 @@ Sequence (so the round-2 review sees everything):
  2. the owner runs Colab a 4th time with MODELS = V3 + Turbo (R1-1 changed the V3 load path; this also yields chars/s) and dispatches cpu-models.yml on the branch (R1-4);
  3. the Builder records reference_cps from the new Chars/s column and clears duration_uncalibrated (an Orchestrator pre-review step);
  4. round 2 with the same Opus Reviewer.
+
+### E-0253 · 2026-12-26 (Asia/Colombo) · T04.4 · OWNER-ACTION (4th Colab + cpu-models dispatch)
+Context: T04.4 Builder round-2 handoff. PR #36 head 84ea225 (one commit on 4e110f5); mergeable clean; check-runs 13/13 success (verified); notebook unchanged.
+ - R1-1…R1-12 addressed per E-0252:
+   - Patch 4 (lazy pkuseg), with zh dropped (21 languages) and an offline socket-blocked test;
+   - LICENSE-APACHE-2.0 (16 files listed; upstream has no NOTICE);
+   - the cond-cache invalidation; the clean temp-copy wheel build;
+   - --release requires threshold rows; cancellation before closed; the defaults documented; the date fixed; gradio enforced; uniform clone bounds; simplified CUDA init.
+ - Builder extra: fixed a real Windows PowerShell path bug in cpu-models.yml (nano\* → nano) while checking R1-4.
+Decision: the owner now
+ (1) runs Colab with MODELS = ["chatterbox/multilingual-v3", "chatterbox/turbo"], PACKS = [] (Run all; the notebook re-clones), and pastes the report incl. the Chars/s column;
+ (2) dispatches "CPU Model Intelligibility" on branch task/T04.4-chatterbox-adapter and pastes the run link.
+Then: the Orchestrator sends the Builder the reference_cps values (clear duration_uncalibrated) → round 2 with the same Opus Reviewer.
