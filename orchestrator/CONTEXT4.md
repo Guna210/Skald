@@ -806,3 +806,15 @@ Then the owner's 3rd Colab run.
 Context: Owner: "going forward stop wasting tokens on asking questions like 'Have you pasted the fix…' at the end."
 Decision (standing): no closing confirmation questions ("Have you pasted…?", "Have you merged…?", etc.). End replies with the content only; ask only when a real decision is needed.
 Also answered: the notebook re-clones the branch on every run (cell 2 deletes /content/Skald and clones BRANCH), so O-3 (cli.py and adapter code only, not the notebook) is picked up by Runtime → Run all, with no re-open needed. Re-opening or refreshing is needed only when the notebook file itself changes; refreshing a tab opened from GitHub does re-fetch it.
+
+### E-0248 · 2026-12-26 (Asia/Colombo) · T04.4 · OWNER-ACTION (3rd Colab run)
+Context: T04.4 O-3 report. PR #36 head 5c939bc (5ba472e + 5c939bc); mergeable clean; check-runs 13/13 success (verified); 7 files (+356/−22); selftest.ipynb unchanged.
+ - CUDA is initialised before the stats calls; the guards return None with a warning; the fake torch models the pre-init failure.
+ - The selftest shows "<kind>: <details>", and the manager relays ERROR/Traceback continuation lines (cap 40).
+ - NOTE: O-3(d) touched core/skald_core/workers/manager.py, so the T03.8 carries are now DUE in this task:
+   - spawn counts 2/1/2;
+   - sibling temp files in the cleanup test;
+   - a stderr cap of about 8 KB;
+   - shutdown during a call → SkaldError.
+   They go in the threshold fix round.
+Decision: the owner runs Colab a 3rd time (Run all in the open notebook; the notebook re-clones the branch).
