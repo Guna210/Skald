@@ -818,3 +818,17 @@ Context: T04.4 O-3 report. PR #36 head 5c939bc (5ba472e + 5c939bc); mergeable cl
    - shutdown during a call → SkaldError.
    They go in the threshold fix round.
 Decision: the owner runs Colab a 3rd time (Run all in the open notebook; the notebook re-clones the branch).
+
+### E-0249 · 2026-12-26 (Asia/Colombo) · T04.4 · GPU-RUN (3rd, PASSED/PROVISIONAL) + REVIEW-GATE (thresholds)
+Context: the owner's 3rd Colab T4 run on 5c939bc (report 2026-12-26T07:45:30Z; Tesla T4, driver 580.82.07, Driver CUDA 13.0, torch 2.6.0+cu126/12.6). Overall: PROVISIONAL (1 passed, 2 provisional / 3).
+ - multilingual-v3 (cuda:0): install 144.37 s, load 25.39 s, RTF 1.13, peak VRAM 3725.7 MiB, QC PASS. WER: en-us 0.0000, en-gb 0.0125, es 0.1538, fr 0.0928, hi 0.3784, it 0.3425, pt-br 0.2353.
+ - turbo (cuda:0): install 54.98 s, load 31.30 s, RTF 0.57, peak VRAM 3199.4 MiB, QC PASS. WER: en-us 0.0000, en-gb 0.0000.
+ - nano (cpu): RTF 3.45 (2-core), en-us 0.0000 / 0.08, en-gb 0.0375 / 0.10 → PASS.
+Decision (Orchestrator, [REVIEW] gate for the GPU thresholds):
+ - This is a SINGLE run (N=1, one seed), not N=5, and GPU output isn't deterministic. So a wider margin is used for these GPU first-run thresholds: ceil_0.01(max(worst + 0.08, worst × 1.75)). It is recorded as such and may be tightened later from more runs (C3.5: change only with an explanation and approval). Values:
+   - multilingual-v3: en-us 0.08, en-gb 0.10, es 0.27, fr 0.18, hi 0.67, it 0.60, pt-br 0.42;
+   - turbo: en-us 0.08, en-gb 0.08.
+ - Hardware (cuda tiers): min_vram_gb = ceil_0.5(peak MiB × 1.25 / 1024) → V3 5.0, Turbo 4.0; rtf_reference V3 1.13, Turbo 0.57 (T4); cuda-tier min_ram_gb 8.0, labelled as a policy figure (not measured; the Colab VM had 12.67 GB).
+ - reference_cps: needed on non-provisional rows. Asked the owner for a cell printing chars_per_s per passage from the run's report.json (the Colab session is still alive) → reference_cps = those values (rounded to 0.01).
+ - Quality note → model card known issues + T08.3: V3 WER is high for it (0.34), hi (0.38) and pt-br (0.24), versus Kokoro's 0.16/0.29/0.09 on the same passages. Possible causes: the cross-lingual Kokoro-made reference clips or the model itself; to be listened to in T08.3. Not a blocker (the thresholds guard regressions, not quality).
+Next: once the cps values arrive → the threshold fix round (also the T03.8 manager carries, due since manager.py was touched) → then a fresh Opus Reviewer.
