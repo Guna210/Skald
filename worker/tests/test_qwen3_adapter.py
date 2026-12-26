@@ -33,22 +33,33 @@ class _StubTorch:
         self.seeds: list[int] = []
         self.cuda_calls: list[str] = []
         self.threads: int | None = None
+        self.stats_error: Exception | None = None
         self.module = SimpleNamespace(
             bfloat16="bf16",
             float16="fp16",
             float32="fp32",
             manual_seed=self.seeds.append,
             set_num_threads=lambda n: setattr(self, "threads", n),
+            empty=lambda size, device: self.cuda_calls.append(f"empty {device}"),
             cuda=SimpleNamespace(
                 device_count=lambda: self.gpus,
                 is_available=lambda: self.gpus > 0,
-                init=lambda: self.cuda_calls.append("init"),
-                reset_peak_memory_stats=lambda dev: self.cuda_calls.append(f"reset {dev}"),
-                max_memory_allocated=lambda dev: 3 * 1024 * 1024,
+                reset_peak_memory_stats=self._reset,
+                max_memory_allocated=self._max_allocated,
                 empty_cache=lambda: self.cuda_calls.append("empty_cache"),
                 get_device_properties=lambda dev: SimpleNamespace(major=self.compute_major),
             ),
         )
+
+    def _reset(self, device: str) -> None:
+        if self.stats_error is not None:
+            raise self.stats_error
+        self.cuda_calls.append(f"reset {device}")
+
+    def _max_allocated(self, device: str) -> int:
+        if self.stats_error is not None:
+            raise self.stats_error
+        return 3 * 1024 * 1024
 
 
 class _StubQwen:
@@ -177,9 +188,9 @@ def test_every_declared_language_is_mapped() -> None:
 @pytest.mark.parametrize("language", ["hi", "en", "auto", "xx"])
 def test_unsupported_language_is_invalid_params(env: _Env, language: str) -> None:
     env.load("custom_voice")
-    _assert_invalid_params(env.synth(_RYAN, language=language), "language")
+    preset = env.synth(_RYAN, language=language)
     env.load("voice_design")
-    resp = env.call(
+    design = env.call(
         "worker.design_sample",
         {
             "description": "Warm.",
@@ -189,7 +200,9 @@ def test_unsupported_language_is_invalid_params(env: _Env, language: str) -> Non
             "out_path": str(env.tmp_path / "d.wav"),
         },
     )
-    _assert_invalid_params(resp, "language")
+    for resp in (preset, design):
+        _assert_invalid_params(resp, "language")
+        assert resp["error"]["data"]["kind"] == "unsupported_format"
     assert env.qwen.calls == []
 
 
@@ -358,8 +371,14 @@ def test_dtype_and_load_arguments(
         },
     )
     assert env.torch.threads == 3
-    expected_calls = ["init", "reset cuda:0"] if device == "cuda:0" else []
+    expected_calls = ["empty cuda:0", "reset cuda:0"] if device == "cuda:0" else []
     assert env.torch.cuda_calls == expected_calls
+
+
+def test_memory_stats_error_does_not_fail_load_or_synthesize(env: _Env) -> None:
+    env.torch.stats_error = RuntimeError("Invalid device argument : did you call init?")
+    assert env.load("custom_voice")["result"]["peak_vram_mb"] is None
+    assert env.synth(_RYAN)["result"]["peak_vram_mb"] is None
 
 
 def test_hello_devices_and_clone_reference(env: _Env) -> None:

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import gc
 import importlib.metadata
+import logging
 from pathlib import Path
 from typing import Any, ClassVar
 
@@ -24,6 +25,8 @@ from skald_worker.protocol import (
     VoiceInfo,
     WorkerError,
 )
+
+logger = logging.getLogger(__name__)
 
 _LANGUAGE_NAMES: dict[str, str] = {
     "en-us": "english",
@@ -68,7 +71,7 @@ class Qwen3Params(BaseModel):
 
 def _invalid_param(field: str, msg: str) -> WorkerError:
     return WorkerError(
-        "internal",
+        "unsupported_format",
         "Invalid params",
         details=[{"loc": [field], "msg": msg, "type": "value_error"}],
         code=INVALID_PARAMS,
@@ -161,8 +164,12 @@ class Qwen3Adapter(Adapter):
         if threads is not None:
             torch.set_num_threads(threads)
         if device.startswith("cuda"):
-            torch.cuda.init()  # reset_peak_memory_stats() fails before initialization
-            torch.cuda.reset_peak_memory_stats(device)
+            # A failed measurement must not fail the load.
+            try:
+                torch.empty(0, device=device)  # memory stats need an initialized device
+                torch.cuda.reset_peak_memory_stats(device)
+            except RuntimeError as exc:
+                logger.warning("Could not reset CUDA peak memory stats for %s: %s", device, exc)
 
         resolved_dtype = _resolve_dtype(dtype, device)
         model = Qwen3TTSModel.from_pretrained(
