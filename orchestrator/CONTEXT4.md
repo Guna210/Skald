@@ -908,3 +908,10 @@ Job logs read by the Orchestrator:
  - windows-latest: Kokoro 7 languages, 7 passed (233 s); the Chatterbox Nano contract 7 passed, 3 skipped (the fake-only tests); the Nano selftest en-us WER 0.0000 (max 0.08) RTF 2.00 cps 16.99, en-gb 0.0375 (max 0.10) RTF 1.53 cps 15.89 → PASS. This is the first real Windows CPU-pack install plus Chatterbox run; the PowerShell nano path fix works.
  - ubuntu-latest: Kokoro 7/7 (206 s); Nano contract 7 passed / 3 skipped; Nano selftest en-us 0.0000, en-gb 0.0375 (RTF 1.85/1.50) → PASS.
 Decision: R1-4 satisfied. With O-4 (reference_cps), T04.4 is ready for round-2 review once the Builder reports O-4.
+
+### E-0256 · 2026-12-26 (Asia/Colombo) · T04.4 · REVIEW-PROMPT (round 2)
+Context: T04.4 O-4 report. PR #36 head 33e2605; mergeable clean; check-runs 13/13 success (verified).
+ - reference_cps recorded on the 9 rows (the E-0254 values); duration_uncalibrated removed; max_error_rate unchanged.
+ - The model card adds the 84ea225 run; Known-issues item 9 (uncalibrated) removed. Checked: item 8 (the V3 it/hi/pt-br WER note) is kept.
+ - validate --release now fails only on "<3 active models (found 2)" (expected pre-release).
+Decision: round-2 prompt to the SAME Opus Reviewer, with GPU REPORT = the 4th run (84ea225) plus the cpu-models branch run (E-0255).
