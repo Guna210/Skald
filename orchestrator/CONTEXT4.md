@@ -948,3 +948,10 @@ Noted follow-ups: installer hard-link dedupe (already in STATE); preview sentenc
 Decisions:
  - The owner runs Colab in TWO runs, as the Builder recommended: Run A = ["qwen3/0.6b-customvoice", "qwen3/0.6b-base"], Run B = ["qwen3/1.7b-customvoice", "qwen3/1.7b-voicedesign", "qwen3/1.7b-base"], BRANCH task/T04.5-qwen3-adapter, PACKS [].
  - In PARALLEL, a Reviewer prompt to a fresh Claude on a NON-Opus model (Fable if available, else Sonnet), with GPU REPORT pending. Then one threshold+findings round, then re-review.
+
+### E-0259 · 2026-12-27 (Asia/Colombo) · T04.5 · GPU-RUN (Run A, PROVISIONAL)
+Context: the owner's Colab T4 Run A on f61e9d8 (2026-12-26T20:01:49Z; Tesla T4, driver 580.82.07, Driver CUDA 13.0, torch 2.14.1+cu126/12.6). Overall: PROVISIONAL (0 passed, 2 provisional / 2); QC PASS everywhere.
+ - qwen3/0.6b-customvoice (preset ryan): install 209.71 s, load 8.88 s, RTF 2.27, peak VRAM 5109.3 MiB. WER / chars/s: en-us 0.0250/11.07, en-gb 0.0250/11.07, es 0.0769/11.16, fr 0.0825/14.36, it 0.1918/11.34, pt-br 0.1647/11.22.
+ - qwen3/0.6b-base (clone of the Kokoro clips): install 39.01 s, load 18.70 s, RTF 2.42, peak VRAM 5206.6 MiB. WER / cps: en-us 0.0125/18.71, en-gb 0.0250/17.95, es 0.1648/15.50, fr 0.0825/17.90, it 0.2055/15.42, pt-br 0.1529/13.88.
+Observation (performance): RTF of about 2.3–2.4 on a T4, i.e. slower than real time — a 10 h book is about 23 h for the 0.6B on a T4. Likely cause: the approved float32 fallback (the T4 has no bf16; fp32 throughput on a T4 is far below fp16). GPUs with bf16 (Ampere+) should be much faster. To the threshold round + the model card: state that the T4/Turing numbers are the fp32 path and pessimistic for bf16 GPUs. Candidate follow-up: a one-off fp16 trial on a T4 to see whether issue #43 reproduces (not now).
+Waiting for Run B (the 1.7B ×3) before setting thresholds for all 5 checkpoints.
