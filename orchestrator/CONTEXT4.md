@@ -832,3 +832,16 @@ Decision (Orchestrator, [REVIEW] gate for the GPU thresholds):
  - reference_cps: needed on non-provisional rows. Asked the owner for a cell printing chars_per_s per passage from the run's report.json (the Colab session is still alive) → reference_cps = those values (rounded to 0.01).
  - Quality note → model card known issues + T08.3: V3 WER is high for it (0.34), hi (0.38) and pt-br (0.24), versus Kokoro's 0.16/0.29/0.09 on the same passages. Possible causes: the cross-lingual Kokoro-made reference clips or the model itself; to be listened to in T08.3. Not a blocker (the thresholds guard regressions, not quality).
 Next: once the cps values arrive → the threshold fix round (also the T03.8 manager carries, due since manager.py was touched) → then a fresh Opus Reviewer.
+
+### E-0250 · 2026-12-26 (Asia/Colombo) · T04.4 · DECISION + FIX-PROMPT (threshold round)
+Context: the owner had already disconnected and deleted the Colab runtime (to save compute units), so report.json's chars_per_s values are gone.
+Decision: no extra Colab run just for reference_cps.
+ - For the GPU rows, thresholds become real (provisional: false) with the E-0249 max_error_rate values, but reference_cps stays null = "uncalibrated". The duration-ratio check reports "n/a (uncalibrated)", and silence/clipping/NaN QC still run. This is allowed on non-provisional rows ONLY when the row is explicitly flagged `"duration_uncalibrated": true` (no silent skipping elsewhere).
+ - The next GPU run that includes Chatterbox (for example T08.2 or a later re-run) fills them in, and `validate --release` / the T08.2 gate rejects uncalibrated rows.
+ - report.md gains a chars/s column per passage, so future runs show it in the pasted report.
+Fix prompt to the T04.4 Builder (one round, before the Reviewer):
+ - record the E-0249 thresholds/hardware;
+ - the uncalibrated rule above;
+ - model card: measured VRAM/RTF, plus a known-issues line on V3 it/hi/pt-br WER versus Kokoro (T08.3 to listen);
+ - the T03.8 manager carries (due since O-3 touched manager.py);
+ - Appendix 3 rows.
