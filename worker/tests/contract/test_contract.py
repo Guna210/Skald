@@ -1,5 +1,8 @@
 """Reusable V3 adapter contract suite driving `python -m skald_worker` over stdio.
 
+The worker runs with sockets blocked and an empty home directory: models must load and
+synthesize from `--checkpoint-dir` alone.
+
 Options:
     --adapter <name>         Adapter to test (default: "fake").
     --worker-python <path>   Python interpreter used to spawn `-m skald_worker`
@@ -154,6 +157,24 @@ def test_check_cli_unknown_adapter_fails_with_empty_stdout(
     assert proc.returncode != 0
     assert proc.stdout == b""
     assert proc.stderr.strip()
+
+
+def test_worker_environment_blocks_network(
+    worker_python: str,
+    offline_env: dict[str, str],
+    call_timeout: float,
+) -> None:
+    """Every `worker_client` test runs in this environment, so a runtime download fails it."""
+    proc = subprocess.run(
+        [worker_python, "-c", "import socket; socket.create_connection(('127.0.0.1', 9))"],
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        env=offline_env,
+        timeout=call_timeout,
+        check=False,
+    )
+    assert proc.returncode != 0
+    assert b"CONTRACT-NETWORK-ATTEMPT" in proc.stderr
 
 
 def test_hello_contract(
