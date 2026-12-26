@@ -855,3 +855,26 @@ Context: T04.4 threshold-round handoff. PR #36 head 4e110f5: 11 commits, 110 fil
    - the T03.8 carries (spawn counts, sibling files, an 8 KiB stderr cap, shutdown during a call → SkaldError("adapter_unavailable")).
  - The Orchestrator noticed: the model card dates the run 2026-12-25, but the report says it was generated 2026-12-26T07:45:30Z → a nit for the Reviewer.
 Decision: Reviewer prompt to a fresh Claude Opus (the Builder was Antigravity/Gemini), with the 3rd-run GPU report as the GPU REPORT.
+
+### E-0252 · 2026-12-26 (Asia/Colombo) · T04.4 · VERDICT + FIX-PROMPT
+Context: Reviewer (fresh Claude Opus) round 1 on PR #36 @4e110f5: CHANGES REQUESTED, with 1 Blocker, 5 Major, 2 Minor and 4 Nit.
+ - Verified: all tests/lint; the mirror identical except the 3 patches (online); locks OK; 101 package licences clean; V3 HF SHAs match (Turbo/Nano not re-checked, HTTP 429); GPU numbers match the report; zero pickle; device/CUDA ordering correct; PerTh untouched; per-checkpoint overrides used everywhere.
+Decisions:
+ - R1-1 [Blocker] every V3 load calls spacy_pkuseg.pkuseg(), which downloads spacy_ontonotes.zip from GitHub into ~/.pkuseg (URLError offline; outside storage; not in the catalog) → FIX via option (b): a Patch 4 to the mirror makes the segmenter LAZY, created only when language_id == "zh"; drop zh from V3's advertised languages (21) until the segmenter model is pinned in the catalog (a follow-up; record it). Correct PATCHES.md Patch 2 / the Appendix 3 Q2 row, which wrongly claimed zero network. Test: load the tokenizer and synthesize the non-zh path with sockets blocked.
+ - R1-2 [Major] a failed synthesis leaves upstream conds updated while _cond_cache_key is stale → wrong voice on the next request → FIX: set _cond_cache_key = None before any generate() that passes audio_prompt_path; test A ok → B fails → A gets A's voice.
+ - R1-3 [Major] the mirror includes Apache-2.0 files (WeNet/CosyVoice-derived: s3gen/transformer/*, flow*, decoder, hifigan, f0_predictor…) but only the MIT LICENSE is shipped → FIX: add the Apache-2.0 text (LICENSE-APACHE or as upstream names it) + NOTICE if upstream has one, to the mirror and the package data; SOURCE.md and the model card say "MIT, with parts under Apache-2.0"; the verify script accepts the extra file. Also note it for T09.4 notices.
+ - R1-4 [Major] cpu-models.yml (Nano steps, incl. Windows PowerShell) has never run → after the fixes the OWNER dispatches "CPU Model Intelligibility" on the branch task/T04.4-chatterbox-adapter (the Run workflow branch dropdown); both OSes must be green.
+ - R1-5 [Major] the worker wheel is built in-tree, so stale worker/build leaks deleted modules → FIX: build from a temporary copy (or wipe build/ first); a real delete-then-rebuild test.
+ - R1-6 [Major] docs/defaults.md is missing the Chatterbox defaults → FIX: exaggeration 0.5, cfg_weight 0.5, max_chars 300, Turbo/Nano pass 0.0, with reasons.
+ - R1-7 [Minor] validate --release skips active checkpoints with no thresholds rows → FIX: error.
+ - R1-8 [Minor] a job cancelled during shutdown is reported failed → FIX: check ctx.cancelled before "closed".
+ - R1-9 [Nit] the run date is 2026-12-26, not 12-25 (card lines 45/49/106 + the Appendix 3 row) → FIX.
+ - R1-10 [Nit] the lock check enforces only pykakasi → FIX: gradio too.
+ - R1-11 [Nit] the V3 adapter doesn't enforce the declared 5.5 s clone minimum → FIX: enforce clone_reference bounds uniformly.
+ - R1-12 [Nit] _ensure_cuda_device_initialized does the same thing three ways → FIX: one call.
+ - NOTE: pre-commit/virtualenv/nodeenv come in via s3tokenizer → accepted (size only).
+Sequence (so the round-2 review sees everything):
+ 1. the Builder fixes R1-1…R1-12 and pushes;
+ 2. the owner runs Colab a 4th time with MODELS = V3 + Turbo (R1-1 changed the V3 load path; this also yields chars/s) and dispatches cpu-models.yml on the branch (R1-4);
+ 3. the Builder records reference_cps from the new Chars/s column and clears duration_uncalibrated (an Orchestrator pre-review step);
+ 4. round 2 with the same Opus Reviewer.
