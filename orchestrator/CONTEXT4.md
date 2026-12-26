@@ -915,3 +915,18 @@ Context: T04.4 O-4 report. PR #36 head 33e2605; mergeable clean; check-runs 13/1
  - The model card adds the 84ea225 run; Known-issues item 9 (uncalibrated) removed. Checked: item 8 (the V3 it/hi/pt-br WER note) is kept.
  - validate --release now fails only on "<3 active models (found 2)" (expected pre-release).
 Decision: round-2 prompt to the SAME Opus Reviewer, with GPU REPORT = the 4th run (84ea225) plus the cpu-models branch run (E-0255).
+
+### E-0257 · 2026-12-26 (Asia/Colombo) · T04.4 · VERDICT + T04.5 FIX-PROMPT (rebase + adopt)
+Context: Reviewer (same Opus session) round 2 on PR #36 @33e2605: APPROVED, with 1 Minor + 1 Nit.
+ - Verified: R1-1 (21 languages encode with sockets blocked and an empty HOME; the segmenter never starts), R1-2 and R1-5 repros fixed; the Apache-2.0 text matches; exactly the 16 Apache-headed files; included in the wheel.
+ - O-4 cps match; thresholds unchanged; the duration check active; cpu-models run 51951742209 confirmed.
+ - Note: reference_cps calibrated from 84ea225 gives ratio 1.0 for that run by construction.
+Findings and decisions:
+ - R2-1 [Minor] chatterbox _map_language_id rejections now carry kind "internal" (+INVALID_PARAMS), where before it was "unsupported_format" (Kokoro still uses it), so the UI would show a generic internal error → CARRY to the next task touching adapters/chatterbox.py: restore kind "unsupported_format", keep INVALID_PARAMS. Not a merge blocker (no UI yet).
+ - R2-2 [Nit] the model card's "First run"/"Second run" are the 3rd/4th Colab runs → CARRY with R2-1 (name them by commit).
+Decision: told the owner to merge PR #36 (normal merge; CI 13/13; GPU self-test passed, E-0254; cpu-models on the branch passed, E-0255). The T03.8 carries are DONE (in T04.4).
+T04.5 (PR #35) fix prompt given now, to run once #36 is on master:
+ - rebase onto master; adopt T04.4's shared pieces (worker wheel, provisional thresholds, checkpoint-level hardware/languages, min_vram null);
+ - implement the Q3 per-checkpoint capabilities and the Q4 V4 voice kinds (E-0241);
+ - apply the T04.4 lessons: indexed cuda:N device options (the contract checks it), CUDA init before memory stats (the protocol guards exist), no runtime downloads (a sockets-blocked load test, plus HF_HUB_OFFLINE=1 / TRANSFORMERS_OFFLINE=1 in the worker env for every pack — a shared change, recorded), cond/cache invalidation before generate if relevant, Apache/MIT licence files for anything vendored (expected none);
+ - the GPU self-test values in the handoff (and whether to split the 5 checkpoints across runs).
