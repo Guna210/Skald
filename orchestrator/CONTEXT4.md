@@ -901,3 +901,10 @@ Context: the owner's 4th Colab T4 run on 84ea225 (2026-12-26T13:01:07Z): Overall
  - Run-to-run: the WERs are identical to run 3 except fr (0.0928 → 0.1134); the VRAM is identical. GPU variance looks small; thresholds unchanged (E-0249).
  - Log notes explained to the owner: "pysbd … punctuation fallback" is the T02.6 chunker safety net (expected); "unauthenticated requests to the HF Hub" is the Whisper download without a token (by design, D22).
 Decision: Orchestrator pre-review step O-4 — the Builder records these Chars/s as reference_cps on the 9 V3/Turbo rows and removes duration_uncalibrated; --release then reports only "<3 active models"; the model card notes the 2nd T4 run (84ea225). The owner may delete the Colab runtime. Still pending: the owner's cpu-models.yml dispatch on the branch (R1-4).
+
+### E-0255 · 2026-12-26 (Asia/Colombo) · T04.4 · OWNER-ACTION (cpu-models on the branch, PASSED)
+Context: the owner dispatched "CPU Model Intelligibility" on task/T04.4-chatterbox-adapter: run https://github.com/Guna210/Skald/actions/runs/51951742209 (workflow_dispatch, head 84ea225): conclusion success.
+Job logs read by the Orchestrator:
+ - windows-latest: Kokoro 7 languages, 7 passed (233 s); the Chatterbox Nano contract 7 passed, 3 skipped (the fake-only tests); the Nano selftest en-us WER 0.0000 (max 0.08) RTF 2.00 cps 16.99, en-gb 0.0375 (max 0.10) RTF 1.53 cps 15.89 → PASS. This is the first real Windows CPU-pack install plus Chatterbox run; the PowerShell nano path fix works.
+ - ubuntu-latest: Kokoro 7/7 (206 s); Nano contract 7 passed / 3 skipped; Nano selftest en-us 0.0000, en-gb 0.0375 (RTF 1.85/1.50) → PASS.
+Decision: R1-4 satisfied. With O-4 (reference_cps), T04.4 is ready for round-2 review once the Builder reports O-4.
