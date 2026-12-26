@@ -1,15 +1,15 @@
 # Orchestrator state — snapshot
 
-Last updated: 2026-12-23 (Asia/Colombo) · last entry: E-0257
+Last updated: 2026-12-23 (Asia/Colombo) · last entry: E-0258
 Current log file: `CONTEXT4.md` (E-0191 onward). Older: `CONTEXT3.md` (E-0118 … E-0190), `CONTEXT2.md` (E-0058 … E-0117), `CONTEXT.md` (E-0001 … E-0057). Grep the older files for history.
 
 ## Where the project is
-- **Phases 0–3 complete:** T00.1–T00.4 (E-0046), T01.1–T01.6 (E-0096), T02.1–T02.8 (E-0172), T03.1–T03.9 (E-0191). Phase 4: T04.1 (#29), T04.2 (#32) merged. Phase 5: T05.1 merged (#31, E-0218). T04.3 merged (#34, E-0229). Phase 6: T06.1 (#30), T06.2 (#33, E-0239) merged.
-- `master` at `b8d8a36` (PR #33 merge). Default branch `master`. Merge method: **normal merge** (E-0021) — never tell the owner to squash.
-- Open PRs: #36 T04.4 **APPROVED round 2 (E-0257) → owner merging**. #35 T04.5 (head 32519a7; Builder Opus; waits for T04.4 to merge, then rebase + Colab; Reviewer Fable/Sonnet). Coordination: T04.4 owns the shared prerequisites (E-0240–E-0242).
+- **Phases 0–3 complete:** T00.1–T00.4 (E-0046), T01.1–T01.6 (E-0096), T02.1–T02.8 (E-0172), T03.1–T03.9 (E-0191). Phase 4: T04.1 (#29), T04.2 (#32), T04.4 (#36, E-0258) merged. Phase 5: T05.1 merged (#31, E-0218). T04.3 merged (#34, E-0229). Phase 6: T06.1 (#30), T06.2 (#33, E-0239) merged.
+- `master` at `7e26baf` (PR #36 merge). Default branch `master`. Merge method: **normal merge** (E-0021) — never tell the owner to squash.
+- Open PRs: #35 T04.5 Qwen3 (head f61e9d8, 15/15 green, contains master): round 1 IN REVIEW (fresh Fable/Sonnet — the Builder is Opus) + owner Colab Run A (0.6B ×2) and Run B (1.7B ×3) in parallel (E-0258) → threshold + findings round → re-review.
 - CI: ci.yml (core/worker/app on windows-latest + ubuntu-latest; en-us Kokoro intelligibility every commit), cpu-models.yml "CPU Model Intelligibility" (weekly Mon 05:00 UTC + dispatch; 7 Kokoro languages), catalog.yml (PRs on catalog/** + weekly), slow.yml (weekly + workflow_dispatch; real CPU smoke-pack install).
 - Releases/tags: `deps-v1` (Pre-release, 8 assets, verified E-0036); `deps-v2` (Pre-release, espeak-ng 1.52.0 ×3, verified E-0195). The next mirror tag is deps-v3. Milestones: none yet (M1 after T05.8).
-- Merged PRs: T00.1 #2 · T00.2 #3 · T00.3 #4 · T00.4 #5 · T01.1 #6 · T01.2 #7 · T02.1 #8 · T01.6 #9 · T01.4 #10 · T03.4 #11 · T01.5 #12 · T01.3 #13 · T02.2 #14 · T03.1 #15 · T03.5 #16 · T03.2 #17 · T02.3 #18 · T02.4 #19 · T02.5 #20 · T02.6 #21 · T03.3 #22 · T02.7 #23 · T03.6 #24 · T02.8 #25 · T03.7 #26 · T03.8 #27 · T03.9 #28 · T04.1 #29 · T06.1 #30 · T04.2 #32 · T05.1 #31 · T04.3 #34 · T06.2 #33.
+- Merged PRs: T00.1 #2 · T00.2 #3 · T00.3 #4 · T00.4 #5 · T01.1 #6 · T01.2 #7 · T02.1 #8 · T01.6 #9 · T01.4 #10 · T03.4 #11 · T01.5 #12 · T01.3 #13 · T02.2 #14 · T03.1 #15 · T03.5 #16 · T03.2 #17 · T02.3 #18 · T02.4 #19 · T02.5 #20 · T02.6 #21 · T03.3 #22 · T02.7 #23 · T03.6 #24 · T02.8 #25 · T03.7 #26 · T03.8 #27 · T03.9 #28 · T04.1 #29 · T06.1 #30 · T04.2 #32 · T05.1 #31 · T04.3 #34 · T06.2 #33 · T04.4 #36.
 
 ## Available, not started (prompt only when the owner asks; E-0057)
 - **T04.4** Chatterbox [GPU] (prerequisites below; owner Colab), **T04.5** Qwen3-TTS [GPU] [STRONG MODEL], **T04.6** VoxCPM2 [GPU], **T04.7** non-commercial spike [SPIKE] [STRONG MODEL] [REVIEW] (owner licence reading), **T05.2** voice design, **T05.3** voice assignments, **T06.3** typed RPC bridge, **T06.4** UI foundation (gated on the owner's Liquid Glass screenshots + glass spike).
@@ -79,8 +79,10 @@ None. `core/requirements.lock` (B3) → owned by T09.1 (E-0193).
   - one in-flight call per worker;
   - cancel = terminate the process, and the manager deletes .<stem>.*.tmp.wav;
   - device = cuda:<gpu_index> from the fit (E-0144, E-0175).
-- **T04.4 (E-0226):** PREREQUISITE from T04.3 R1-2 — one function locates the skald_worker wheel (dev: build from ./worker into .cache; prod: the bundled resource, T09.x); models/installer.py passes worker_wheel to PackManager for model packs; the selftest CLI uses it; test with a fake pack without check.py. Also T04.3 R2-1 (a cuda-only model on a host without a GPU must FAIL needs_nvidia_gpu: if (hw.gpus or model.hardware.cpu is None) and device == "cpu"), R2-2 (the dead torch_cuda hello branch), R2-3 ("failed" in the report.md table cell) (E-0228). The first GPU run needs placeholder thresholds.json entries (a missing entry fails before synthesis), then the real ones from the first run + margin (C3.5).
+- **(done in T04.4)** PREREQUISITE from T04.3 R1-2 — one function locates the skald_worker wheel (dev: build from ./worker into .cache; prod: the bundled resource, T09.x); models/installer.py passes worker_wheel to PackManager for model packs; the selftest CLI uses it; test with a fake pack without check.py. Also T04.3 R2-1 (a cuda-only model on a host without a GPU must FAIL needs_nvidia_gpu: if (hw.gpus or model.hardware.cpu is None) and device == "cpu"), R2-2 (the dead torch_cuda hello branch), R2-3 ("failed" in the report.md table cell) (E-0228). The first GPU run needs placeholder thresholds.json entries (a missing entry fails before synthesis), then the real ones from the first run + margin (C3.5).
 - **Installer follow-up (E-0241, T04.5 Q1b):** models/installer.py hard-links already-installed files with an identical SHA-256 (same volume), so the Qwen speech_tokenizer/ (0.68 GB per checkpoint) isn't stored 5× → the next task touching installer.py after T04.4 (T04.6 or T07.2).
+- **Next task touching voices/samples.py (T05.2/T07.5):** add preview sentences for ko and ru (E-0258).
+- **T08.1 soak:** watch Qwen3 VRAM growth over many generations (QwenLM/Qwen3-TTS#242) (E-0258).
 - **T05.2:** tie the design_source consent exemption to the server-side design job (voices.create sets design_source only from that job, never from client params) and require reference_sha256 to match the stored reference.wav (T05.1 R2-1); comment on preview_voice's private _installed keyword (R2-2) (E-0217).
 - **T05.5 (E-0236):** RENDER_JOB_METHODS includes render.resume — track it only if the returned job is running, or drop it (T06.2 R2-2).
 - **T05.3/T05.5/T07:** synthesis with a profile must go through T05.1's consent-checked profile helper (E-0215); map the book language to the model's exact code (Kokoro en-us/en-gb, not "en"). T05.5: the duration-ratio QC needs an allowance for very short chunks (≤15 chars; ONNX padding gives a ratio > 2.0); decide a floor or an allowance (E-0206).

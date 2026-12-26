@@ -930,3 +930,21 @@ T04.5 (PR #35) fix prompt given now, to run once #36 is on master:
  - implement the Q3 per-checkpoint capabilities and the Q4 V4 voice kinds (E-0241);
  - apply the T04.4 lessons: indexed cuda:N device options (the contract checks it), CUDA init before memory stats (the protocol guards exist), no runtime downloads (a sockets-blocked load test, plus HF_HUB_OFFLINE=1 / TRANSFORMERS_OFFLINE=1 in the worker env for every pack — a shared change, recorded), cond/cache invalidation before generate if relevant, Apache/MIT licence files for anything vendored (expected none);
  - the GPU self-test values in the handoff (and whether to split the 5 checkpoints across runs).
+
+### E-0258 · 2026-12-26 (Asia/Colombo) · T04.4 + T04.5 · MERGED + ANSWER + OWNER-ACTION + REVIEW-PROMPT
+Context: Owner: "Merged #36". master is now 7e26baf = "Merge pull request #36 from Guna210/task/T04.4-chatterbox-adapter" (normal merge). T04.4 DONE.
+T04.5 Builder handoff, round 1 (AGENT: Claude Opus). PR #35 head f61e9d8: 7 commits, 34 files (+6742/−61); contains master 7e26baf; mergeable clean; 15/15 checks success; plus the Builder's own cpu-models dispatch on the branch (run 51974035899, success, f61e9d8).
+ - Contents:
+   - Qwen3 CUDA pack (torch 2.14.1, torchaudio 2.11.0, 108 packages; soxr LGPL);
+   - the adapter (per-checkpoint capabilities, float32 auto on non-bf16, sdpa);
+   - 5 checkpoints r1 (18.6 GB, no pickle), CUDA only, VRAM null;
+   - 30 provisional threshold rows (5 × 6 languages), with voice kinds preset ("ryan" for all languages) / clone (the T04.4 Kokoro clips + transcripts) / design (one English description);
+   - shared changes: HF_HUB_OFFLINE=1 / TRANSFORMERS_OFFLINE=1 for every worker and pack check; the contract suite runs its worker with sockets blocked and an empty HOME;
+   - the real-weight CPU contract passed on all 5 checkpoints (offline);
+   - V4 spot checks: 0.6b-base fr clone 0.103; 1.7b-voicedesign en-us design 0.013.
+ - The Linux cu126 pack installed via Skald (69 s, 7.0 GB); Windows not installed.
+Answers to the Builder's open values: max_chars = 400 APPROVED, to be confirmed on the GPU run (no truncation or quality cliffs seen in the report; if the GPU run shows problems, it is revised in the threshold round). instruct text limit 500 characters APPROVED. Both go in docs/defaults.md (an approved adapter default, with the reason).
+Noted follow-ups: installer hard-link dedupe (already in STATE); preview sentences for ko/ru missing → carry to the next task touching voices/samples.py (T05.2/T07.5); QwenLM/Qwen3-TTS#242 VRAM growth over many generations → T08.1 soak test watch item.
+Decisions:
+ - The owner runs Colab in TWO runs, as the Builder recommended: Run A = ["qwen3/0.6b-customvoice", "qwen3/0.6b-base"], Run B = ["qwen3/1.7b-customvoice", "qwen3/1.7b-voicedesign", "qwen3/1.7b-base"], BRANCH task/T04.5-qwen3-adapter, PACKS [].
+ - In PARALLEL, a Reviewer prompt to a fresh Claude on a NON-Opus model (Fable if available, else Sonnet), with GPU REPORT pending. Then one threshold+findings round, then re-review.
