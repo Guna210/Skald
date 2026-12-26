@@ -2,16 +2,38 @@
 
 - **Upstream repository:** https://github.com/resemble-ai/chatterbox
 - **Pinned commit SHA:** `ab55923c27757c90cfcc407baa57dc25a7d25217`
-- **License:** MIT License (see `LICENSE` in this directory)
+- **License:** MIT, with parts under Apache-2.0 (see `LICENSE` and `LICENSE-APACHE-2.0` in this directory; upstream has no `NOTICE` file)
 - **Date mirrored:** 2026-12-24
 - **Patches:** See `PATCHES.md` (only `__init__.py`, `mtl_tts.py`, and `models/tokenizers/tokenizer.py` differ from upstream)
 - **Verification:** `python scripts/verify_chatterbox_mirror.py` (offline) or `--online` (diff against GitHub commit tarball)
+
+## Apache-2.0 files
+
+The following 16 files carry Apache-2.0 headers (from WeNet / CosyVoice / Alibaba / Mobvoi / ESPnet / JHU) and are covered by `LICENSE-APACHE-2.0` in this directory:
+
+- `models/s3gen/decoder.py`
+- `models/s3gen/f0_predictor.py`
+- `models/s3gen/flow.py`
+- `models/s3gen/flow_matching.py`
+- `models/s3gen/hifigan.py`
+- `models/s3gen/s3gen.py`
+- `models/s3gen/transformer/activation.py`
+- `models/s3gen/transformer/attention.py`
+- `models/s3gen/transformer/convolution.py`
+- `models/s3gen/transformer/embedding.py`
+- `models/s3gen/transformer/encoder_layer.py`
+- `models/s3gen/transformer/positionwise_feed_forward.py`
+- `models/s3gen/transformer/subsampling.py`
+- `models/s3gen/transformer/upsample_encoder.py`
+- `models/s3gen/utils/class_utils.py`
+- `models/s3gen/utils/mask.py`
 
 ## File SHA-256 manifest
 
 | File | SHA-256 |
 |---|---|
 | `LICENSE` | `4248e910a928849fe5815a0f9236e17fa07768d95b9193212752c464b93d6caa` |
+| `LICENSE-APACHE-2.0` | `cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30` |
 | `__init__.py` | `e01bcb05a53b9b1027ce8a171cdec95aa78e27749a4a4a5814ccee45da091ffc` |
 | `models/__init__.py` | `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855` |
 | `models/s3gen/__init__.py` | `1eb98b785c481502e515676da0e65afbfd8fa2254ae303b6fa9714db6a52730c` |
@@ -52,7 +74,7 @@
 | `models/t3/modules/t3_config.py` | `e07d8c09f85242f061a036cb1ac56de5b49cd5444790e8ac35098df44348801f` |
 | `models/t3/t3.py` | `bfb689c9018a329aa3a1a364aaa6d03a68a97b7352cbc394a13d4711742f9a0a` |
 | `models/tokenizers/__init__.py` | `6759fb8b4f6d50b8e4ab8ddd0e39d44e1ca7196544f93311b385a7eeea6c38c2` |
-| `models/tokenizers/tokenizer.py` | `c4abb1297122bcb2a113c21db5c30f6c1b4f8bc8b21a14c9fc7c0191e2f34a57` |
+| `models/tokenizers/tokenizer.py` | `ea77373e81cada9fa28d7c79fa7ce5abb2bd6e4ac56c77de79ddc18e970e45bf` |
 | `models/utils.py` | `c30615629f906acf71c67104a78d36f682c635e55b808d7d8022d47a2738b225` |
 | `models/voice_encoder/__init__.py` | `adf1bcef74e90dae0fcb5c2945103cbc0bd9af15cc9be4288f960ad7d22ce678` |
 | `models/voice_encoder/config.py` | `0b41d794a16fd94929b37fd229dc61d3634178a11046a6b5834e109109a8e3c8` |

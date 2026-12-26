@@ -153,34 +153,32 @@ def _worker_source_digest(worker_dir: Path) -> str:
     return h.hexdigest()
 
 
+def _ignore_worker_build_artifacts(_dir: str, names: list[str]) -> set[str]:
+    return {
+        name
+        for name in names
+        if name in _WORKER_BUILD_EXCLUDED_DIRS or name.endswith((".egg-info", ".pyc", ".pyo"))
+    }
+
+
 def _build_worker_wheel(worker_dir: Path, wheel_dir: Path) -> Path:
-    """Build `skald_worker` wheel into `wheel_dir` using the current venv's pip."""
-    cmd = [
-        sys.executable,
-        "-m",
-        "pip",
-        "wheel",
-        "--no-deps",
-        "--no-build-isolation",
-        "--wheel-dir",
-        str(wheel_dir),
-        str(worker_dir),
-    ]
-    proc = subprocess.run(  # noqa: UP022
-        cmd,
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        check=False,
-    )
-    if proc.returncode != 0:
-        # Retry with build isolation when setuptools is not preinstalled in the dev venv.
-        fallback_cmd = [part for part in cmd if part != "--no-build-isolation"]
+    """Build `skald_worker` wheel from a clean temporary copy into `wheel_dir`."""
+    with tempfile.TemporaryDirectory(prefix="skald-worker-src-") as tmp_src_root:
+        src_copy = Path(tmp_src_root) / worker_dir.name
+        shutil.copytree(worker_dir, src_copy, ignore=_ignore_worker_build_artifacts)
+        cmd = [
+            sys.executable,
+            "-m",
+            "pip",
+            "wheel",
+            "--no-deps",
+            "--no-build-isolation",
+            "--wheel-dir",
+            str(wheel_dir),
+            str(src_copy),
+        ]
         proc = subprocess.run(  # noqa: UP022
-            fallback_cmd,
+            cmd,
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
@@ -189,6 +187,19 @@ def _build_worker_wheel(worker_dir: Path, wheel_dir: Path) -> Path:
             errors="replace",
             check=False,
         )
+        if proc.returncode != 0:
+            # Retry with build isolation when setuptools is not preinstalled in the dev venv.
+            fallback_cmd = [part for part in cmd if part != "--no-build-isolation"]
+            proc = subprocess.run(  # noqa: UP022
+                fallback_cmd,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                check=False,
+            )
     if proc.returncode != 0:
         lines = proc.stdout.splitlines()[-_ERROR_LOG_TAIL_LINES:]
         raise SkaldError(

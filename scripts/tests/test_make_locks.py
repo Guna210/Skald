@@ -173,21 +173,22 @@ torchaudio==2.6.0+cpu \\
         )
         make_locks.validate_lock_content(body)
 
-    def test_chatterbox_locks_exclude_pykakasi(self) -> None:
+    def test_chatterbox_locks_exclude_pykakasi_and_gradio(self) -> None:
         locks_dir = Path(__file__).resolve().parent.parent.parent / "packs" / "chatterbox" / "locks"
         lockfiles = sorted(locks_dir.glob("*.txt"))
         self.assertEqual(
             [p.name for p in lockfiles],
             ["linux-cpu.txt", "linux-cu12.txt", "windows-cpu.txt", "windows-cu12.txt"],
         )
+        forbidden = {"pykakasi", "gradio"}
         for lockfile in lockfiles:
             content = lockfile.read_text(encoding="utf-8")
             make_locks.validate_lock_content(content)
             for line in content.splitlines():
                 if "==" in line and not line.lstrip().startswith("#"):
                     pkg = line.split("==", 1)[0].strip().lower()
-                    self.assertNotEqual(
-                        pkg, "pykakasi", f"GPL package pykakasi found in {lockfile.name}"
+                    self.assertNotIn(
+                        pkg, forbidden, f"Forbidden package {pkg} found in {lockfile.name}"
                     )
 
     def test_verify_chatterbox_mirror_offline(self) -> None:

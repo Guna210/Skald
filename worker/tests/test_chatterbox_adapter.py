@@ -25,6 +25,7 @@ from skald_worker.adapters.chatterbox import (
     _map_language_id,
 )
 from skald_worker.protocol import (
+    INVALID_PARAMS,
     BlendPart,
     BlendVoiceSpec,
     CloneVoiceSpec,
@@ -51,20 +52,31 @@ def test_language_mapping_and_ja_rejection() -> None:
 
     with pytest.raises(WorkerError) as exc_ja:
         _map_language_id("ja", "multilingual-v3")
-    assert exc_ja.value.kind == "unsupported_format"
+    assert exc_ja.value.code == INVALID_PARAMS
+    assert exc_ja.value.kind == "internal"
     assert "pykakasi" in exc_ja.value.message.lower()
+
+    for zh_tag in ("zh", "zh-cn"):
+        with pytest.raises(WorkerError) as exc_zh:
+            _map_language_id(zh_tag, "multilingual-v3")
+        assert exc_zh.value.code == INVALID_PARAMS
+        assert exc_zh.value.kind == "internal"
+        assert "spacy_pkuseg" in exc_zh.value.message.lower()
 
     with pytest.raises(WorkerError) as exc_non_en:
         _map_language_id("fr", "turbo")
-    assert exc_non_en.value.kind == "unsupported_format"
+    assert exc_non_en.value.code == INVALID_PARAMS
+    assert exc_non_en.value.kind == "internal"
 
     with pytest.raises(WorkerError) as exc_nano:
         _map_language_id("es", "nano")
-    assert exc_nano.value.kind == "unsupported_format"
+    assert exc_nano.value.code == INVALID_PARAMS
+    assert exc_nano.value.kind == "internal"
 
     with pytest.raises(WorkerError) as exc_unknown:
         _map_language_id("xx", "multilingual-v3")
-    assert exc_unknown.value.kind == "unsupported_format"
+    assert exc_unknown.value.code == INVALID_PARAMS
+    assert exc_unknown.value.kind == "internal"
 
 
 def test_params_validation() -> None:
@@ -451,8 +463,6 @@ def test_cuda_device_options_and_load_validation(
     init_idx = events.index(("empty", "cuda:0"))
     reset_idx = events.index(("reset_peak_memory_stats", "cuda:0"))
     assert init_idx < reset_idx
-    assert ("set_device", "cuda:0") in events
-    assert ("init", None) in events
     assert ("from_local", (tmp_path, "cuda:0", False)) in events
     assert ("max_memory_allocated", "cuda:0") in events
 
@@ -588,3 +598,273 @@ def test_cuda_memory_stats_error_does_not_fail_load_or_synthesize(
     assert responses[0]["result"]["peak_vram_mb"] is None
     assert responses[1]["result"]["sample_rate"] == 24000
     assert responses[1]["result"]["peak_vram_mb"] is None
+
+
+def test_v3_tokenizer_offline_lazy_pkuseg_and_zh_invalid_params(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import importlib.util
+    import socket
+    import types
+
+    from tokenizers import Tokenizer
+    from tokenizers.models import WordLevel
+    from tokenizers.pre_tokenizers import Whitespace
+
+    pkuseg_calls: list[str] = []
+
+    def _blocked_network(*_args: Any, **_kwargs: Any) -> Any:
+        raise OSError("Network disabled in test")
+
+    def _fake_pkuseg(*_args: Any, **_kwargs: Any) -> Any:
+        pkuseg_calls.append("called")
+        socket.create_connection(("github.com", 443), timeout=1)
+        raise AssertionError("Expected blocked network")
+
+    monkeypatch.setattr(socket, "socket", _blocked_network)
+    monkeypatch.setattr(socket, "create_connection", _blocked_network)
+    empty_home = tmp_path / "empty_home"
+    empty_home.mkdir()
+    monkeypatch.setenv("HOME", str(empty_home))
+    monkeypatch.setenv("USERPROFILE", str(empty_home))
+
+    fake_torch = types.SimpleNamespace(
+        IntTensor=lambda seq: types.SimpleNamespace(unsqueeze=lambda _dim: seq)
+    )
+    monkeypatch.setitem(sys.modules, "torch", fake_torch)
+    monkeypatch.setitem(sys.modules, "spacy_pkuseg", types.SimpleNamespace(pkuseg=_fake_pkuseg))
+    monkeypatch.setitem(
+        sys.modules,
+        "huggingface_hub",
+        types.SimpleNamespace(hf_hub_download=_blocked_network),
+    )
+
+    vocab_path = tmp_path / "grapheme_mtl_merged_expanded_v1.json"
+    tok_model = Tokenizer(
+        WordLevel(
+            vocab={
+                "[START]": 0,
+                "[STOP]": 1,
+                "[UNK]": 2,
+                "[SPACE]": 3,
+                "[en]": 4,
+                "[es]": 5,
+                "hello": 6,
+                "world": 7,
+            },
+            unk_token="[UNK]",
+        )
+    )
+    tok_model.pre_tokenizer = Whitespace()
+    tok_model.save(str(vocab_path))
+    (tmp_path / "Cangjie5_TC.json").write_text(
+        '["你\\tonf\\n"]'.replace("\\n", ""), encoding="utf-8"
+    )
+
+    vendored_tok = (
+        Path(__file__).resolve().parents[1]
+        / "skald_worker"
+        / "_vendor"
+        / "chatterbox"
+        / "models"
+        / "tokenizers"
+        / "tokenizer.py"
+    )
+    spec = importlib.util.spec_from_file_location("_test_cb_tokenizer", vendored_tok)
+    assert spec is not None and spec.loader is not None
+    tok_mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(tok_mod)
+
+    mtl_tok = tok_mod.MTLTokenizer(str(vocab_path))
+    assert mtl_tok.cangjie_converter.segmenter is None
+    assert pkuseg_calls == []
+    assert mtl_tok.encode("Hello world", language_id="en")
+    assert mtl_tok.encode("Hello", language_id="es")
+    assert mtl_tok.cangjie_converter.segmenter is None
+    assert pkuseg_calls == []
+
+    # Requesting zh through the adapter RPC returns INVALID_PARAMS (-32602).
+    ref_wav = tmp_path / "starter.wav"
+    _write_sine_wav(ref_wav, duration_s=6.0)
+    adapter = ChatterboxAdapter()
+    adapter._model = MagicMock(sr=24000)
+    adapter._torch = MagicMock()
+    adapter._checkpoint_id = "multilingual-v3"
+    adapter._device = "cpu"
+    adapter._voice_paths = {"cb_en_us_female": ref_wav}
+    assert "zh" not in adapter.languages
+
+    req = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "worker.synthesize",
+        "params": {
+            "text": "你好",
+            "language": "zh",
+            "voice": {"kind": "preset", "id": "cb_en_us_female"},
+            "params": {},
+            "seed": 1,
+            "out_path": str(tmp_path / "zh.wav"),
+        },
+    }
+    in_stream = io.BytesIO((json.dumps(req) + "\n").encode("utf-8"))
+    out_stream = io.BytesIO()
+    server = WorkerRpcServer(adapter, in_stream, out_stream)
+    server._loaded = True
+    server.serve()
+    payload = json.loads(out_stream.getvalue().decode("utf-8").strip())
+    assert payload["error"]["code"] == INVALID_PARAMS
+    assert payload["error"]["data"]["kind"] == "internal"
+
+
+def test_cond_cache_invalidated_before_generate_on_failure(tmp_path: Path) -> None:
+    class OutOfMemoryError(RuntimeError):
+        pass
+
+    OutOfMemoryError.__module__ = "torch.cuda"
+
+    wav_a = tmp_path / "voice_a.wav"
+    wav_b = tmp_path / "voice_b.wav"
+    _write_sine_wav(wav_a, duration_s=6.0)
+    _write_sine_wav(wav_b, duration_s=6.0)
+
+    calls: list[str | None] = []
+
+    class _CachingModel:
+        sr = 24000
+
+        def __init__(self) -> None:
+            self.active_prompt: str | None = None
+
+        def generate(self, text: str, **kwargs: Any) -> np.ndarray[Any, np.dtype[np.float32]]:
+            del text
+            prompt = kwargs.get("audio_prompt_path")
+            calls.append(prompt)
+            if prompt is not None:
+                # Mirror upstream: conditionals are overwritten BEFORE inference runs.
+                self.active_prompt = prompt
+            if prompt == str(wav_b):
+                raise OutOfMemoryError("CUDA out of memory")
+            return np.full(2400, 0.05, dtype=np.float32)
+
+    class _FakeCuda:
+        @staticmethod
+        def is_available() -> bool:
+            return False
+
+    class _FakeTorch:
+        cuda = _FakeCuda()
+
+        @staticmethod
+        def manual_seed(_seed: int) -> None:
+            pass
+
+    model = _CachingModel()
+    adapter = ChatterboxAdapter()
+    adapter._model = model
+    adapter._torch = _FakeTorch()
+    adapter._checkpoint_id = "turbo"
+    adapter._device = "cpu"
+    adapter._voice_paths = {"voice_a": wav_a, "voice_b": wav_b}
+
+    # 1. Voice A succeeds and caches its prompt.
+    adapter.synthesize(
+        text="First A.",
+        language="en-us",
+        voice=PresetVoiceSpec(id="voice_a"),
+        params=ChatterboxParams(),
+        seed=1,
+    )
+    assert calls[-1] == str(wav_a)
+    assert model.active_prompt == str(wav_a)
+
+    # 2. Voice B overwrites active_prompt, then fails with OOM.
+    with pytest.raises(OutOfMemoryError):
+        adapter.synthesize(
+            text="Fail B.",
+            language="en-us",
+            voice=PresetVoiceSpec(id="voice_b"),
+            params=ChatterboxParams(),
+            seed=2,
+        )
+    assert calls[-1] == str(wav_b)
+    assert model.active_prompt == str(wav_b)
+    assert adapter._cond_cache_key is None
+
+    # 3. Calling Voice A again MUST resend wav_a so it does not render in Voice B's voice.
+    adapter.synthesize(
+        text="Second A.",
+        language="en-us",
+        voice=PresetVoiceSpec(id="voice_a"),
+        params=ChatterboxParams(),
+        seed=3,
+    )
+    assert calls[-1] == str(wav_a)
+    assert model.active_prompt == str(wav_a)
+
+    # 4. Consecutive Voice A now hits the cache cleanly.
+    adapter.synthesize(
+        text="Third A.",
+        language="en-us",
+        voice=PresetVoiceSpec(id="voice_a"),
+        params=ChatterboxParams(),
+        seed=4,
+    )
+    assert calls[-1] is None
+
+
+@pytest.mark.parametrize("checkpoint_id", ["multilingual-v3", "turbo", "nano"])
+def test_clone_reference_bounds_enforced_for_all_checkpoints(
+    tmp_path: Path, checkpoint_id: str
+) -> None:
+    short_wav = tmp_path / f"{checkpoint_id}_short.wav"
+    long_wav = tmp_path / f"{checkpoint_id}_long.wav"
+    ok_wav = tmp_path / f"{checkpoint_id}_ok.wav"
+    _write_sine_wav(short_wav, duration_s=5.2)
+    _write_sine_wav(long_wav, duration_s=30.5)
+    _write_sine_wav(ok_wav, duration_s=5.5)
+
+    class _FakeCuda:
+        @staticmethod
+        def is_available() -> bool:
+            return False
+
+    class _FakeTorch:
+        cuda = _FakeCuda()
+
+        @staticmethod
+        def manual_seed(_seed: int) -> None:
+            pass
+
+    class _FakeModel:
+        sr = 24000
+
+        def generate(self, text: str, **kwargs: Any) -> np.ndarray[Any, np.dtype[np.float32]]:
+            del text, kwargs
+            return np.full(2400, 0.05, dtype=np.float32)
+
+    adapter = ChatterboxAdapter()
+    adapter._model = _FakeModel()
+    adapter._torch = _FakeTorch()
+    adapter._checkpoint_id = checkpoint_id
+    adapter._device = "cpu"
+
+    for bad_wav in (short_wav, long_wav):
+        with pytest.raises(WorkerError) as exc_info:
+            adapter.synthesize(
+                text="Clone bounds test.",
+                language="en-us",
+                voice=CloneVoiceSpec(reference_wav=str(bad_wav)),
+                params=ChatterboxParams(),
+                seed=1,
+            )
+        assert exc_info.value.kind == "unsupported_format"
+
+    res = adapter.synthesize(
+        text="Clone bounds ok.",
+        language="en-us",
+        voice=CloneVoiceSpec(reference_wav=str(ok_wav)),
+        params=ChatterboxParams(),
+        seed=2,
+    )
+    assert res.sample_rate == 24000

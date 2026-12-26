@@ -161,8 +161,8 @@ class ChineseCangjieConverter:
         self.word2cj = {}
         self.cj2word = {}
         self.segmenter = None
+        self._segmenter_initialized = False
         self._load_cangjie_mapping(model_dir)
-        self._init_segmenter()
     
     def _load_cangjie_mapping(self, model_dir=None):
         """Load Cangjie mapping from the local model directory (no network at runtime)."""        
@@ -212,6 +212,9 @@ class ChineseCangjieConverter:
     
     def __call__(self, text):
         """Convert Chinese characters in text to Cangjie tokens."""
+        if not self._segmenter_initialized:
+            self._init_segmenter()
+            self._segmenter_initialized = True
         output = []
         if self.segmenter is not None:
             segmented_words = self.segmenter.cut(text)

@@ -83,7 +83,7 @@
       "status": "active",
       "family_adapter": "chatterbox",
       "pack": "chatterbox",
-      "summary": "Resemble AI voice-cloning TTS family: Multilingual V3 (22 languages, GPU), Turbo (English with paralinguistic tags, GPU), and Nano (compact English CPU checkpoint).",
+      "summary": "Resemble AI voice-cloning TTS family: Multilingual V3 (21 languages, GPU), Turbo (English with paralinguistic tags, GPU), and Nano (compact English CPU checkpoint).",
       "license": {
         "name": "MIT",
         "url": "https://github.com/resemble-ai/chatterbox",
@@ -113,8 +113,7 @@
         "ru",
         "sv",
         "sw",
-        "tr",
-        "zh"
+        "tr"
       ],
       "capabilities": [
         "presets",

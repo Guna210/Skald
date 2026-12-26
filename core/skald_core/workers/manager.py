@@ -872,6 +872,9 @@ class WorkerManager:
                         slot.proc_handle.kill_and_close()
                         slot.proc_handle = None
                     _cleanup_tmp_wavs(out_path)
+                    if ctx is not None and ctx.cancelled:
+                        keep_warm = False
+                        raise JobCancelled(ctx.job_id) from exc
                     with self._cond:
                         closed = self._closed
                     if closed:
@@ -880,9 +883,6 @@ class WorkerManager:
                             "adapter_unavailable",
                             "WorkerManager shut down during active call.",
                         ) from exc
-                    if ctx is not None and ctx.cancelled:
-                        keep_warm = False
-                        raise JobCancelled(ctx.job_id) from exc
                     if _is_oom_stderr(exc.stderr_tail):
                         keep_warm = False
                         raise SkaldError(

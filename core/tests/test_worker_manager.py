@@ -1192,3 +1192,52 @@ def test_shutdown_during_in_flight_call_raises_skald_error(tmp_path: Path) -> No
     with pytest.raises(SkaldError) as post_exc:
         wm.load(target)
     assert post_exc.value.kind == "adapter_unavailable"
+
+
+@pytest.mark.timeout(30)
+def test_job_cancelled_during_shutdown_reports_cancelled(
+    tmp_path: Path,
+    job_manager: JobManager,
+    notifier: _RecordingNotifier,
+) -> None:
+    target = _fake_target(tmp_path)
+    out_wav = tmp_path / "cancel_during_shutdown.wav"
+    wm = WorkerManager()
+    pid1 = wm.load(target).pid
+    in_synth = threading.Event()
+    caught: list[BaseException] = []
+
+    def run_job(ctx: JobContext) -> dict[str, Any]:
+        in_synth.set()
+        try:
+            return wm.synthesize(
+                target,
+                text="Cancelled while shutting down.",
+                language="en",
+                voice={"kind": "preset", "id": "fake_narrator"},
+                params={"delay_s": 10.0},
+                out_path=out_wav,
+                seed=1,
+                ctx=ctx,
+            )
+        except BaseException as exc:
+            caught.append(exc)
+            raise
+
+    jid = job_manager.submit("test.cancel_shutdown", run_job)
+    assert in_synth.wait(timeout=5.0)
+    time.sleep(0.15)
+
+    shutdown_thread = threading.Thread(target=lambda: wm.shutdown(timeout_s=0.3))
+    shutdown_thread.start()
+    time.sleep(0.05)
+    job_manager.cancel(jid)
+
+    shutdown_thread.join(timeout=5.0)
+    fin = notifier.wait_finished(jid, timeout=5.0)
+    assert not shutdown_thread.is_alive()
+    assert len(caught) == 1
+    assert isinstance(caught[0], JobCancelled)
+    assert fin["status"] == "cancelled"
+    assert wm.active_pids() == {}
+    _wait_pid_gone(pid1)

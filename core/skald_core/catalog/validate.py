@@ -198,9 +198,9 @@ def validate_catalog(
         resolved_thresholds = (
             DEFAULT_THRESHOLDS_PATH if thresholds_path is None else thresholds_path
         )
-        if thresholds_path is not None and not resolved_thresholds.is_file():
+        if not resolved_thresholds.is_file():
             errors.append(f"Thresholds file not found: {resolved_thresholds}")
-        elif resolved_thresholds.is_file():
+        else:
             from skald_core.verify.intelligibility import ThresholdsFile
 
             try:
@@ -214,7 +214,11 @@ def validate_catalog(
                     for cp in model.checkpoints:
                         cp_key = f"{model.id}/{cp.id}"
                         lang_map = thresholds.checkpoints.get(cp_key)
-                        if lang_map is None:
+                        if not lang_map:
+                            errors.append(
+                                f"Release catalog active checkpoint {cp_key} has no rows "
+                                f"in {resolved_thresholds.name}."
+                            )
                             continue
                         for lang, entry in lang_map.items():
                             if entry.provisional:

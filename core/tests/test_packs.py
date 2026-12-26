@@ -1074,3 +1074,52 @@ def test_fake_pack_without_check_py_runs_worker_check_and_reinstalls_on_wheel_ch
         c["argv"][:2] == ["pip", "install"] and "--force-reinstall" in c["argv"]
         for c in after_calls
     )
+
+
+def test_resolve_worker_wheel_delete_module_does_not_leak(short_tmp: Path) -> None:
+    import zipfile
+
+    worker_dir = short_tmp / "worker_real"
+    pkg_dir = worker_dir / "skald_worker"
+    pkg_dir.mkdir(parents=True)
+    (worker_dir / "pyproject.toml").write_text(
+        "[build-system]\n"
+        'requires = ["setuptools>=77.0.3"]\n'
+        'build-backend = "setuptools.build_meta"\n\n'
+        "[project]\n"
+        'name = "skald-worker"\n'
+        'version = "0.1.0"\n'
+        'requires-python = ">=3.11"\n\n'
+        "[tool.setuptools.packages.find]\n"
+        'where = ["."]\n'
+        'include = ["skald_worker*"]\n',
+        encoding="utf-8",
+    )
+    (pkg_dir / "__init__.py").write_text('__version__ = "0.1.0"\n', encoding="utf-8")
+    old_mod = pkg_dir / "old_mod.py"
+    old_mod.write_text("VALUE = 1\n", encoding="utf-8")
+
+    # Plant a stale build/ artifact that an in-tree setuptools build would copy into the wheel.
+    ghost = worker_dir / "build" / "lib" / "skald_worker" / "ghost.py"
+    ghost.parent.mkdir(parents=True)
+    ghost.write_text("GHOST = True\n", encoding="utf-8")
+
+    cache_dir = short_tmp / "wc_real"
+    w1 = resolve_worker_wheel(cache_dir=cache_dir, worker_dir=worker_dir, frozen=False)
+    with zipfile.ZipFile(w1) as zf:
+        names1 = set(zf.namelist())
+    assert "skald_worker/old_mod.py" in names1
+    assert "skald_worker/ghost.py" not in names1
+    assert not list(worker_dir.glob("*.egg-info"))
+
+    # Delete old_mod.py, add new_mod.py, and rebuild with the real builder.
+    old_mod.unlink()
+    (pkg_dir / "new_mod.py").write_text("VALUE = 2\n", encoding="utf-8")
+    w2 = resolve_worker_wheel(cache_dir=cache_dir, worker_dir=worker_dir, frozen=False)
+    assert w2 != w1
+    with zipfile.ZipFile(w2) as zf:
+        names2 = set(zf.namelist())
+    assert "skald_worker/old_mod.py" not in names2
+    assert "skald_worker/new_mod.py" in names2
+    assert "skald_worker/ghost.py" not in names2
+    assert not list(worker_dir.glob("*.egg-info"))

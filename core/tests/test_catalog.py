@@ -247,12 +247,41 @@ def test_valid_catalog_with_active_retired_noncommercial_and_pickle_exception(
 
     adapters_file = _write_adapters(tmp_path, {"kokoro": "1.0.0", "m2": "1.0.0", "m3": "1.2.0"})
     docs_dir = _write_cards(tmp_path, ["kokoro", "m2", "m3"])  # retired_old needs no card
+    thresholds = {
+        "schema_version": 1,
+        "whisper_settings": {"device": "cpu"},
+        "whisper_models": {
+            "small": {
+                "repo": "Systran/faster-whisper-small",
+                "revision": "5" * 40,
+                "license": "MIT",
+            }
+        },
+        "checkpoints": {
+            f"{m['id']}/{m['checkpoints'][0]['id']}": {
+                "en-us": {
+                    "voice": "v1",
+                    "metric": "wer",
+                    "max_error_rate": 0.08,
+                    "whisper_size": "small",
+                    "whisper_repo": "Systran/faster-whisper-small",
+                    "whisper_revision": "5" * 40,
+                    "reference_cps": 15.0,
+                }
+            }
+            for m in models
+            if m["status"] == "active"
+        },
+    }
+    th_path = tmp_path / "thresholds.json"
+    th_path.write_text(json.dumps(thresholds), encoding="utf-8")
 
     errors = validate_catalog(
         catalog_path,
         release=True,
         adapters_path=adapters_file,
         models_doc_dir=docs_dir,
+        thresholds_path=th_path,
         use_git_diff=False,
     )
     assert errors == []
@@ -932,6 +961,7 @@ def test_release_validation_rejects_uncalibrated_and_provisional_thresholds(
     docs_dir = _write_cards(tmp_path, ["m1", "m2", "m3"])
     cp_id = m1["checkpoints"][0]["id"]
     cp2_id = m2["checkpoints"][0]["id"]
+    cp3_id = m3["checkpoints"][0]["id"]
 
     thresholds = {
         "schema_version": 1,
@@ -974,7 +1004,7 @@ def test_release_validation_rejects_uncalibrated_and_provisional_thresholds(
     th_path = tmp_path / "thresholds.json"
     th_path.write_text(json.dumps(thresholds), encoding="utf-8")
 
-    # Non-release allows both provisional and uncalibrated rows.
+    # Non-release allows provisional, uncalibrated, and missing rows.
     assert (
         validate_catalog(
             cat_path,
@@ -986,7 +1016,7 @@ def test_release_validation_rejects_uncalibrated_and_provisional_thresholds(
         == []
     )
 
-    # Release rejects both uncalibrated and provisional rows.
+    # Release rejects uncalibrated, provisional, and missing active checkpoint rows.
     errs = validate_catalog(
         cat_path,
         release=True,
@@ -996,8 +1026,21 @@ def test_release_validation_rejects_uncalibrated_and_provisional_thresholds(
     )
     assert any(f"m1/{cp_id}" in e and "duration_uncalibrated" in e for e in errs)
     assert any(f"m2/{cp2_id}" in e and "provisional" in e for e in errs)
+    assert any(f"m3/{cp3_id}" in e and "no rows" in e for e in errs)
 
-    # Once calibrated with reference_cps, release validation passes.
+    # Empty language map for m3 also fails release validation.
+    thresholds["checkpoints"][f"m3/{cp3_id}"] = {}
+    th_path.write_text(json.dumps(thresholds), encoding="utf-8")
+    empty_errs = validate_catalog(
+        cat_path,
+        release=True,
+        adapters_path=adapters_file,
+        models_doc_dir=docs_dir,
+        thresholds_path=th_path,
+    )
+    assert any(f"m3/{cp3_id}" in e and "no rows" in e for e in empty_errs)
+
+    # Once all active checkpoints are calibrated with reference_cps, release validation passes.
     thresholds["checkpoints"][f"m1/{cp_id}"]["en-us"].update(
         {"duration_uncalibrated": False, "reference_cps": 15.0}
     )
@@ -1009,6 +1052,19 @@ def test_release_validation_rejects_uncalibrated_and_provisional_thresholds(
             "reference_cps": 15.0,
         }
     )
+    thresholds["checkpoints"][f"m3/{cp3_id}"] = {
+        "en-us": {
+            "voice": "v1",
+            "metric": "wer",
+            "provisional": False,
+            "duration_uncalibrated": False,
+            "max_error_rate": 0.08,
+            "whisper_size": "small",
+            "whisper_repo": "Systran/faster-whisper-small",
+            "whisper_revision": "5" * 40,
+            "reference_cps": 15.0,
+        }
+    }
     th_path.write_text(json.dumps(thresholds), encoding="utf-8")
     assert (
         validate_catalog(

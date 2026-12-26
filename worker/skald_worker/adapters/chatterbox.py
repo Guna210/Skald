@@ -1,7 +1,10 @@
-"""Chatterbox adapter wrapping the vendored MIT resemble-ai/chatterbox source.
+"""Chatterbox adapter wrapping the vendored resemble-ai/chatterbox source.
+
+License: MIT, with parts under Apache-2.0 (see ``_vendor/chatterbox/SOURCE.md``).
 
 Supports three checkpoints:
-- ``multilingual-v3``: 22 languages (``ja`` omitted because upstream requires GPL-3.0 pykakasi).
+- ``multilingual-v3``: 21 languages (``ja`` omitted per D10; ``zh`` omitted until
+  ``spacy_pkuseg`` segmenter weights are pinned in the catalog).
 - ``turbo``: English-only GPU checkpoint with paralinguistic tags such as ``[laugh]``.
 - ``nano``: English-only compact CPU checkpoint.
 
@@ -26,6 +29,7 @@ import soundfile as sf
 from pydantic import BaseModel, ConfigDict, Field
 
 from skald_worker.protocol import (
+    INVALID_PARAMS,
     Adapter,
     AudioResult,
     BlendVoiceSpec,
@@ -70,7 +74,7 @@ _REQUIRED_MODULES: tuple[str, ...] = (
 )
 _PEP503_RE = re.compile(r"[-_.]+")
 
-# 22 Chatterbox multilingual languages (upstream 23 minus `ja`, omitted per Q5a / D10).
+# 21 Chatterbox multilingual languages (upstream 23 minus `ja` per Q5a/D10 and `zh` per R1-1).
 _LANGUAGE_MAP: dict[str, str] = {
     "ar": "ar",
     "da": "da",
@@ -96,7 +100,6 @@ _LANGUAGE_MAP: dict[str, str] = {
     "sv": "sv",
     "sw": "sw",
     "tr": "tr",
-    "zh": "zh",
 }
 
 
@@ -162,23 +165,34 @@ def _map_language_id(language: str, checkpoint_id: str) -> str:
     norm = language.strip().lower().replace("_", "-")
     if norm == "ja" or norm.startswith("ja-"):
         raise WorkerError(
-            "unsupported_format",
+            "internal",
             "Japanese ('ja') is not supported by Skald's Chatterbox adapter because "
             "upstream requires GPL-3.0 pykakasi (SPEC D10).",
             details={"language": language, "checkpoint_id": checkpoint_id},
+            code=INVALID_PARAMS,
+        )
+    if norm == "zh" or norm.startswith("zh-"):
+        raise WorkerError(
+            "internal",
+            "Chinese ('zh') is temporarily disabled in Skald's Chatterbox adapter until "
+            "the spacy_pkuseg segmenter model is pinned in the catalog.",
+            details={"language": language, "checkpoint_id": checkpoint_id},
+            code=INVALID_PARAMS,
         )
     mapped = _LANGUAGE_MAP.get(norm)
     if mapped is None:
         raise WorkerError(
-            "unsupported_format",
+            "internal",
             f"Unsupported language {language!r} for Chatterbox checkpoint {checkpoint_id!r}.",
             details={"language": language, "checkpoint_id": checkpoint_id},
+            code=INVALID_PARAMS,
         )
     if checkpoint_id in _ENGLISH_ONLY_CHECKPOINTS and mapped != "en":
         raise WorkerError(
-            "unsupported_format",
+            "internal",
             f"Chatterbox checkpoint {checkpoint_id!r} supports English only, got {language!r}.",
             details={"language": language, "checkpoint_id": checkpoint_id},
+            code=INVALID_PARAMS,
         )
     return mapped
 
@@ -217,16 +231,7 @@ def _load_starter_voices(checkpoint_id: str) -> tuple[list[VoiceInfo], dict[str,
 
 
 def _ensure_cuda_device_initialized(torch_mod: Any, device: str) -> None:
-    cuda = torch_mod.cuda
-    set_device = getattr(cuda, "set_device", None)
-    if callable(set_device):
-        set_device(device)
-    init_fn = getattr(cuda, "init", None)
-    if callable(init_fn):
-        init_fn()
-    empty_fn = getattr(torch_mod, "empty", None)
-    if callable(empty_fn):
-        empty_fn(0, device=device)
+    torch_mod.empty(0, device=device)
 
 
 def _reset_cuda_peak_memory(torch_mod: Any, device: str) -> None:
@@ -249,7 +254,7 @@ def _cuda_peak_vram_mb(torch_mod: Any, device: str) -> float | None:
         return None
 
 
-def _validate_ref_audio(wav_path: Path, *, checkpoint_id: str) -> None:
+def _validate_ref_audio(wav_path: Path) -> None:
     if not wav_path.is_file():
         raise WorkerError(
             "unsupported_format",
@@ -271,11 +276,10 @@ def _validate_ref_audio(wav_path: Path, *, checkpoint_id: str) -> None:
             details={"reference_wav": str(wav_path)},
         )
     duration_s = float(info.frames) / float(info.samplerate)
-    if checkpoint_id in _ENGLISH_ONLY_CHECKPOINTS and duration_s <= 5.0:
+    if duration_s < _CLONE_MIN_SECONDS:
         raise WorkerError(
             "unsupported_format",
-            f"Chatterbox {checkpoint_id!r} requires a reference clip longer than 5.0 s "
-            f"(got {duration_s:.2f} s).",
+            f"Reference clip must be at least {_CLONE_MIN_SECONDS:.1f} s (got {duration_s:.2f} s).",
             details={"reference_wav": str(wav_path), "duration_s": round(duration_s, 3)},
         )
     if duration_s > _CLONE_MAX_SECONDS:
@@ -325,7 +329,6 @@ class ChatterboxAdapter(Adapter):
         "sv",
         "sw",
         "tr",
-        "zh",
     )
     deterministic_cpu: ClassVar[bool] = True
     params_model: ClassVar[type[BaseModel]] = ChatterboxParams
@@ -471,7 +474,7 @@ class ChatterboxAdapter(Adapter):
             return path
         if isinstance(voice, CloneVoiceSpec):
             path = Path(voice.reference_wav)
-            _validate_ref_audio(path, checkpoint_id=checkpoint_id)
+            _validate_ref_audio(path)
             return path
         raise WorkerError(
             "unsupported_format",
@@ -522,6 +525,8 @@ class ChatterboxAdapter(Adapter):
         audio_prompt_arg: str | None = None
         if self._cond_cache_key != cache_key:
             audio_prompt_arg = str(ref_path)
+            # Upstream generate() overwrites cached conditionals before inference runs.
+            self._cond_cache_key = None
 
         _reset_cuda_peak_memory(torch_mod, device)
 

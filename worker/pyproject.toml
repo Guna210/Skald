@@ -27,6 +27,7 @@ include = ["skald_worker*"]
 [tool.setuptools.package-data]
 skald_worker = [
   "_vendor/chatterbox/LICENSE",
+  "_vendor/chatterbox/LICENSE-APACHE-2.0",
   "_vendor/chatterbox/SOURCE.md",
   "_vendor/chatterbox/PATCHES.md",
   "assets/chatterbox/*.wav",

@@ -37,6 +37,7 @@ Every default from `SPEC.md` C1, each with a one-line rationale. Tasks that impl
 - **CPU threads:** all physical cores (Settings can lower it). *Rationale: fastest default; the user can leave headroom.*
 - **Speed:** 1.0 (range 0.5–2.0, only for adapters that support it). *Rationale: the model's natural pace; the range is what models handle without artifacts.*
 - **Kokoro defaults (`max_chars` / `speed`):** `max_chars` = **350**, `speed` = **1.0** (range **0.5–2.0**). *Rationale: 350 characters keeps most prose under Kokoro's 510-phoneme-token ONNX window while the adapter splits digit-heavy chunks internally, and speed 1.0 (range 0.5–2.0) preserves natural Kokoro prosody without synthesis artifacts.*
+- **Chatterbox defaults (`max_chars` / `exaggeration` / `cfg_weight`):** `max_chars` = **300**, `exaggeration` = **0.5** (range **0.0–2.0**), `cfg_weight` = **0.5** (range **0.0–1.0**); Turbo and Nano receive **0.0** / **0.0** (silent when left at defaults, warning logged if caller sets non-default values). *Rationale: `max_chars` 300 was measured safe on Nano CPU with comfortable margin under upstream's 1,000-token T3 cap; `exaggeration` 0.5 and `cfg_weight` 0.5 follow upstream guidance for Multilingual V3; Turbo and Nano ignore those style parameters upstream.*
 
 ## C1.4 Per-chunk quality checks (in the app)
 
