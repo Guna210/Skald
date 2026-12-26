@@ -332,6 +332,8 @@ Workers speak JSON-RPC 2.0 over stdio with the same rules as the core (B8: nothi
 
 Every adapter declares: capabilities (for the whole family; `worker.load` returns the loaded checkpoint's), parameter schema with defaults and ranges, `max_chars`, supported languages, and whether output is deterministic for a fixed seed on CPU. Clone-capable adapters also declare `clone_reference: { sample_rate, min_seconds, max_seconds }` (optional for adapters without `"clone"`; default bounds are 5 and 30 s).
 
+Workers never download anything: the core starts them with `HF_HUB_OFFLINE=1` and `TRANSFORMERS_OFFLINE=1`, so every file a model reads must be in the catalog.
+
 There is no `worker.cancel` method: the core cancels an active synthesis by terminating the worker process and restarting it lazily (T03.8). `worker.synthesize` and `worker.design_sample` write to a temporary file in `out_path`'s directory and `os.replace` it into place so a kill never leaves a partial WAV at `out_path`.
 
 ## B7. Hardware probe
@@ -514,7 +516,7 @@ Exact audio equality is **not** a test criterion, except where an adapter declar
 
 ### C3.5 Intelligibility thresholds
 
-`selftest/thresholds.json` holds, per checkpoint and language: maximum WER (or CER for Chinese, Japanese and Korean), the duration-ratio band, and the Whisper model size used. Values are set **once** from the first measured run plus a margin (T04.2 for Kokoro, each adapter task for its model), reviewed by the Orchestrator, and afterwards changed only with an explanation in the PR and Orchestrator approval. Whisper runs with a fixed model size and `temperature=0`.
+`selftest/thresholds.json` holds, per checkpoint and language: maximum WER (or CER for Chinese, Japanese and Korean), the duration-ratio band, and the Whisper model size used. Its `voice` is a preset id, a clone (`{"kind": "clone", "clip": <id>}`, a committed Kokoro-rendered clip with its transcript) or a design (`{"kind": "design", "description": <text>}`), to match what the checkpoint supports. Values are set **once** from the first measured run plus a margin (T04.2 for Kokoro, each adapter task for its model), reviewed by the Orchestrator, and afterwards changed only with an explanation in the PR and Orchestrator approval. Whisper runs with a fixed model size and `temperature=0`.
 
 ### C3.6 GPU self-test (Colab / Kaggle)
 
@@ -654,7 +656,7 @@ Agents tick `[x]` when a task is done.
 - [x] T04.2 Intelligibility harness and thresholds [REVIEW]
 - [x] T04.3 Self-test command and GPU notebook
 - [x] T04.4 Chatterbox adapter [GPU]
-- [ ] T04.5 Qwen3-TTS adapter [GPU] [STRONG MODEL]
+- [x] T04.5 Qwen3-TTS adapter [GPU] [STRONG MODEL]
 - [ ] T04.6 VoxCPM2 adapter [GPU]
 - [ ] T04.7 Non-commercial model spike: Fish Audio S2 Pro vs Breeze TTS 2 [SPIKE] [STRONG MODEL] [REVIEW]
 - [ ] T04.8 Non-commercial model adapter [GPU]
@@ -1619,7 +1621,9 @@ Answers from the Orchestrator (or owner) that clarify or change this spec are re
 | 2026-12-24 | T04.5 | Is there a CPU lock for Qwen3-TTS? | No. 0.6B CustomVoice measured RTF 6.2–7.0 on CPU (float32, 4 threads), above the limit of 3, so the pack is CUDA-only and the adapter declares `deterministic_cpu = False`. | Orchestrator |
 | 2026-12-24 | T04.5 | Which pack dependencies needed a decision? | `torchaudio` (required by `qwen-tts`) joins the PyTorch-index allowlist in `make_locks.py`. `soxr` (LGPL-2.1-or-later, via `librosa`) is acceptable because the user's machine installs it from PyPI and Skald never ships it. The `sox` wrapper needs no SoX binary; its import warning and `qwen-tts`'s flash-attn message go to stderr, never stdout (tested). | Orchestrator |
 | 2026-12-24 | T04.5 | How are Qwen3-TTS hardware figures and languages recorded before the GPU run? | VRAM and RTF stay null ("not measured") in the catalog until the owner's self-test; the null-able shape comes from T04.4. All 11 mapped languages are listed; `de`, `ja`, `ko`, `ru` and `zh` are "not yet verified" in the model card because no V4 passages exist. Hindi is not supported by the model. | Orchestrator |
-| 2026-12-24 | T04.5 | What voice does V4 use for checkpoints without presets? | A `selftest/thresholds.json` entry's `voice` may be a preset id, a clone (a small committed reference clip and transcript, rendered from a Kokoro preset by a committed script, with provenance) or a design (a fixed description); the harness calls `synthesize` or `design_sample` to match. Every checkpoint × verified language gets an entry marked `"provisional": true` without `max_error_rate`. Implemented after the rebase onto T04.4, which owns provisional thresholds. | Orchestrator |
+| 2026-12-26 | T04.5 | What voice does V4 use for checkpoints without presets? | A `selftest/thresholds.json` row's `voice` may be a preset id, a clone (`{"kind": "clone", "clip": "cb_fr_female"}`) or a design (`{"kind": "design", "description": "…"}`); the harness calls `synthesize` or `design_sample` to match. Clone clips are T04.4's committed Kokoro-rendered starters (`worker/skald_worker/assets/chatterbox/`), whose `PROVENANCE.json` supplies the transcript, so no new audio is committed. Every Qwen3-TTS checkpoint × verified language has a provisional row (30 in total). | Orchestrator |
+| 2026-12-26 | T04.5 | How are run-time model downloads prevented? | Every model worker and pack check starts with `HF_HUB_OFFLINE=1` and `TRANSFORMERS_OFFLINE=1`, overriding the user's own values (`OFFLINE_ENV` in `packs/manager.py`). The V3 contract suite runs its worker with sockets blocked and an empty home directory, and fails on any connection attempt, so every adapter's real loading and tokenizer path is covered. | Orchestrator |
+| 2026-12-26 | T04.5 | Which error does the Qwen3-TTS adapter return for an unsupported language? | INVALID_PARAMS with kind `unsupported_format`. | Orchestrator |
 
 ## Appendix 4 — Claude Code cloud environment
 

@@ -2,7 +2,7 @@
 
 Expressive multilingual text-to-speech from the Qwen team, in five checkpoints: preset speakers, voice cloning and voice design. Runs in its own engine pack (`packs/qwen3`) through the official [`qwen-tts`](https://github.com/QwenLM/Qwen3-TTS) package. **NVIDIA GPU only.**
 
-> **Not yet verified on a GPU.** VRAM, GPU speed and intelligibility are pending the owner's self-test (SPEC C3.6). Nothing below estimates them unless it says "calculated".
+> **Not yet verified on a GPU.** VRAM, GPU speed and intelligibility are pending the owner's self-test (SPEC C3.6). Nothing below estimates them unless it says "calculated". The rows in `selftest/thresholds.json` are provisional: they record results but have no pass limit yet.
 
 ## Licenses and third-party components
 
@@ -14,7 +14,39 @@ Expressive multilingual text-to-speech from the Qwen team, in five checkpoints: 
 | NVIDIA CUDA libraries | per lockfile | NVIDIA proprietary (NCCL: BSD-style) | Yes, under NVIDIA's terms | Downloaded by the user's machine, never shipped by Skald (SPEC B5) |
 | `soxr` (via `librosa`) | `1.1.0` | **LGPL-2.1-or-later** | Yes | Installed by the user's machine from PyPI, never shipped by Skald |
 
-No package in the pack declares a GPL or AGPL license. All weights are `safetensors`; no pickle files are downloaded or loaded.
+<details>
+<summary>All 108 packages in the lockfiles, by declared license (versions are in <code>packs/qwen3/locks/</code>)</summary>
+
+| License | Packages |
+|---|---|
+| MIT | `annotated-doc`, `annotated-types`, `anyio`, `brotli`, `charset-normalizer`, `einops`, `fastapi`, `filelock`, `groovy`, `h11`, `hf-gradio`, `markdown-it-py`, `mdurl`, `narwhals`, `onnxruntime`, `platformdirs`, `pydantic`, `pydantic-core`, `pydub`, `pytz`, `pyyaml`, `rich`, `safehttpx`, `setuptools`, `tomlkit`, `triton` (Linux only), `typer`, `typing-inspection`, `urllib3` |
+| BSD-3-Clause | `click`, `fsspec`, `httpcore`, `idna`, `joblib`, `lazy-loader`, `markupsafe`, `networkx`, `pandas`, `pooch`, `protobuf`, `psutil`, `pycparser`, `python-dateutil`, `scikit-learn`, `sox`, `starlette`, `threadpoolctl`, `uvicorn` |
+| Apache-2.0 | `accelerate`, `cuda-bindings` (Linux only), `cuda-pathfinder` (Linux only), `flatbuffers`, `gradio`, `gradio-client`, `hf-xet` (Linux only), `huggingface-hub`, `msgpack`, `opentelemetry-api`, `python-multipart`, `qwen-tts`, `requests`, `safetensors`, `tokenizers`, `transformers`, `tzdata` |
+| NVIDIA proprietary | `nvidia-cublas-cu12` (Linux only), `nvidia-cuda-cupti-cu12` (Linux only), `nvidia-cuda-nvrtc-cu12` (Linux only), `nvidia-cuda-runtime-cu12` (Linux only), `nvidia-cudnn-cu12` (Linux only), `nvidia-cufft-cu12` (Linux only), `nvidia-cufile-cu12` (Linux only), `nvidia-curand-cu12` (Linux only), `nvidia-cusolver-cu12` (Linux only), `nvidia-cusparse-cu12` (Linux only), `nvidia-cusparselt-cu12` (Linux only), `nvidia-nvjitlink-cu12` (Linux only), `nvidia-nvtx-cu12` (Linux only) |
+| BSD (as declared) | `cloudpickle`, `colorama` (Windows only), `httpx`, `jinja2`, `mpmath`, `numba`, `scipy`, `semantic-version`, `soundfile`, `sympy`, `torchaudio` |
+| BSD-2-Clause | `decorator`, `pygments` |
+| ISC | `librosa`, `shellingham` |
+| MPL-2.0 | `certifi` |
+| MIT-0 | `cffi` |
+| none declared (metadata-only package) | `cuda-toolkit` (Linux only) |
+| BSD-2-Clause AND Apache-2.0 WITH LLVM-exception | `llvmlite` |
+| BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0 | `numpy` |
+| BSD-style (license file in the wheel) | `nvidia-nccl-cu12` (Linux only) |
+| NVIDIA EULA (license file in the wheel) | `nvidia-nvshmem-cu12` (Linux only) |
+| MPL-2.0 AND (Apache-2.0 OR MIT) | `orjson` |
+| Apache-2.0 OR BSD-2-Clause | `packaging` |
+| MIT-CMU | `pillow` |
+| Apache-2.0 AND CNRI-Python | `regex` |
+| LGPL-2.1-or-later | `soxr` |
+| Apache-2.0 AND Apache-2.0 WITH LLVM-exception AND BSD-2-Clause AND BSD-3-Clause AND BSL-1.0 AND MIT | `torch` |
+| MPL-2.0 AND MIT | `tqdm` |
+| PSF-2.0 | `typing-extensions` |
+
+The Windows `torch` wheel contains NVIDIA's CUDA libraries instead of depending on the `nvidia-*` packages.
+
+</details>
+
+No package in the pack declares a GPL or AGPL license, and Skald vendors no Qwen3-TTS code. All weights are `safetensors`; no pickle files are downloaded or loaded.
 
 ## Checkpoints
 
@@ -37,6 +69,8 @@ Every upstream repo carries its own byte-identical copy of the 0.68 GB speech to
 | `de`, `ja`, `ko`, `ru`, `zh` | German, Japanese, Korean, Russian, Chinese | **Not yet verified:** no self-test passages exist |
 
 Any other language (Hindi, for example) is refused with "Invalid params".
+
+**Self-test voices:** CustomVoice uses `ryan`; Base clones a Kokoro-rendered clip in the passage's language, with its transcript (`worker/skald_worker/assets/chatterbox/`, listed in its `PROVENANCE.json`); VoiceDesign speaks the passage from one fixed description.
 
 ## Capabilities and parameters
 
@@ -64,6 +98,10 @@ Attention is always `sdpa`. Upstream recommends FlashAttention 2 to save memory;
 1. **Startup messages:** importing `qwen-tts` prints a flash-attn warning, and its `sox` dependency reports "SoX could not be found!". Neither is needed. Both go to the worker log and are not silenced.
 2. **Memory growth:** an upstream report of VRAM growing over many generations, including on a T4 ([issue #242](https://github.com/QwenLM/Qwen3-TTS/issues/242)), was closed as "not planned". Not checked in Skald yet; the self-test records peak VRAM.
 3. **Runaway generation:** nothing in the adapter shortens upstream's 8,192-token limit (about 11 minutes of audio). Skald's duration check (SPEC C1.4) catches such chunks after they finish.
+
+## Offline use
+
+Everything the model reads at run time, including both tokenizers, is pinned in the catalog. The contract suite passes on the real checkpoints with network access blocked and an empty home directory.
 
 ## Watermarks
 
