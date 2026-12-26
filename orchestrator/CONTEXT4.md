@@ -845,3 +845,13 @@ Fix prompt to the T04.4 Builder (one round, before the Reviewer):
  - model card: measured VRAM/RTF, plus a known-issues line on V3 it/hi/pt-br WER versus Kokoro (T08.3 to listen);
  - the T03.8 manager carries (due since O-3 touched manager.py);
  - Appendix 3 rows.
+
+### E-0251 · 2026-12-26 (Asia/Colombo) · T04.4 · REVIEW-PROMPT
+Context: T04.4 threshold-round handoff. PR #36 head 4e110f5: 11 commits, 110 files (+20709/−90); contains master b8d8a36; mergeable clean; check-runs 13/13 success (verified).
+ - Recorded:
+   - the E-0249 thresholds (provisional false, duration_uncalibrated true, reference_cps null); validate --release rejects provisional/uncalibrated rows; report.md has a Chars/s column;
+   - cuda tiers V3 5.0 GB/1.13, Turbo 4.0/0.57, min_ram_gb 8.0 (policy), model-level cuda min_vram 4.0;
+   - the known-issues line; 4 Appendix 3 rows; a CHANGELOG line;
+   - the T03.8 carries (spawn counts, sibling files, an 8 KiB stderr cap, shutdown during a call → SkaldError("adapter_unavailable")).
+ - The Orchestrator noticed: the model card dates the run 2026-12-25, but the report says it was generated 2026-12-26T07:45:30Z → a nit for the Reviewer.
+Decision: Reviewer prompt to a fresh Claude Opus (the Builder was Antigravity/Gemini), with the 3rd-run GPU report as the GPU REPORT.
