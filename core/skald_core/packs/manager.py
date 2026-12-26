@@ -11,6 +11,8 @@ import secrets
 import shutil
 import stat
 import subprocess
+import sys
+import tempfile
 import threading
 from collections import deque
 from collections.abc import Iterator, Mapping, Sequence
@@ -42,6 +44,10 @@ PACK_META_FILENAME = "pack.json"
 MAX_PACK_NAME_LEN = 40
 WINDOWS_MAX_PACK_PATH_LEN = 150
 _ERROR_LOG_TAIL_LINES = 30
+_WORKER_WHEEL_LOCK = threading.Lock()
+_WORKER_BUILD_EXCLUDED_DIRS: frozenset[str] = frozenset(
+    {"__pycache__", "build", "dist", ".pytest_cache", ".mypy_cache", ".ruff_cache"}
+)
 
 # Minimum NVIDIA driver versions from NVIDIA CUDA Toolkit 12.6 Release Notes & Compatibility Guide
 # (https://docs.nvidia.com/cuda/cuda-toolkit-release-notes/index.html, Tables 3 & 4).
@@ -103,10 +109,174 @@ class PackMetadata(BaseModel):
     python_version: str
     uv_version: str
     worker_version: str | None = None
+    worker_wheel_sha256: str | None = None
     min_nvidia_driver: str | None = None
     nvidia_driver_source: str | None = None
     cuda_toolkit_driver: str | None = None
     created_at: str
+
+
+def _file_sha256(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _worker_source_digest(worker_dir: Path) -> str:
+    """Compute a deterministic SHA-256 over worker/pyproject.toml and skald_worker sources."""
+    h = hashlib.sha256()
+    files: list[Path] = []
+    pyproject = worker_dir / "pyproject.toml"
+    if pyproject.is_file():
+        files.append(pyproject)
+    pkg_dir = worker_dir / "skald_worker"
+    if pkg_dir.is_dir():
+        for root, dirs, filenames in os.walk(pkg_dir):
+            dirs[:] = sorted(
+                d
+                for d in dirs
+                if d not in _WORKER_BUILD_EXCLUDED_DIRS and not d.endswith(".egg-info")
+            )
+            root_path = Path(root)
+            for fname in sorted(filenames):
+                if fname.endswith((".pyc", ".pyo")):
+                    continue
+                files.append(root_path / fname)
+    for file_path in sorted(files, key=lambda p: p.relative_to(worker_dir).as_posix()):
+        rel = file_path.relative_to(worker_dir).as_posix()
+        h.update(rel.encode("utf-8"))
+        h.update(b"\0")
+        h.update(_file_sha256(file_path).encode("ascii"))
+        h.update(b"\n")
+    return h.hexdigest()
+
+
+def _ignore_worker_build_artifacts(_dir: str, names: list[str]) -> set[str]:
+    return {
+        name
+        for name in names
+        if name in _WORKER_BUILD_EXCLUDED_DIRS or name.endswith((".egg-info", ".pyc", ".pyo"))
+    }
+
+
+def _build_worker_wheel(worker_dir: Path, wheel_dir: Path) -> Path:
+    """Build `skald_worker` wheel from a clean temporary copy into `wheel_dir`."""
+    with tempfile.TemporaryDirectory(prefix="skald-worker-src-") as tmp_src_root:
+        src_copy = Path(tmp_src_root) / worker_dir.name
+        shutil.copytree(worker_dir, src_copy, ignore=_ignore_worker_build_artifacts)
+        cmd = [
+            sys.executable,
+            "-m",
+            "pip",
+            "wheel",
+            "--no-deps",
+            "--no-build-isolation",
+            "--wheel-dir",
+            str(wheel_dir),
+            str(src_copy),
+        ]
+        proc = subprocess.run(  # noqa: UP022
+            cmd,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
+        )
+        if proc.returncode != 0:
+            # Retry with build isolation when setuptools is not preinstalled in the dev venv.
+            fallback_cmd = [part for part in cmd if part != "--no-build-isolation"]
+            proc = subprocess.run(  # noqa: UP022
+                fallback_cmd,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                check=False,
+            )
+    if proc.returncode != 0:
+        lines = proc.stdout.splitlines()[-_ERROR_LOG_TAIL_LINES:]
+        raise SkaldError(
+            "pack_install_failed",
+            f"Failed to build skald_worker wheel (exit code {proc.returncode}).",
+            details={"returncode": proc.returncode, "log_tail": lines},
+            hint="Verify worker/pyproject.toml and pip/setuptools in core/.venv.",
+        )
+    wheels = sorted(wheel_dir.glob("skald_worker-*.whl"))
+    if len(wheels) != 1:
+        raise SkaldError(
+            "pack_install_failed",
+            f"Expected exactly 1 skald_worker wheel in {wheel_dir}, found {len(wheels)}.",
+            details={"wheels": [w.name for w in wheels]},
+        )
+    return wheels[0]
+
+
+def resolve_worker_wheel(
+    cache_dir: Path | None = None,
+    *,
+    worker_dir: Path | None = None,
+    frozen: bool | None = None,
+) -> Path:
+    """Locate the bundled `skald_worker` wheel in production or build/cache it in dev."""
+    is_frozen = bool(getattr(sys, "frozen", False)) if frozen is None else frozen
+    if is_frozen:
+        # T09.x finalises bundled worker wheel location inside the packaged app resources.
+        meipass = getattr(sys, "_MEIPASS", None)
+        resource_root = Path(meipass) if meipass else Path(sys.executable).resolve().parent
+        bundled_dir = resource_root / "worker"
+        wheels = sorted(bundled_dir.glob("skald_worker-*.whl")) if bundled_dir.is_dir() else []
+        if len(wheels) != 1:
+            raise SkaldError(
+                "pack_install_failed",
+                f"Bundled skald_worker wheel not found in {bundled_dir}.",
+                details={"bundled_dir": str(bundled_dir), "found": [w.name for w in wheels]},
+                hint="Reinstall Skald to restore bundled worker resources.",
+            )
+        return wheels[0]
+
+    src_dir = (_REPO_ROOT / "worker") if worker_dir is None else worker_dir
+    if not (src_dir / "pyproject.toml").is_file():
+        raise SkaldError(
+            "pack_install_failed",
+            f"Worker source directory not found at {src_dir}.",
+            details={"worker_dir": str(src_dir)},
+        )
+
+    base_cache = (_REPO_ROOT / ".cache" / "worker-wheels") if cache_dir is None else cache_dir
+    digest16 = _worker_source_digest(src_dir)[:16]
+    target_dir = base_cache / digest16
+
+    with _WORKER_WHEEL_LOCK:
+        existing = sorted(target_dir.glob("skald_worker-*.whl")) if target_dir.is_dir() else []
+        if len(existing) == 1:
+            return existing[0]
+
+        base_cache.mkdir(parents=True, exist_ok=True)
+        tmp_dir = Path(tempfile.mkdtemp(prefix="skald-whl-", dir=base_cache))
+        try:
+            built = _build_worker_wheel(src_dir, tmp_dir)
+            if target_dir.exists():
+                rmtree(target_dir)
+            try:
+                os.replace(tmp_dir, target_dir)
+            except OSError:
+                existing_after = (
+                    sorted(target_dir.glob("skald_worker-*.whl")) if target_dir.is_dir() else []
+                )
+                if len(existing_after) == 1:
+                    return existing_after[0]
+                raise
+            return target_dir / built.name
+        finally:
+            if tmp_dir.exists():
+                rmtree(tmp_dir)
 
 
 def _utc_now_iso() -> str:
@@ -715,14 +885,72 @@ class PackManager:
         recent_logs: deque[str] = deque(maxlen=_ERROR_LOG_TAIL_LINES)
 
         existing_meta = self.read_pack_metadata(pack_dir)
+        wheel_sha256 = _file_sha256(worker_wheel) if worker_wheel is not None else None
         if existing_meta is not None and existing_meta.lock_sha256 == lock_info.sha256:
             base_python_exe, base_python_dir, _ = self.ensure_base_python(storage)
+            updated_fields: dict[str, Any] = {}
             if self._repoint_base_python_if_needed(
                 ctx, pack_dir, base_python_exe, env, recent_logs
             ):
-                updated_meta = existing_meta.model_copy(
-                    update={"base_python_dir": str(base_python_dir)}
+                updated_fields["base_python_dir"] = str(base_python_dir)
+            if worker_wheel is not None and existing_meta.worker_wheel_sha256 != wheel_sha256:
+                pack_python = _pack_python_path(pack_dir, target_os)
+                ctx.progress(0.70, "Updating skald_worker wheel", "worker")
+                offline_env = build_uv_env(storage, offline=True)
+                self._run_subprocess(
+                    ctx,
+                    [
+                        *uv_prefix,
+                        "pip",
+                        "install",
+                        "--python",
+                        str(pack_python),
+                        "--offline",
+                        "--no-index",
+                        "--no-deps",
+                        "--force-reinstall",
+                        str(worker_wheel),
+                    ],
+                    env=offline_env,
+                    stage="worker",
+                    recent_logs=recent_logs,
                 )
+                ctx.progress(0.85, f"Checking {family} environment", "check")
+                custom_check = self._packs_source_dir / family / "check.py"
+                if custom_check.is_file():
+                    check_cmd = [str(pack_python), str(custom_check)]
+                else:
+                    check_cmd = [
+                        str(pack_python),
+                        "-m",
+                        "skald_worker",
+                        "--adapter",
+                        family,
+                        "--check",
+                    ]
+                check_lines = self._run_subprocess(
+                    ctx,
+                    check_cmd,
+                    env=build_python_env(),
+                    stage="check",
+                    recent_logs=recent_logs,
+                )
+                worker_ver: str | None = None
+                for line in reversed(check_lines):
+                    try:
+                        parsed = json.loads(line)
+                        if isinstance(parsed, dict) and isinstance(
+                            parsed.get("worker_version"), str
+                        ):
+                            worker_ver = parsed["worker_version"]
+                            break
+                    except json.JSONDecodeError:
+                        continue
+                updated_fields["worker_wheel_sha256"] = wheel_sha256
+                if worker_ver is not None:
+                    updated_fields["worker_version"] = worker_ver
+            if updated_fields:
+                updated_meta = existing_meta.model_copy(update=updated_fields)
                 atomic_write_json(
                     pack_dir / PACK_META_FILENAME, updated_meta.model_dump(mode="json")
                 )
@@ -840,7 +1068,7 @@ class PackManager:
             ctx.progress(0.95, f"Writing {PACK_META_FILENAME}", "finalize")
             uv_ver = self._probe_version([*uv_prefix, "--version"], env, "unknown")
             py_ver = self._probe_version([str(pack_python), "--version"], py_env, pbs_version)
-            worker_ver: str | None = None
+            worker_ver = None
             for line in reversed(check_lines):
                 try:
                     parsed = json.loads(line)
@@ -864,6 +1092,7 @@ class PackManager:
                 python_version=py_ver,
                 uv_version=uv_ver,
                 worker_version=worker_ver,
+                worker_wheel_sha256=wheel_sha256,
                 min_nvidia_driver=driver_info["min_driver"] if driver_info else None,
                 nvidia_driver_source=backend_drivers.get("source_url") if driver_info else None,
                 cuda_toolkit_driver=driver_info["toolkit_driver"] if driver_info else None,

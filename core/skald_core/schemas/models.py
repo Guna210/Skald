@@ -511,6 +511,8 @@ class AnnotatedCatalogCheckpoint(BaseModel):
     max_chars: int
     default_revision: str
     revisions: list[AnnotatedCatalogRevision]
+    hardware: CatalogHardware | None = None
+    languages: list[str] | None = None
     compatible: bool
     reason: IncompatibilityReason | None = None
     installed: bool = False

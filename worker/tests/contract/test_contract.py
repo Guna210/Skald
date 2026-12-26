@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 import subprocess
 import time
 from pathlib import Path
@@ -44,6 +45,18 @@ ALLOWED_WORKER_ERROR_KINDS = {
     "adapter_unavailable",
     "unsupported_format",
 }
+_CUDA_DEVICE_RE = re.compile(r"^cuda:\d+$")
+
+
+def _assert_valid_device_options(devices: Any) -> None:
+    assert isinstance(devices, list) and len(devices) >= 1
+    assert all(isinstance(d, str) for d in devices), devices
+    assert "cpu" in devices, devices
+    assert len(devices) == len(set(devices)), devices
+    for dev in devices:
+        assert dev == "cpu" or _CUDA_DEVICE_RE.fullmatch(dev) is not None, (
+            f"Invalid device option {dev!r}; expected 'cpu' or 'cuda:<index>'."
+        )
 
 
 def _select_device(hello: dict[str, Any], target_device: str | None) -> str:
@@ -120,7 +133,7 @@ def test_check_cli_succeeds_with_empty_stdout(
     assert parsed["adapter"] == adapter_name
     assert isinstance(parsed["adapter_version"], str) and parsed["adapter_version"]
     assert isinstance(parsed["worker_version"], str) and parsed["worker_version"]
-    assert isinstance(parsed["devices"], list) and parsed["devices"]
+    _assert_valid_device_options(parsed["devices"])
 
 
 def test_check_cli_unknown_adapter_fails_with_empty_stdout(
@@ -159,7 +172,7 @@ def test_hello_contract(
     assert isinstance(hello["worker_version"], str) and hello["worker_version"]
     assert isinstance(hello["python"], str) and hello["python"]
     assert hello["torch"] is None or isinstance(hello["torch"], str)
-    assert isinstance(hello["device_options"], list) and len(hello["device_options"]) >= 1
+    _assert_valid_device_options(hello["device_options"])
     assert set(hello["capabilities"]).issubset(ALLOWED_CAPABILITIES)
     assert isinstance(hello["max_chars"], int) and hello["max_chars"] > 0
     assert isinstance(hello["languages"], list) and len(hello["languages"]) >= 1
@@ -246,6 +259,17 @@ def test_load_voices_unload_and_shutdown_lifecycle(
     worker_client.assert_all_stdout_valid_jsonrpc()
 
 
+def _write_contract_clone_ref(path: Path, hello: dict[str, Any]) -> None:
+    clone_ref = hello.get("clone_reference") or {}
+    sr = int(clone_ref.get("sample_rate", 24000))
+    min_s = float(clone_ref.get("min_seconds", 0.5))
+    duration_s = max(1.0, min_s + 0.5)
+    n_samples = int(round(sr * duration_s))
+    t = np.arange(n_samples, dtype=np.float32) / float(sr)
+    wave = (0.2 * np.sin(2.0 * np.pi * 220.0 * t)).astype(np.float32)
+    sf.write(str(path), wave, sr, subtype="PCM_16")
+
+
 def test_synthesize_wav_and_cpu_determinism(
     worker_client: WorkerClient,
     checkpoint_dir: Path,
@@ -261,7 +285,7 @@ def test_synthesize_wav_and_cpu_determinism(
         voice: dict[str, Any] = {"kind": "preset", "id": voices[0]["id"]}
     elif "clone" in hello["capabilities"]:
         ref_wav = tmp_path / "ref.wav"
-        sf.write(str(ref_wav), np.full(24000, 0.1, dtype=np.float32), 24000, subtype="PCM_16")
+        _write_contract_clone_ref(ref_wav, hello)
         voice = {"kind": "clone", "reference_wav": str(ref_wav)}
     else:
         pytest.skip("Adapter supports neither presets nor clone.")
@@ -412,7 +436,7 @@ def test_optional_capabilities_blend_clone_design(
 
     if "clone" in caps:
         ref_wav = tmp_path / "reference.wav"
-        sf.write(str(ref_wav), np.full(24000, 0.2, dtype=np.float32), 24000, subtype="PCM_16")
+        _write_contract_clone_ref(ref_wav, hello)
         clone_wav = tmp_path / "clone.wav"
         clone_resp = worker_client.call(
             "worker.synthesize",

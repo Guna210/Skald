@@ -1,0 +1,21 @@
+# skald-backends: cpu, cu126
+# Chatterbox engine pack (vendored MIT chatterbox @ ab55923c27757c90cfcc407baa57dc25a7d25217).
+# Omits GPL-3.0 pykakasi (lazy import for ja only) and unused gradio.
+# Worker runtime dependencies (pydantic, numpy, soundfile) are included per SPEC B5.
+torch==2.6.0
+torchaudio==2.6.0
+numpy==1.26.4
+librosa==0.11.0
+s3tokenizer==0.3.0
+transformers==5.2.0
+diffusers==0.29.0
+resemble-perth==1.0.1
+conformer==0.3.2
+safetensors==0.5.3
+spacy-pkuseg==1.0.2
+pyloudnorm==0.2.0
+omegaconf==2.4.0
+# resemble-perth==1.0.1 imports pkg_resources.resource_filename (removed in setuptools>=82).
+setuptools==80.10.2
+pydantic==2.14.3
+soundfile==0.14.0

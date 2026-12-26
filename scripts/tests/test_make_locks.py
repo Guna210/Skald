@@ -161,6 +161,41 @@ torch==2.14.1+cpu
                 )
                 self.assertEqual(rc_drift, 1)
 
+    def test_torchaudio_allowed_from_pytorch_index(self) -> None:
+        body = (
+            _VALID_CPU_LOCK_BODY
+            + """\
+torchaudio==2.6.0+cpu \\
+    --hash=sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee
+    # via -r packs/chatterbox/requirements.in
+    # from https://download.pytorch.org/whl/cpu
+"""
+        )
+        make_locks.validate_lock_content(body)
+
+    def test_chatterbox_locks_exclude_pykakasi_and_gradio(self) -> None:
+        locks_dir = Path(__file__).resolve().parent.parent.parent / "packs" / "chatterbox" / "locks"
+        lockfiles = sorted(locks_dir.glob("*.txt"))
+        self.assertEqual(
+            [p.name for p in lockfiles],
+            ["linux-cpu.txt", "linux-cu12.txt", "windows-cpu.txt", "windows-cu12.txt"],
+        )
+        forbidden = {"pykakasi", "gradio"}
+        for lockfile in lockfiles:
+            content = lockfile.read_text(encoding="utf-8")
+            make_locks.validate_lock_content(content)
+            for line in content.splitlines():
+                if "==" in line and not line.lstrip().startswith("#"):
+                    pkg = line.split("==", 1)[0].strip().lower()
+                    self.assertNotIn(
+                        pkg, forbidden, f"Forbidden package {pkg} found in {lockfile.name}"
+                    )
+
+    def test_verify_chatterbox_mirror_offline(self) -> None:
+        import verify_chatterbox_mirror
+
+        self.assertEqual(verify_chatterbox_mirror.verify_offline(), [])
+
 
 if __name__ == "__main__":
     unittest.main()

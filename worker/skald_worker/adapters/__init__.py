@@ -7,7 +7,7 @@ from skald_worker.protocol import Adapter
 # Read by `skald_core.catalog.validate` via `ast.literal_eval` — keep as a dict literal.
 # Real model adapters are added in T04.x; the `fake` adapter is intentionally omitted here
 # so the catalog and app never offer it.
-ADAPTER_VERSIONS: dict[str, str] = {"kokoro": "0.1.0"}
+ADAPTER_VERSIONS: dict[str, str] = {"kokoro": "0.1.0", "chatterbox": "0.1.0"}
 
 
 def load_adapter(name: str) -> Adapter:
@@ -20,6 +20,10 @@ def load_adapter(name: str) -> Adapter:
         from skald_worker.adapters.kokoro import KokoroAdapter
 
         return KokoroAdapter()
+    if name == "chatterbox":
+        from skald_worker.adapters.chatterbox import ChatterboxAdapter
+
+        return ChatterboxAdapter()
     if name not in ADAPTER_VERSIONS:
         raise KeyError(f"Unknown adapter: {name!r}")
     raise KeyError(f"Adapter {name!r} has no loader wired yet.")

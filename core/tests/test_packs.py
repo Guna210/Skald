@@ -28,7 +28,9 @@ from skald_core.packs import (
     PackMetadata,
     build_python_env,
     parse_lockfile,
+    resolve_worker_wheel,
 )
+from skald_core.packs.manager import _file_sha256
 from skald_core.rpc.server import SkaldError
 from skald_core.rpc.system import _detect_platform
 from skald_core.storage import packs_dir, python_dir, uv_cache_dir
@@ -945,3 +947,179 @@ def test_real_cpu_smoke_pack_install_idempotent_and_remove(
     assert pm.list_packs() == {}
     assert not pack_dir.exists()
     assert not any((short_tmp / "python").glob("*")) if (short_tmp / "python").exists() else True
+
+
+def test_resolve_worker_wheel_build_cache_rebuild_and_frozen(
+    short_tmp: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    worker_dir = short_tmp / "worker"
+    pkg_dir = worker_dir / "skald_worker"
+    pkg_dir.mkdir(parents=True)
+    (worker_dir / "pyproject.toml").write_text("[project]\nname='skald-worker'\n", encoding="utf-8")
+    src_file = pkg_dir / "__init__.py"
+    src_file.write_text('__version__ = "0.1.0"\n', encoding="utf-8")
+    cache_dir = short_tmp / "wheel_cache"
+
+    build_calls: list[Path] = []
+
+    def fake_build(src: Path, out_dir: Path) -> Path:
+        build_calls.append(src)
+        whl = out_dir / "skald_worker-0.1.0-py3-none-any.whl"
+        whl.write_bytes(src_file.read_bytes())
+        return whl
+
+    monkeypatch.setattr("skald_core.packs.manager._build_worker_wheel", fake_build)
+
+    w1 = resolve_worker_wheel(cache_dir=cache_dir, worker_dir=worker_dir, frozen=False)
+    w2 = resolve_worker_wheel(cache_dir=cache_dir, worker_dir=worker_dir, frozen=False)
+    assert w1 == w2
+    assert w1.is_file()
+    assert len(build_calls) == 1
+
+    # Source change triggers deterministic rebuild into a new cache digest folder.
+    src_file.write_text('__version__ = "0.1.1"\n', encoding="utf-8")
+    w3 = resolve_worker_wheel(cache_dir=cache_dir, worker_dir=worker_dir, frozen=False)
+    assert w3 != w1
+    assert w3.is_file()
+    assert len(build_calls) == 2
+
+    # Frozen production stub locates bundled wheel under _MEIPASS/worker.
+    frozen_root = short_tmp / "frozen"
+    (frozen_root / "worker").mkdir(parents=True)
+    bundled_whl = frozen_root / "worker" / "skald_worker-0.1.0-py3-none-any.whl"
+    bundled_whl.write_bytes(b"bundled")
+    monkeypatch.setattr(sys, "_MEIPASS", str(frozen_root), raising=False)
+    assert resolve_worker_wheel(frozen=True) == bundled_whl
+
+    bundled_whl.unlink()
+    with pytest.raises(SkaldError) as exc_info:
+        resolve_worker_wheel(frozen=True)
+    assert exc_info.value.kind == "pack_install_failed"
+
+
+def test_fake_pack_without_check_py_runs_worker_check_and_reinstalls_on_wheel_change(
+    short_tmp: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    job_manager: JobManager,
+    notifier: _NotifierRecorder,
+) -> None:
+    env_info = _setup_fake_env(short_tmp, monkeypatch, write_check_py=False)
+    pm: PackManager = env_info["pm"]
+    packs_src: Path = env_info["packs_src"]
+    shutil.move(str(packs_src / "demo-pack"), str(packs_src / "fake"))
+    assert not (packs_src / "fake" / "check.py").exists()
+
+    # Build the real skald_worker wheel once into short_tmp wheel cache.
+    wheel = resolve_worker_wheel(cache_dir=short_tmp / "wc", frozen=False)
+    assert wheel.name.startswith("skald_worker-") and wheel.suffix == ".whl"
+
+    # Let the test's fake uv actually unpack the wheel into the venv site-packages so
+    # `python -m skald_worker --adapter fake --check` runs genuinely without network access.
+    import site
+
+    site_dirs = [p for p in site.getsitepackages() if "site-packages" in p or "dist-packages" in p]
+    pth_text = "\n".join(site_dirs) + "\n"
+    fake_uv_path = Path(pm.uv_command_prefix()[1])
+    install_snippet = (
+        "if args[:2] == ['pip', 'install']:\n"
+        "    import zipfile\n"
+        "    py_exe = Path(args[args.index('--python') + 1])\n"
+        "    whl_path = Path(args[-1])\n"
+        "    pdir = py_exe.parent.parent\n"
+        "    ver = f'python{sys.version_info.major}.{sys.version_info.minor}'\n"
+        "    sp = (pdir / 'Lib' / 'site-packages') if os.name == 'nt' else "
+        "(pdir / 'lib' / ver / 'site-packages')\n"
+        "    sp.mkdir(parents=True, exist_ok=True)\n"
+        "    with zipfile.ZipFile(whl_path) as zf:\n"
+        "        zf.extractall(sp)\n"
+        f"    (sp / 'test_deps.pth').write_text({pth_text!r}, encoding='utf-8')\n"
+        "    print('Installed offline wheel')\n"
+        "    sys.exit(0)\n"
+    )
+    old_block = (
+        'if args[:2] == ["pip", "install"]:\n'
+        '    print("Installed offline wheel")\n'
+        "    sys.exit(0)\n"
+    )
+    uv_src = fake_uv_path.read_text(encoding="utf-8")
+    uv_src = uv_src.replace(old_block, install_snippet)
+    fake_uv_path.write_text(uv_src, encoding="utf-8")
+
+    j1 = pm.submit_install(job_manager, "fake", worker_wheel=wheel)
+    fin1 = notifier.wait_finished(j1)
+    assert fin1["status"] == "succeeded", fin1
+    pack_dir = Path(fin1["result"]["pack_dir"])
+    meta1 = pm.read_pack_metadata(pack_dir)
+    assert meta1 is not None
+    assert meta1.worker_wheel_sha256 == _file_sha256(wheel)
+    assert meta1.worker_version
+
+    # Changing the wheel triggers offline reinstall + step 4 check + pack.json update.
+    before_calls = len(_read_uv_calls(env_info["log_file"]))
+    wheel_copy = short_tmp / wheel.name
+    shutil.copy2(wheel, wheel_copy)
+    import zipfile
+
+    with zipfile.ZipFile(wheel_copy, "a") as zf:
+        zf.writestr("skald_worker/_stamp.txt", "v2")
+    j2 = pm.submit_install(job_manager, "fake", worker_wheel=wheel_copy)
+    fin2 = notifier.wait_finished(j2)
+    assert fin2["status"] == "succeeded", fin2
+    meta2 = pm.read_pack_metadata(pack_dir)
+    assert meta2 is not None
+    assert meta2.worker_wheel_sha256 == _file_sha256(wheel_copy)
+    after_calls = _read_uv_calls(env_info["log_file"])[before_calls:]
+    assert any(
+        c["argv"][:2] == ["pip", "install"] and "--force-reinstall" in c["argv"]
+        for c in after_calls
+    )
+
+
+def test_resolve_worker_wheel_delete_module_does_not_leak(short_tmp: Path) -> None:
+    import zipfile
+
+    worker_dir = short_tmp / "worker_real"
+    pkg_dir = worker_dir / "skald_worker"
+    pkg_dir.mkdir(parents=True)
+    (worker_dir / "pyproject.toml").write_text(
+        "[build-system]\n"
+        'requires = ["setuptools>=77.0.3"]\n'
+        'build-backend = "setuptools.build_meta"\n\n'
+        "[project]\n"
+        'name = "skald-worker"\n'
+        'version = "0.1.0"\n'
+        'requires-python = ">=3.11"\n\n'
+        "[tool.setuptools.packages.find]\n"
+        'where = ["."]\n'
+        'include = ["skald_worker*"]\n',
+        encoding="utf-8",
+    )
+    (pkg_dir / "__init__.py").write_text('__version__ = "0.1.0"\n', encoding="utf-8")
+    old_mod = pkg_dir / "old_mod.py"
+    old_mod.write_text("VALUE = 1\n", encoding="utf-8")
+
+    # Plant a stale build/ artifact that an in-tree setuptools build would copy into the wheel.
+    ghost = worker_dir / "build" / "lib" / "skald_worker" / "ghost.py"
+    ghost.parent.mkdir(parents=True)
+    ghost.write_text("GHOST = True\n", encoding="utf-8")
+
+    cache_dir = short_tmp / "wc_real"
+    w1 = resolve_worker_wheel(cache_dir=cache_dir, worker_dir=worker_dir, frozen=False)
+    with zipfile.ZipFile(w1) as zf:
+        names1 = set(zf.namelist())
+    assert "skald_worker/old_mod.py" in names1
+    assert "skald_worker/ghost.py" not in names1
+    assert not list(worker_dir.glob("*.egg-info"))
+
+    # Delete old_mod.py, add new_mod.py, and rebuild with the real builder.
+    old_mod.unlink()
+    (pkg_dir / "new_mod.py").write_text("VALUE = 2\n", encoding="utf-8")
+    w2 = resolve_worker_wheel(cache_dir=cache_dir, worker_dir=worker_dir, frozen=False)
+    assert w2 != w1
+    with zipfile.ZipFile(w2) as zf:
+        names2 = set(zf.namelist())
+    assert "skald_worker/old_mod.py" not in names2
+    assert "skald_worker/new_mod.py" in names2
+    assert "skald_worker/ghost.py" not in names2
+    assert not list(worker_dir.glob("*.egg-info"))

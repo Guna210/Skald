@@ -119,3 +119,47 @@ jobs:
           } finally {
             Pop-Location
           }
+
+      - name: Cache Chatterbox Nano model files
+        uses: actions/cache@v6
+        with:
+          path: .cache/devdata/storage/models/chatterbox
+          key: ${{ runner.os }}-chatterbox-nano-${{ hashFiles('catalog/catalog.json') }}
+
+      - name: Run Chatterbox Nano CPU selftest and contract suite (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          source scripts/dev-env.sh
+          core/.venv/bin/python -m skald_core.cli selftest --models chatterbox/nano --report .cache/selftest/nano-report.json
+          PACK_PY=$(ls .cache/devdata/storage/packs/chatterbox-linux-cpu-*/bin/python | head -n 1)
+          NANO_DIR=$(ls -d .cache/devdata/storage/models/chatterbox/nano/* | head -n 1)
+          test -n "$PACK_PY" && test -f "$PACK_PY"
+          test -n "$NANO_DIR" && test -d "$NANO_DIR"
+          core/.venv/bin/python -m pytest worker/tests/contract \
+            --adapter chatterbox \
+            --worker-python "$PACK_PY" \
+            --checkpoint-dir "$NANO_DIR" \
+            --checkpoint-id nano \
+            --device cpu \
+            --call-timeout 180 -v
+
+      - name: Run Chatterbox Nano CPU selftest and contract suite (Windows)
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          . .\scripts\dev-env.ps1
+          & .\core\.venv\Scripts\python.exe -m skald_core.cli selftest --models chatterbox/nano --report .cache\selftest\nano-report.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $PackPy = (Get-ChildItem ".cache\devdata\storage\packs\chatterbox-windows-cpu-*\Scripts\python.exe" | Select-Object -First 1).FullName
+          $NanoDir = (Get-ChildItem ".cache\devdata\storage\models\chatterbox\nano" -Directory | Select-Object -First 1).FullName
+          if (-not $PackPy) { throw "Chatterbox CPU pack Python not found" }
+          if (-not $NanoDir) { throw "Chatterbox Nano checkpoint directory not found" }
+          & .\core\.venv\Scripts\python.exe -m pytest worker\tests\contract `
+            --adapter chatterbox `
+            --worker-python $PackPy `
+            --checkpoint-dir $NanoDir `
+            --checkpoint-id nano `
+            --device cpu `
+            --call-timeout 180 -v
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

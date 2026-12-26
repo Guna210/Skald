@@ -15,6 +15,7 @@ import pytest
 from skald_core import cli
 from skald_core.catalog.schema import _REPO_ROOT
 from skald_core.packs.manager import PackManager
+from skald_core.rpc.server import SkaldError
 from skald_core.schemas import GpuInfo, HardwareInfo
 from skald_core.workers.manager import WorkerLoadInfo, WorkerManager
 
@@ -393,8 +394,20 @@ def test_selftest_all_gpu_empty_catalog_and_filter(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
+    empty_cat_path = tmp_path / "cpu_only.json"
+    _write_synthetic_catalog(empty_cat_path, model_id="cpu-only", has_cuda=False, status="active")
     report_path = tmp_path / "empty_gpu" / "report.json"
-    rc = cli.main(["selftest", "--models", "all-gpu", "--report", str(report_path)])
+    rc = cli.main(
+        [
+            "selftest",
+            "--catalog",
+            str(empty_cat_path),
+            "--models",
+            "all-gpu",
+            "--report",
+            str(report_path),
+        ]
+    )
     out = capsys.readouterr().out
     assert rc == 0
     assert "No GPU models in the catalog yet." in out
@@ -714,3 +727,394 @@ def test_selftest_cli_arg_errors(tmp_path: Path, capsys: pytest.CaptureFixture[s
     )
     assert rc == 1
     assert "Unknown model id" in capsys.readouterr().err
+
+
+def test_selftest_r2_prerequisites(short_tmp: Path) -> None:
+    # R2-1: cuda-only model (cpu: null) on a host with NO detected GPU fails with needs_nvidia_gpu.
+    cat_path = _write_synthetic_catalog(short_tmp / "cuda_only.json", has_cuda=True)
+    raw = json.loads(cat_path.read_text(encoding="utf-8"))
+    raw["models"][0]["hardware"]["cpu"] = None
+    cat_path.write_text(json.dumps(raw), encoding="utf-8")
+
+    thresholds_path, passages_dir, text = _write_synthetic_thresholds_and_passages(short_tmp)
+    report_path = short_tmp / "r2_1" / "report.json"
+
+    with WorkerManager() as wm:
+        report = cli.run_selftest(
+            models=["all-gpu"],
+            catalog_path=cat_path,
+            report_path=report_path,
+            thresholds_path=thresholds_path,
+            passages_dir=passages_dir,
+            storage_dir=short_tmp / "storage",
+            data_dir=short_tmp / "data",
+            worker_manager=wm,
+            transcriber=lambda *_args: text,
+            hardware=_cpu_hw(),
+        )
+    assert report["overall_passed"] is False
+    cp = report["checkpoints"][0]
+    assert cp["passed"] is False
+    assert cp["device"] == "cpu"
+    assert cp["fit_reason"] == "needs_nvidia_gpu"
+    assert any("needs_nvidia_gpu" in r for r in cp["failure_reasons"])
+
+    # R2-2: torch_cuda is derived from torch version directly (hello.torch_cuda ignored).
+    cat2 = _write_synthetic_catalog(short_tmp / "r2_2.json", has_cuda=True)
+
+    def _fake_load(_target: Any) -> WorkerLoadInfo:
+        return WorkerLoadInfo(
+            hello={
+                "adapter": "fake",
+                "adapter_version": "0.1.0",
+                "torch": "2.6.0+cu126",
+                "torch_cuda": "99.9",
+            },
+            load={"ok": True, "load_time_s": 0.1, "peak_vram_mb": 100.0},
+            pid=1,
+        )
+
+    def _fake_synth(_target: Any, *, out_path: Path, **_kwargs: Any) -> dict[str, Any]:
+        import numpy as np
+        import soundfile as sf  # type: ignore[import-untyped]
+
+        sr = 24000
+        dur = len(text) / 15.0
+        t = np.arange(int(sr * dur), dtype=np.float32) / float(sr)
+        sf.write(str(out_path), 0.5 * np.sin(2.0 * np.pi * 440.0 * t), sr, subtype="PCM_16")
+        return {"sample_rate": sr, "duration_s": dur, "rtf": 0.1}
+
+    with (
+        WorkerManager() as wm,
+        patch.object(cli, "ensure_bundled_revision", return_value=short_tmp),
+        patch.object(wm, "load", side_effect=_fake_load),
+        patch.object(wm, "synthesize", side_effect=_fake_synth),
+        patch.object(wm, "unload"),
+    ):
+        r2_2_report = cli.run_selftest(
+            models=["fake"],
+            catalog_path=cat2,
+            report_path=short_tmp / "r2_2" / "report.json",
+            thresholds_path=thresholds_path,
+            passages_dir=passages_dir,
+            storage_dir=short_tmp / "storage",
+            data_dir=short_tmp / "data",
+            worker_manager=wm,
+            transcriber=lambda *_args: text,
+            hardware=_gpu_hw(),
+        )
+    assert r2_2_report["checkpoints"][0]["torch_cuda"] == "12.6"
+
+    # R2-3: failed pack summary-table cell shows 'failed', while details stay under ## Failures.
+    cu_fail_storage, cu_fail_src, cu_fail_data, cu_fail_pm = _make_fake_pack_env(
+        short_tmp / "r2_3",
+        family="torch-cu12-smoke",
+        backend="cu126",
+        check_code=(
+            'import json\nprint(json.dumps({"adapter": "torch-cu12-smoke", '
+            '"torch": "2.14.1+cu126", "cuda": "12.6", "device": "cpu"}))\n'
+        ),
+    )
+    r2_3_path = short_tmp / "r2_3_report" / "report.json"
+    cli.run_selftest(
+        packs=["torch-cu12-smoke"],
+        report_path=r2_3_path,
+        storage_dir=cu_fail_storage,
+        data_dir=cu_fail_data,
+        packs_source_dir=cu_fail_src,
+        pack_manager=cu_fail_pm,
+        hardware=_gpu_hw(),
+    )
+    md = r2_3_path.with_suffix(".md").read_text(encoding="utf-8")
+    summary_line = next(line for line in md.splitlines() if line.startswith("| torch-cu12-smoke |"))
+    assert "| failed | - | FAIL |" in summary_line
+    assert "CUDA is not visible" not in summary_line
+    failures_section = md.split("## Failures", 1)[1]
+    assert "CUDA is not visible" in failures_section
+
+
+def test_selftest_provisional_reporting_and_exit_codes(short_tmp: Path) -> None:
+    from skald_core.verify.intelligibility import load_thresholds
+
+    cat_path = _write_synthetic_catalog(short_tmp / "prov_cat.json")
+    passages_dir = short_tmp / "prov_passages"
+    (passages_dir / "en-us").mkdir(parents=True)
+    text = "Hello provisional self test passage."
+    (passages_dir / "en-us" / "01.txt").write_text(text, encoding="utf-8")
+
+    thresholds = {
+        "schema_version": 1,
+        "whisper_settings": {"device": "cpu", "compute_type": "int8", "temperature": 0.0},
+        "whisper_models": {
+            "small": {
+                "repo": "Systran/faster-whisper-small",
+                "revision": "5" * 40,
+                "license": "MIT",
+            }
+        },
+        "checkpoints": {
+            "fake/v1": {
+                "en-us": {
+                    "voice": "fake_narrator",
+                    "metric": "wer",
+                    "provisional": True,
+                    "max_error_rate": None,
+                    "whisper_size": "small",
+                    "whisper_repo": "Systran/faster-whisper-small",
+                    "whisper_revision": "5" * 40,
+                    "reference_cps": None,
+                    "duration_ratio_min": 0.5,
+                    "duration_ratio_max": 2.0,
+                }
+            }
+        },
+    }
+    thresholds_path = short_tmp / "prov_thresholds.json"
+    thresholds_path.write_text(json.dumps(thresholds), encoding="utf-8")
+    loaded = load_thresholds(thresholds_path)
+    passages = sorted((passages_dir / "en-us").glob("*.txt"))
+
+    report_path = short_tmp / "prov_out" / "report.json"
+    with (
+        patch.object(cli, "load_thresholds", return_value=loaded),
+        patch.object(cli, "load_passages", return_value=passages),
+        patch.object(cli, "ensure_bundled_revision", return_value=short_tmp),
+        patch.object(cli, "probe_hardware", return_value=_cpu_hw()),
+        patch.object(cli, "FasterWhisperTranscriber", return_value=lambda *_a: "different words"),
+    ):
+        rc = cli.main(
+            [
+                "selftest",
+                "--models",
+                "fake",
+                "--catalog",
+                str(cat_path),
+                "--report",
+                str(report_path),
+            ]
+        )
+    assert rc == 0
+    data = json.loads(report_path.read_text(encoding="utf-8"))
+    assert data["overall_passed"] is True
+    assert data["overall_provisional"] is True
+    assert data["checkpoints"][0]["provisional"] is True
+    md = report_path.with_suffix(".md").read_text(encoding="utf-8")
+    assert "| PROVISIONAL |" in md
+    assert "n/a (provisional)" in md
+    assert "**Overall: PROVISIONAL — thresholds pending**" in md
+
+    # QC failure (clipping) on a provisional row still fails with exit code 1.
+    def _clip_synth(_target: Any, *, out_path: Path, **_kwargs: Any) -> dict[str, Any]:
+        import numpy as np
+        import soundfile as sf  # type: ignore[import-untyped]
+
+        sr = 24000
+        sf.write(str(out_path), np.full(sr, 1.0, dtype=np.float32), sr, subtype="PCM_16")
+        return {"sample_rate": sr, "duration_s": 1.0, "rtf": 0.1}
+
+    fail_path = short_tmp / "prov_fail" / "report.json"
+    with (
+        WorkerManager() as wm,
+        patch.object(cli, "ensure_bundled_revision", return_value=short_tmp),
+        patch.object(wm, "synthesize", side_effect=_clip_synth),
+    ):
+        fail_report = cli.run_selftest(
+            models=["fake"],
+            catalog_path=cat_path,
+            report_path=fail_path,
+            thresholds_path=thresholds_path,
+            passages_dir=passages_dir,
+            storage_dir=short_tmp / "storage",
+            data_dir=short_tmp / "data",
+            worker_manager=wm,
+            transcriber=lambda *_a: text,
+            hardware=_cpu_hw(),
+        )
+    assert fail_report["overall_passed"] is False
+    assert fail_report["overall_provisional"] is False
+    fail_md = fail_path.with_suffix(".md").read_text(encoding="utf-8")
+    assert "**Overall: FAIL**" in fail_md
+
+
+def test_selftest_report_includes_worker_error_kind_and_details(tmp_path: Path) -> None:
+    cat_path = tmp_path / "catalog.json"
+    _write_synthetic_catalog(cat_path, model_id="tb-model", has_cuda=False, status="active")
+    thresholds_path, passages_dir, text = _write_synthetic_thresholds_and_passages(
+        tmp_path, checkpoint_key="tb-model/v1"
+    )
+    report_path = tmp_path / "err_report" / "report.json"
+
+    with (
+        WorkerManager() as wm,
+        patch.object(cli, "ensure_bundled_revision", return_value=tmp_path),
+        patch.object(
+            wm,
+            "load",
+            side_effect=SkaldError(
+                "internal",
+                "Internal error",
+                details="Invalid device argument ",
+            ),
+        ),
+    ):
+        report = cli.run_selftest(
+            models=["tb-model"],
+            catalog_path=cat_path,
+            report_path=report_path,
+            thresholds_path=thresholds_path,
+            passages_dir=passages_dir,
+            storage_dir=tmp_path / "storage",
+            data_dir=tmp_path / "data",
+            worker_manager=wm,
+            transcriber=lambda *_a: text,
+            hardware=_cpu_hw(),
+        )
+
+    assert report["overall_passed"] is False
+    reasons = report["checkpoints"][0]["failure_reasons"]
+    assert reasons == ["internal: Invalid device argument"]
+    md = report_path.with_suffix(".md").read_text(encoding="utf-8")
+    summary_line = next(line for line in md.splitlines() if line.startswith("| tb-model/v1 |"))
+    assert "internal: Invalid device argument" in summary_line
+    assert "## Failures" in md
+    failures_section = md.split("## Failures", 1)[1]
+    assert "internal: Invalid device argument" in failures_section
+
+
+def test_selftest_relays_worker_traceback_stderr_capped_at_40_lines(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    import logging
+    import sys
+
+    from skald_core.workers.manager import MAX_EXCEPTION_CONTINUATION_LINES, _WorkerProcess
+
+    assert MAX_EXCEPTION_CONTINUATION_LINES == 40
+    script = (
+        "import sys\n"
+        "sys.stderr.write('2026-12-25 00:00:00,000 ERROR [skald_worker.protocol] "
+        "Unhandled error in worker method worker.load\\n')\n"
+        "sys.stderr.write('Traceback (most recent call last):\\n')\n"
+        "for i in range(46):\n"
+        "    sys.stderr.write(f'  File \"frame_{i}.py\", line {i}, in fn\\n')\n"
+        "sys.stderr.write('RuntimeError: Invalid device argument\\n')\n"
+        "sys.stderr.flush()\n"
+    )
+    with caplog.at_level(logging.WARNING, logger="skald_core.workers.manager"):
+        proc = _WorkerProcess("chatterbox", [sys.executable, "-c", script], {})
+        proc.proc.wait(timeout=5)
+        proc.kill_and_close()
+
+    error_msgs = [r.message for r in caplog.records if r.levelno == logging.ERROR]
+    # ERROR header + Traceback header + 40 continuations (frame_0..frame_39); frame_40+ dropped.
+    assert any("Unhandled error in worker method worker.load" in m for m in error_msgs)
+    assert any("Traceback (most recent call last):" in m for m in error_msgs)
+    assert any('File "frame_0.py"' in m for m in error_msgs)
+    assert any('File "frame_39.py"' in m for m in error_msgs)
+    assert not any('File "frame_40.py"' in m for m in error_msgs)
+    assert not any("RuntimeError: Invalid device argument" in m for m in error_msgs)
+    assert len(error_msgs) == 2 + MAX_EXCEPTION_CONTINUATION_LINES
+
+    # A typical short traceback relays every line including the exception message.
+    caplog.clear()
+    short_script = (
+        "import sys\n"
+        "sys.stderr.write('2026-12-25 00:00:00,000 ERROR [skald_worker.protocol] "
+        "Unhandled error in worker method worker.load\\n')\n"
+        "sys.stderr.write('Traceback (most recent call last):\\n')\n"
+        "sys.stderr.write('  File \"chatterbox.py\", line 400, in load\\n')\n"
+        "sys.stderr.write('    torch.cuda.reset_peak_memory_stats(device)\\n')\n"
+        "sys.stderr.write('RuntimeError: Invalid device argument\\n')\n"
+        "sys.stderr.flush()\n"
+    )
+    with caplog.at_level(logging.WARNING, logger="skald_core.workers.manager"):
+        proc2 = _WorkerProcess("chatterbox", [sys.executable, "-c", short_script], {})
+        proc2.proc.wait(timeout=5)
+        proc2.kill_and_close()
+
+    short_errors = [r.message for r in caplog.records if r.levelno == logging.ERROR]
+    assert any("Traceback (most recent call last):" in m for m in short_errors)
+    assert any('File "chatterbox.py", line 400, in load' in m for m in short_errors)
+    assert any("RuntimeError: Invalid device argument" in m for m in short_errors)
+
+
+def test_selftest_duration_uncalibrated_report_and_chars_per_s(
+    short_tmp: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from skald_core.verify.intelligibility import load_thresholds
+
+    cat_path = _write_synthetic_catalog(short_tmp / "uncal_cat.json")
+    passages_dir = short_tmp / "uncal_passages"
+    (passages_dir / "en-us").mkdir(parents=True)
+    text = "Hello uncalibrated self test passage."
+    (passages_dir / "en-us" / "01.txt").write_text(text, encoding="utf-8")
+
+    thresholds = {
+        "schema_version": 1,
+        "whisper_settings": {"device": "cpu", "compute_type": "int8", "temperature": 0.0},
+        "whisper_models": {
+            "small": {
+                "repo": "Systran/faster-whisper-small",
+                "revision": "5" * 40,
+                "license": "MIT",
+            }
+        },
+        "checkpoints": {
+            "fake/v1": {
+                "en-us": {
+                    "voice": "fake_narrator",
+                    "metric": "wer",
+                    "provisional": False,
+                    "duration_uncalibrated": True,
+                    "max_error_rate": 0.08,
+                    "whisper_size": "small",
+                    "whisper_repo": "Systran/faster-whisper-small",
+                    "whisper_revision": "5" * 40,
+                    "reference_cps": None,
+                    "duration_ratio_min": 0.5,
+                    "duration_ratio_max": 2.0,
+                }
+            }
+        },
+    }
+    thresholds_path = short_tmp / "uncal_thresholds.json"
+    thresholds_path.write_text(json.dumps(thresholds), encoding="utf-8")
+    loaded = load_thresholds(thresholds_path)
+    passages = sorted((passages_dir / "en-us").glob("*.txt"))
+
+    report_path = short_tmp / "uncal_out" / "report.json"
+    with (
+        patch.object(cli, "load_thresholds", return_value=loaded),
+        patch.object(cli, "load_passages", return_value=passages),
+        patch.object(cli, "ensure_bundled_revision", return_value=short_tmp),
+        patch.object(cli, "probe_hardware", return_value=_cpu_hw()),
+        patch.object(cli, "FasterWhisperTranscriber", return_value=lambda *_a: text),
+    ):
+        rc = cli.main(
+            [
+                "selftest",
+                "--models",
+                "fake",
+                "--catalog",
+                str(cat_path),
+                "--report",
+                str(report_path),
+            ]
+        )
+    assert rc == 0
+    stdout = capsys.readouterr().out
+    assert "cps=" in stdout
+
+    data = json.loads(report_path.read_text(encoding="utf-8"))
+    assert data["overall_passed"] is True
+    assert data["overall_provisional"] is False
+    passage_rec = data["checkpoints"][0]["passages"][0]
+    assert passage_rec["duration_uncalibrated"] is True
+    assert passage_rec["chars_per_s"] > 0.0
+    assert passage_rec["qc"]["duration_ratio"] is None
+
+    md = report_path.with_suffix(".md").read_text(encoding="utf-8")
+    assert "| RTF | Chars/s | Duration Ratio |" in md
+    assert "n/a (uncalibrated)" in md
+    assert f"{passage_rec['chars_per_s']:.2f}" in md
+    assert "**Overall: PASS" in md

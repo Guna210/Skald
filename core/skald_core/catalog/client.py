@@ -12,7 +12,12 @@ from pathlib import Path
 from pydantic import ValidationError
 
 from skald_core import __version__, net
-from skald_core.catalog.schema import Catalog, CatalogRevision, parse_semver
+from skald_core.catalog.schema import (
+    Catalog,
+    CatalogRevision,
+    effective_checkpoint_hardware,
+    parse_semver,
+)
 from skald_core.catalog.validate import _REPO_ROOT, load_adapter_versions
 from skald_core.hardware import probe_hardware, rate_model_fit
 from skald_core.jobs.manager import JobContext, JobManager
@@ -235,6 +240,11 @@ def annotate_catalog(
         model_fit = rate_model_fit(model.hardware, resolved_hardware, char_count=char_count)
         annotated_checkpoints: list[AnnotatedCatalogCheckpoint] = []
         for cp in model.checkpoints:
+            cp_fit = rate_model_fit(
+                effective_checkpoint_hardware(model, cp),
+                resolved_hardware,
+                char_count=char_count,
+            )
             rev_states: list[tuple[bool, IncompatibilityReason | None, bool]] = []
             default_state: tuple[bool, IncompatibilityReason | None, bool] | None = None
 
@@ -288,11 +298,13 @@ def annotate_catalog(
                     max_chars=cp.max_chars,
                     default_revision=cp.default_revision,
                     revisions=annotated_revs,
+                    hardware=cp.hardware,
+                    languages=cp.languages,
                     compatible=default_compat,
                     reason=default_reason,
                     installed=cp_installed,
                     update_available=cp_update_available,
-                    fit=model_fit,
+                    fit=cp_fit,
                 )
             )
 

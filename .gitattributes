@@ -2,3 +2,4 @@
 packs/**/locks/*.txt text eol=lf
 core/tests/golden/*.json text eol=lf
 docs/verification/*.md text eol=lf
+worker/skald_worker/_vendor/** -text

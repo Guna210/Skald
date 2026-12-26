@@ -21,7 +21,13 @@ from skald_core.catalog import schema as catalog_schema
 from skald_core.catalog.client import get_catalog, is_safe_id_segment
 from skald_core.catalog.schema import CatalogFile
 from skald_core.jobs.manager import JobCancelled, JobContext, JobManager
-from skald_core.packs.manager import PackManager, parse_lockfile, rmtree
+from skald_core.packs.manager import (
+    PackManager,
+    _file_sha256,
+    parse_lockfile,
+    resolve_worker_wheel,
+    rmtree,
+)
 from skald_core.project.store import MANIFEST_FILENAME, ProjectStore, atomic_write_json
 from skald_core.rpc.server import INVALID_PARAMS, SkaldError
 from skald_core.schemas import (
@@ -445,21 +451,30 @@ def _replace_dir_with_retry(
 def _ensure_pack_if_needed(
     ctx: JobContext,
     model: AnnotatedCatalogModel,
+    cp: AnnotatedCatalogCheckpoint,
     *,
     storage: Path,
     pack_manager: PackManager | None,
+    worker_wheel: Path | None = None,
 ) -> str | None:
     if model.pack is None:
         return None
-    accel = "cu12" if (model.fit is not None and model.fit.tier == "cuda") else "cpu"
+    eff_fit = cp.fit if cp.fit is not None else model.fit
+    accel = "cu12" if (eff_fit is not None and eff_fit.tier == "cuda") else "cpu"
     pm = PackManager(storage_dir=storage) if pack_manager is None else pack_manager
     resolved_lock = pm.resolve_lockfile(model.pack, accel=accel)
     lock_info = parse_lockfile(resolved_lock)
+    resolved_wheel = resolve_worker_wheel() if worker_wheel is None else worker_wheel
+    wheel_sha256 = _file_sha256(resolved_wheel)
     candidate_dir = pm.pack_dir_for(model.pack, lock_info, storage_dir=storage)
     existing_meta = pm.read_pack_metadata(candidate_dir)
-    if existing_meta is not None and existing_meta.lock_sha256 == lock_info.sha256:
+    if (
+        existing_meta is not None
+        and existing_meta.lock_sha256 == lock_info.sha256
+        and existing_meta.worker_wheel_sha256 == wheel_sha256
+    ):
         return str(candidate_dir)
-    res = pm.install_job(ctx, model.pack, accel=accel, worker_wheel=None)
+    res = pm.install_job(ctx, model.pack, accel=accel, worker_wheel=resolved_wheel)
     return str(res["pack_dir"])
 
 
@@ -540,7 +555,9 @@ def _finalize_already_installed(
     pack_manager: PackManager | None,
     progress_message: str,
 ) -> ModelInstallResult:
-    pack_dir_str = _ensure_pack_if_needed(ctx, model, storage=storage, pack_manager=pack_manager)
+    pack_dir_str = _ensure_pack_if_needed(
+        ctx, model, cp, storage=storage, pack_manager=pack_manager
+    )
     raw_files = existing_marker.get("files")
     files_map = (
         dict(raw_files) if isinstance(raw_files, dict) else {f.path: f.sha256 for f in rev.files}
@@ -640,7 +657,7 @@ def install_model(
             )
 
         pack_dir_str = _ensure_pack_if_needed(
-            ctx, model, storage=storage, pack_manager=pack_manager
+            ctx, model, cp, storage=storage, pack_manager=pack_manager
         )
 
         part_dir.mkdir(parents=True, exist_ok=True)

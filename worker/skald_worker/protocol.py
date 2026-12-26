@@ -435,7 +435,11 @@ def _query_peak_vram_mb(device: str | None) -> float | None:
     cuda = getattr(torch_mod, "cuda", None)
     if cuda is None or not cuda.is_available():
         return None
-    return float(cuda.max_memory_allocated(device)) / (1024.0 * 1024.0)
+    try:
+        return float(cuda.max_memory_allocated(device)) / (1024.0 * 1024.0)
+    except RuntimeError as exc:
+        logger.warning("Could not query CUDA peak VRAM for %s: %s", device, exc)
+        return None
 
 
 class WorkerRpcServer:
