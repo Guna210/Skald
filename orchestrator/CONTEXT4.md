@@ -891,3 +891,13 @@ Decision: the owner now
  (1) runs Colab with MODELS = ["chatterbox/multilingual-v3", "chatterbox/turbo"], PACKS = [] (Run all; the notebook re-clones), and pastes the report incl. the Chars/s column;
  (2) dispatches "CPU Model Intelligibility" on branch task/T04.4-chatterbox-adapter and pastes the run link.
 Then: the Orchestrator sends the Builder the reference_cps values (clear duration_uncalibrated) → round 2 with the same Opus Reviewer.
+
+### E-0254 · 2026-12-26 (Asia/Colombo) · T04.4 · GPU-RUN (4th, PASS) + FIX-PROMPT (O-4: reference_cps)
+Context: the owner's 4th Colab T4 run on 84ea225 (2026-12-26T13:01:07Z): Overall PASS (2/2).
+ - multilingual-v3: install 156.32 s, load 22.83 s, RTF 1.14, peak VRAM 3725.7 MiB, QC PASS. WER (max): en-us 0.0000 (0.08), en-gb 0.0125 (0.10), es 0.1538 (0.27), fr 0.1134 (0.18), hi 0.3784 (0.67), it 0.3425 (0.60), pt-br 0.2353 (0.42).
+ - turbo: install 72.95 s, load 27.66 s, RTF 0.57, peak VRAM 3199.4 MiB; en-us 0.0000, en-gb 0.0000.
+ - Chars/s: V3 en-us 16.65, en-gb 16.84, es 16.77, fr 19.32, hi 13.66, it 17.87, pt-br 16.29; Turbo en-us 15.00, en-gb 16.64.
+ - The R1-1 (lazy pkuseg) V3 load path is verified on GPU.
+ - Run-to-run: the WERs are identical to run 3 except fr (0.0928 → 0.1134); the VRAM is identical. GPU variance looks small; thresholds unchanged (E-0249).
+ - Log notes explained to the owner: "pysbd … punctuation fallback" is the T02.6 chunker safety net (expected); "unauthenticated requests to the HF Hub" is the Whisper download without a token (by design, D22).
+Decision: Orchestrator pre-review step O-4 — the Builder records these Chars/s as reference_cps on the 9 V3/Turbo rows and removes duration_uncalibrated; --release then reports only "<3 active models"; the model card notes the 2nd T4 run (84ea225). The owner may delete the Colab runtime. Still pending: the owner's cpu-models.yml dispatch on the branch (R1-4).
