@@ -223,6 +223,7 @@ Skald/
 │  └─ tests/contract/              # the adapter contract suite (V3)
 ├─ selftest/
 │  ├─ selftest.ipynb               # GPU self-test notebook (C3.6)
+│  ├─ bench_qwen3.py               # opt-in Qwen3 throughput bench (T04.9), off by default
 │  ├─ passages/<lang>/             # public-domain test passages
 │  └─ thresholds.json              # intelligibility thresholds (C3.5)
 ├─ app/
@@ -660,6 +661,7 @@ Agents tick `[x]` when a task is done.
 - [ ] T04.6 VoxCPM2 adapter [GPU]
 - [ ] T04.7 Non-commercial model spike: Fish Audio S2 Pro vs Breeze TTS 2 [SPIKE] [STRONG MODEL] [REVIEW]
 - [ ] T04.8 Non-commercial model adapter [GPU]
+- [ ] T04.9 Qwen3 throughput: GPU profile + batched synthesis [GPU]
 
 **Phase 5 — Render pipeline (engine)**
 - [x] T05.1 Voice library: profiles, presets, cloning, previews
@@ -1055,6 +1057,21 @@ Every adapter task: implements `worker/skald_worker/adapters/<name>.py`; creates
 - **Acceptance:** contract + V4 in the owner's GPU self-test; `models.install` refuses without `license.accept`.
 - **Tests:** contract + V4 (GPU).
 
+### T04.9 Qwen3 throughput: GPU profile + batched synthesis [GPU]
+- **Depends on:** T04.5. Must land before T05.4 and T05.5, which use its grouping rule.
+- **Size:** M
+- **Read:** D2, B6, B9, C1.3, C3.5
+- **Do:** Qwen3-TTS renders at RTF ≈ 2.3 on both a T4 and an L4, so its time goes to per-step overhead rather than GPU work. Two stages, with an Orchestrator decision between them.
+  - **Stage A, measure:** check upstream for a newer `qwen-tts`. Add `selftest/bench_qwen3.py`, switched on by `BENCH_QWEN3` in the self-test notebook (off by default). For `0.6b-customvoice` and `1.7b-base` it reports: a `torch.profiler` summary of one chunk; wall time, RTF, characters per second and peak VRAM at batch sizes 1, 4, 8 and 16 through qwen-tts's own list inputs; V4 error rates of the batched audio against the existing thresholds; whether the same item and seed give identical audio alone and in a batch; and two worker processes sharing one GPU.
+  - **Stage B, if batching wins** (some batch size reaches ≥ 1.5× the batch-1 throughput on the T4 with no error rate over its threshold; otherwise the Orchestrator defines Stage B from the report):
+    - B6: optional `worker.synthesize_batch { items: [{ text, language, voice, params, seed, out_path }] }` → `{ results }` in input order. `worker.hello` declares `max_batch` (absent = 1); `worker.load` returns the effective value for the device, from the measured VRAM growth per item and the free VRAM, capped at the best measured size. The base class has a sequential default, so every adapter supports the method. Each file is written atomically; one failing item fails the call and the caller re-runs the items singly.
+    - `qwen3`: the real batched path through qwen-tts's list inputs. `WorkerManager.synthesize_batch` keeps the one-in-flight and cancel rules.
+    - B9 and C1.3: the cache key is unchanged. For a batching adapter the cached audio is one valid rendering that depends on the batch, not one that can be reproduced from the key. `render.rerender` and QC retries always run alone.
+    - Write the grouping rule into T05.4 and T05.5 (same checkpoint, voice spec, style and language, up to `max_batch`, output order unchanged). The planner and executor stay in those tasks.
+  - **Not in this task:** `torch.compile` and CUDA graphs, flash-attn, vLLM, streaming, and any reimplementation of generation (D2).
+- **Acceptance:** Stage A: the owner's bench report from a T4, and the Orchestrator's choice in Appendix 3. Stage B: contract + V4 in the owner's GPU self-test for all five `qwen3` checkpoints with thresholds unchanged; speed and VRAM per batch size recorded in `docs/models/qwen3.md` (`rtf_reference` in the catalog stays the batch-1 figure).
+- **Tests:** unit tests of the bench on CPU. Stage B, in the shared contract suite: a batch of one equals `synthesize` (fake adapter), result order, atomic writes, `max_batch` respected, a raising item fails the call.
+
 ---
 
 ## D8. Phase 5 — Render pipeline (engine)
@@ -1084,7 +1101,7 @@ Every adapter task: implements `worker/skald_worker/adapters/<name>.py`; creates
 - **Tests:** table-driven.
 
 ### T05.4 Render planner and chunk cache
-- **Depends on:** T05.3, T03.3
+- **Depends on:** T05.3, T03.3, T04.9
 - **Size:** S
 - **Read:** B9 (cache key), B4.3, D5
 - **Do:** `render/plan.py`: build the ordered chunk list for included chapters; compute cache keys; mark cached vs to-do; group work by model family to minimize worker swaps (output order unchanged); estimate time per tier; pin models in `models.lock.json` (D5). RPC `render.plan`.
@@ -1626,6 +1643,7 @@ Answers from the Orchestrator (or owner) that clarify or change this spec are re
 | 2026-12-26 | T04.5 | Which error does the Qwen3-TTS adapter return for an unsupported language? | INVALID_PARAMS with kind `unsupported_format`. | Orchestrator |
 | 2026-12-27 | T04.5 | What thresholds and CUDA hardware values are recorded for `qwen3`? | From three self-test runs on `f61e9d8` (T4 float32: 0.6B and 1.7B; L4 bfloat16: 1.7B): `max_error_rate` = `ceil_0.01(max(worst + 0.08, worst × 1.75))`, where worst is the worse of the two runs for 1.7B; `reference_cps` = the measured value (the mean of the two runs for 1.7B). `min_vram_gb` = `ceil_0.5(peak MiB × 1.25 / 1024)` and `rtf_reference` come from the T4, because float32 needs about twice the VRAM of bfloat16. `cuda.min_ram_gb` (8.0 for 0.6B, 12.0 for 1.7B) is a policy figure, labeled as such in `docs/models/qwen3.md`. | Orchestrator |
 | 2026-12-27 | T04.5 | When are a voice's style parameters checked (R1-1)? | At `voices.create`, with INVALID_PARAMS on `style_params`: a checkpoint without the `style` capability accepts none (except `speed` where it has the `speed` capability), and on an installed checkpoint names and values must match the adapter's `params_schema`. The schema is cached with the checkpoint's presets, so the model is loaded only if it isn't cached yet. An uninstalled checkpoint gets the capability check only. | Orchestrator |
+| 2026-12-27 | T04.9 | Is slow Qwen3 rendering handled as its own task? | Yes: T04.9, before T05.4 and T05.5. It measures first (opt-in bench on a T4), then adds batched synthesis if some batch size gives ≥ 1.5× the batch-1 throughput with no error rate over its threshold. Thresholds don't change. Upstream check on this date: `qwen-tts` 0.1.1, our pin, is still the newest release, and the package on upstream's `main` branch is identical to it, so there is nothing to upgrade to. | Orchestrator |
 
 ## Appendix 4 — Claude Code cloud environment
 
