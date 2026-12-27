@@ -736,6 +736,7 @@ def test_cancel_by_kill_leaves_no_partial_wav_and_fresh_worker_works(
     checkpoint_id: str,
     target_device: str | None,
     tmp_path: Path,
+    offline_env: dict[str, str],
 ) -> None:
     if adapter_name != "fake":
         pytest.skip("Cancel hang test uses fake_mode='hang'.")
@@ -768,7 +769,9 @@ def test_cancel_by_kill_leaves_no_partial_wav_and_fresh_worker_works(
     worker_client.assert_all_stdout_valid_jsonrpc()
 
     # Verify a fresh worker starts and synthesizes cleanly after kill.
-    fresh = WorkerClient(adapter_name, worker_python=worker_python, call_timeout=call_timeout)
+    fresh = WorkerClient(
+        adapter_name, worker_python=worker_python, call_timeout=call_timeout, env=offline_env
+    )
     try:
         _, _, fresh_voices = _load_default_checkpoint(
             fresh, checkpoint_id, checkpoint_dir, target_device

@@ -44,7 +44,7 @@ from skald_core.voices import (
     validate_local_audio_file,
     voices_root_dir,
 )
-from skald_core.voices.library import _parse_loudnorm_stats
+from skald_core.voices.library import _check_params_schema, _parse_loudnorm_stats
 from skald_core.workers import WorkerManager
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -761,6 +761,130 @@ def test_checkpoint_capabilities_limit_voices(
         wm.shutdown()
 
 
+@pytest.mark.parametrize("checkpoint_id", ["0.6b-customvoice", "0.6b-base", "1.7b-base"])
+def test_instruct_refused_on_checkpoints_without_style(tmp_path: Path, checkpoint_id: str) -> None:
+    """Qwen3-TTS: `instruct` would save a voice whose every preview and render fails."""
+    data_dir, storage_dir = tmp_path / "userdata", tmp_path / "storage"
+    catalog = (_REPO_ROOT / "catalog" / "catalog.json").read_text(encoding="utf-8")
+    _write_fake_catalog(data_dir).write_text(catalog, encoding="utf-8")
+    _mark_installed(storage_dir, "qwen3", checkpoint_id)
+    spec: dict[str, Any] = {"kind": "preset", "id": "ryan"}
+    if checkpoint_id.endswith("base"):
+        clip = _make_sine_wav(tmp_path / "clip.wav", sample_rate=24000)
+        spec = {"kind": "clone", "reference_wav": str(clip)}
+
+    wm = WorkerManager()
+    lib = VoiceLibrary(
+        worker_manager=wm,
+        data_dir=data_dir,
+        storage_dir=storage_dir,
+        adapter_versions={"qwen3": "0.1.0"},
+    )
+    instruct = {"instruct": "Speak slowly and warmly"}
+    try:
+        for spec_style, style_params in ((None, instruct), (instruct, None)):
+            with pytest.raises(SkaldError) as exc_info:
+                lib.create_voice(
+                    name="Refused",
+                    model_id="qwen3",
+                    checkpoint_id=checkpoint_id,
+                    spec={**spec, "style": spec_style},  # type: ignore[arg-type]
+                    style_params=style_params,
+                    consent=True,
+                )
+            assert exc_info.value.code == INVALID_PARAMS
+            assert exc_info.value.details[0]["loc"] == ["style_params"]
+            assert "'instruct'" in exc_info.value.message
+        assert lib.list_voices().profiles == []
+
+        # 1.7B CustomVoice has "style" (not installed here, so its schema isn't checked).
+        profile = lib.create_voice(
+            name="Styled",
+            model_id="qwen3",
+            checkpoint_id="1.7b-customvoice",
+            spec={"kind": "preset", "id": "ryan"},  # type: ignore[arg-type]
+            style_params=instruct,
+        )
+        assert profile.style_params == instruct
+    finally:
+        wm.shutdown()
+
+
+def test_style_params_checked_against_adapter_schema(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    data_dir, storage_dir = tmp_path / "userdata", tmp_path / "storage"
+    cache_path = _write_fake_catalog(data_dir)
+    payload = json.loads(cache_path.read_text(encoding="utf-8"))
+    template = payload["models"][0]["checkpoints"][0]
+    payload["models"][0]["checkpoints"] = [
+        {**template, "id": "styled", "capabilities": ["presets", "style"]},
+        {**template, "id": "speed", "capabilities": ["presets", "speed"]},
+    ]
+    cache_path.write_text(json.dumps(payload), encoding="utf-8")
+    for checkpoint_id in ("styled", "speed"):
+        _mark_installed(storage_dir, "fake-tts", checkpoint_id)
+
+    wm = WorkerManager()
+    loaded: list[str] = []
+    real_load = wm.load
+
+    def _recording_load(target: Any, **kwargs: Any) -> Any:
+        loaded.append(target.checkpoint_id)
+        return real_load(target, **kwargs)
+
+    monkeypatch.setattr(wm, "load", _recording_load)
+    lib = VoiceLibrary(
+        worker_manager=wm,
+        data_dir=data_dir,
+        storage_dir=storage_dir,
+        adapter_versions={"fake": "0.1.0"},
+    )
+
+    def create(checkpoint_id: str, style_params: dict[str, Any]) -> None:
+        lib.create_voice(
+            name="Voice",
+            model_id="fake-tts",
+            checkpoint_id=checkpoint_id,
+            spec={"kind": "preset", "id": "fake_narrator"},  # type: ignore[arg-type]
+            style_params=style_params,
+        )
+
+    bad: list[tuple[str, dict[str, Any]]] = [
+        ("styled", {"instruct": "Whisper"}),
+        ("styled", {"pitch_shift": 12.5}),
+        ("styled", {"pitch_shift": -13}),
+        ("styled", {"pitch_shift": float("nan")}),
+        ("styled", {"pitch_shift": "high"}),
+        ("styled", {"pitch_shift": True}),
+        ("styled", {"fake_mode": "nope"}),
+        ("speed", {"speed": 9}),
+        ("speed", {"pitch_shift": 1.0}),
+    ]
+    try:
+        create("styled", {})
+        assert loaded == []  # Nothing to check, so no model is loaded.
+        for checkpoint_id, style_params in bad:
+            with pytest.raises(SkaldError) as exc_info:
+                create(checkpoint_id, style_params)
+            assert exc_info.value.code == INVALID_PARAMS, style_params
+            assert exc_info.value.details[0]["loc"] == ["style_params"]
+        create("styled", {"pitch_shift": 12, "fake_mode": "ok"})
+        create("speed", {"speed": 2.0})
+        assert sorted(loaded) == ["speed", "styled"]  # The schema is cached.
+        assert len(lib.list_voices().profiles) == 3
+    finally:
+        wm.shutdown()
+
+
+def test_params_schema_limits_text_length() -> None:
+    schema = {"properties": {"instruct": {"type": "string", "maxLength": 500}}}
+    _check_params_schema(schema, {"instruct": "x" * 500})
+    with pytest.raises(SkaldError) as exc_info:
+        _check_params_schema(schema, {"instruct": "x" * 501})
+    assert exc_info.value.code == INVALID_PARAMS
+
+
 def test_consent_required_for_clone(
     rpc_env: tuple[RpcServer, JobManager, WorkerManager, _RecordingNotifier, Path, Path],
     tmp_path: Path,
@@ -1229,6 +1353,8 @@ def test_preview_cancellation_kills_worker_and_cleans_temp_files(
         },
     )
     vid = create_resp["result"]["id"]
+    wm.unload()  # Checking style_params started a worker; the preview must start its own.
+    assert not wm.active_pids()
 
     prev_resp = _rpc_call(server, 2, "voices.preview", {"voice_id": vid, "language": "en"})
     job_id = prev_resp["result"]["job_id"]

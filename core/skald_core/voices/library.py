@@ -14,7 +14,7 @@ import tempfile
 import threading
 import time
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -484,6 +484,48 @@ class _CheckpointCache:
     presets: list[PresetVoice] | None
     has_clone_reference: bool
     clone_reference: dict[str, Any] | None
+    params_schema: dict[str, Any] | None = None
+
+
+def _check_params_schema(schema: Mapping[str, Any], params: Mapping[str, Any]) -> None:
+    """Raise INVALID_PARAMS for the first of `params` that the adapter's schema doesn't allow."""
+    # shortcut: flat schemas with type/enum/minimum/maximum/maxLength, which is all adapters use
+    # (the worker still validates fully); use jsonschema when an adapter declares more.
+    types: dict[str, tuple[type, ...]] = {
+        "number": (int, float),
+        "integer": (int,),
+        "string": (str,),
+        "boolean": (bool,),
+    }
+    properties = schema.get("properties", {})
+    for name, value in params.items():
+        rule = properties.get(name)
+        if rule is None:
+            allowed = ", ".join(sorted(properties)) or "none"
+            raise _invalid_params(
+                "style_params", f"Unknown style parameter {name!r}.", hint=f"Allowed: {allowed}."
+            )
+        kind = rule.get("type")
+        ok = kind not in types or (
+            isinstance(value, types[kind]) and isinstance(value, bool) == (kind == "boolean")
+        )
+        if ok and "enum" in rule:
+            ok = value in rule["enum"]
+        if ok and "minimum" in rule:
+            ok = value >= rule["minimum"]
+        if ok and "maximum" in rule:
+            ok = value <= rule["maximum"]
+        if ok and "maxLength" in rule:
+            ok = len(value) <= rule["maxLength"]
+        if not ok:
+            limits = ", ".join(
+                f"{key} {rule[key]}"
+                for key in ("type", "enum", "minimum", "maximum", "maxLength")
+                if key in rule
+            )
+            raise _invalid_params(
+                "style_params", f"Invalid value for style parameter {name!r} ({limits})."
+            )
 
 
 def _parse_clone_reference_spec(clone_ref: Any, *, adapter: Any = None) -> tuple[int, float, float]:
@@ -832,10 +874,12 @@ class VoiceLibrary:
                 return None
             clone_ref = raw_clone_ref
 
+        params_schema = data.get("params_schema")
         return _CheckpointCache(
             presets=presets,
             has_clone_reference=has_clone_ref,
             clone_reference=clone_ref,
+            params_schema=params_schema if isinstance(params_schema, dict) else None,
         )
 
     def _write_checkpoint_cache(
@@ -855,6 +899,8 @@ class VoiceLibrary:
             payload["presets"] = [p.model_dump(mode="json") for p in cache.presets]
         if cache.has_clone_reference:
             payload["clone_reference"] = cache.clone_reference
+        if cache.params_schema is not None:
+            payload["params_schema"] = cache.params_schema
         atomic_write_json(cache_path, payload)
 
     def _get_checkpoint_presets(self, item: _InstalledCheckpoint) -> list[PresetVoice]:
@@ -898,6 +944,7 @@ class VoiceLibrary:
         has_clone_ref = True
         if clone_ref is None and cached is not None and cached.has_clone_reference:
             clone_ref = cached.clone_reference
+        params_schema = hello.get("params_schema")
 
         self._write_checkpoint_cache(
             cache_path,
@@ -906,6 +953,7 @@ class VoiceLibrary:
                 presets=presets,
                 has_clone_reference=has_clone_ref,
                 clone_reference=clone_ref,
+                params_schema=params_schema if isinstance(params_schema, dict) else None,
             ),
         )
         return presets
@@ -925,13 +973,47 @@ class VoiceLibrary:
         self._write_checkpoint_cache(
             cache_path,
             item,
-            _CheckpointCache(
-                presets=cached.presets if cached is not None else None,
+            replace(
+                cached or _CheckpointCache(None, True, None),
                 has_clone_reference=True,
                 clone_reference=cached_ref,
             ),
         )
         return sample_rate, min_s, max_s
+
+    def _get_params_schema(self, item: _InstalledCheckpoint) -> dict[str, Any]:
+        cache_path = self._preset_cache_path(item)
+        cached = self._read_checkpoint_cache(cache_path, item)
+        if cached is not None and cached.params_schema is not None:
+            return cached.params_schema
+        schema = dict(self.worker_manager.load(item.target).hello["params_schema"])
+        self._write_checkpoint_cache(
+            cache_path,
+            item,
+            replace(cached or _CheckpointCache(None, False, None), params_schema=schema),
+        )
+        return schema
+
+    def _validate_style_params(
+        self,
+        checkpoint: AnnotatedCatalogCheckpoint,
+        installed: _InstalledCheckpoint | None,
+        params: Mapping[str, Any],
+    ) -> None:
+        """Refuse style params that every preview and render of the voice would fail on."""
+        if not params:
+            return
+        if "style" not in checkpoint.capabilities:
+            for name in params:
+                if name != "speed" or "speed" not in checkpoint.capabilities:
+                    raise _invalid_params(
+                        "style_params",
+                        f"Checkpoint {checkpoint.id} does not support style parameter {name!r}.",
+                        hint="Remove it, or choose a checkpoint that supports it.",
+                    )
+        # Only the adapter knows its parameters, so an uninstalled checkpoint can't be checked yet.
+        if installed is not None:
+            _check_params_schema(self._get_params_schema(installed), params)
 
     def list_voices(self) -> VoiceListResult:
         """Return saved library profiles and preset voices for installed checkpoints."""
@@ -1013,6 +1095,7 @@ class VoiceLibrary:
             )
 
         style_dict = dict(style_params) if style_params is not None else {}
+        merged_style = {**(spec_root.style or {}), **style_dict}  # as the worker merges them
 
         if isinstance(spec_root, CloneVoiceSpec):
             # Step (a): local regular file only (reject URLs and UNC paths before touching disk).
@@ -1031,6 +1114,7 @@ class VoiceLibrary:
                     details={"model_id": model_id, "checkpoint_id": checkpoint_id},
                     hint="Install the model before cloning a voice with it.",
                 )
+            self._validate_style_params(checkpoint, installed, merged_style)
             sample_rate, min_s, max_s = self._get_clone_reference(installed)
 
             # Steps (c)-(f): convert, trim at -50 dBFS, check length,
@@ -1080,6 +1164,7 @@ class VoiceLibrary:
                     raise
                 return profile
 
+        self._validate_style_params(checkpoint, installed, merged_style)
         with self._lock:
             voice_id = self._next_voice_id()
             vdir = self._voices_dir() / voice_id
