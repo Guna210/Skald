@@ -1,12 +1,12 @@
 # Orchestrator state — snapshot
 
-Last updated: 2026-12-23 (Asia/Colombo) · last entry: E-0263
+Last updated: 2026-12-23 (Asia/Colombo) · last entry: E-0264
 Current log file: `CONTEXT4.md` (E-0191 onward). Older: `CONTEXT3.md` (E-0118 … E-0190), `CONTEXT2.md` (E-0058 … E-0117), `CONTEXT.md` (E-0001 … E-0057). Grep the older files for history.
 
 ## Where the project is
 - **Phases 0–3 complete:** T00.1–T00.4 (E-0046), T01.1–T01.6 (E-0096), T02.1–T02.8 (E-0172), T03.1–T03.9 (E-0191). Phase 4: T04.1 (#29), T04.2 (#32), T04.4 (#36, E-0258) merged. Phase 5: T05.1 merged (#31, E-0218). T04.3 merged (#34, E-0229). Phase 6: T06.1 (#30), T06.2 (#33, E-0239) merged.
 - `master` at `7e26baf` (PR #36 merge). Default branch `master`. Merge method: **normal merge** (E-0021) — never tell the owner to squash.
-- Open PRs: #35 T04.5 Qwen3 (head f61e9d8, 15/15 green, contains master): round 1 IN REVIEW (fresh Fable/Sonnet — the Builder is Opus) + owner Colab Run A DONE (0.6B: RTF 2.3–2.4, VRAM 5.1–5.2 GB, E-0259), Run B DONE on an L4 (1.7B bf16: VRAM 4.5 GB, RTF 2.3 — not precision-bound, E-0260); thresholds approved; the T4 run of all 3 1.7B DONE (fp32 VRAM 9.0 GB, RTF 2.3; final values E-0263); waiting for the round-1 verdict → one combined round → threshold + findings round → re-review.
+- Open PRs: #35 T04.5 Qwen3 — round 1 APPROVED code-only (E-0264); GPU self-test DONE (Run A T4, Run B L4, T4 1.7B; E-0259/60/63) → ONE combined Builder round (record the values; R1-1…R1-3; the RTF investigation, report-only) → round 2 with the same non-Opus Reviewer.
 - CI: ci.yml (core/worker/app on windows-latest + ubuntu-latest; en-us Kokoro intelligibility every commit), cpu-models.yml "CPU Model Intelligibility" (weekly Mon 05:00 UTC + dispatch; 7 Kokoro languages), catalog.yml (PRs on catalog/** + weekly), slow.yml (weekly + workflow_dispatch; real CPU smoke-pack install).
 - Releases/tags: `deps-v1` (Pre-release, 8 assets, verified E-0036); `deps-v2` (Pre-release, espeak-ng 1.52.0 ×3, verified E-0195). The next mirror tag is deps-v3. Milestones: none yet (M1 after T05.8).
 - Merged PRs: T00.1 #2 · T00.2 #3 · T00.3 #4 · T00.4 #5 · T01.1 #6 · T01.2 #7 · T02.1 #8 · T01.6 #9 · T01.4 #10 · T03.4 #11 · T01.5 #12 · T01.3 #13 · T02.2 #14 · T03.1 #15 · T03.5 #16 · T03.2 #17 · T02.3 #18 · T02.4 #19 · T02.5 #20 · T02.6 #21 · T03.3 #22 · T02.7 #23 · T03.6 #24 · T02.8 #25 · T03.7 #26 · T03.8 #27 · T03.9 #28 · T04.1 #29 · T06.1 #30 · T04.2 #32 · T05.1 #31 · T04.3 #34 · T06.2 #33 · T04.4 #36.
@@ -89,6 +89,7 @@ None. `core/requirements.lock` (B3) → owned by T09.1 (E-0193).
 - **Next task touching adapters/chatterbox.py (E-0257):** language rejections use kind "unsupported_format" (keep INVALID_PARAMS) (T04.4 R2-1); the model card names GPU runs by commit, not "first/second" (R2-2).
 - **Chatterbox zh follow-up (E-0252):** pin the spacy_pkuseg ontonotes segmenter model in the catalog (GitHub zip → host/format check), pass its local dir to pkuseg, then re-add zh to V3's languages.
 - **T09.4:** the Chatterbox mirror carries MIT + Apache-2.0 parts (WeNet/CosyVoice-derived) → list both (E-0252).
+- **T08.2/T09.5 (E-0264):** install the qwen3 cu12 pack on Windows once (a runner or the laptop) + --check; never done yet.
 - **T08.2 (E-0250):** fill reference_cps for Chatterbox multilingual-v3 / turbo (duration_uncalibrated rows) from the RC GPU run; the release gate rejects uncalibrated rows. Consider tightening the N=1 GPU thresholds (E-0249) with more runs.
 - **T05.4:**
   - split sentences ONCE and cache them; re-pack per checkpoint max_chars (pysbd is about 95% of the cost);

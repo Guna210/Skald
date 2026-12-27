@@ -1009,3 +1009,22 @@ Decision (supersedes E-0260 for the 1.7B rows): the two runs are combined (worst
  - The 0.6B values stay as in E-0260 (T4 run A; reference_cps = Run A's cps; VRAM 6.5).
  - The card records both GPUs (the L4 bf16 VRAM ~4.5 GB as an informational figure).
 The owner may delete the runtime. Next: wait for the T04.5 Reviewer verdict (round 1, started in parallel at E-0258), then ONE combined Builder round: thresholds/VRAM/RTF/cps + the RTF investigation (E-0260) + the findings.
+
+### E-0264 · 2026-12-27 (Asia/Colombo) · T04.5 · VERDICT + FIX-PROMPT (combined round)
+Context: Reviewer (fresh, non-Opus) round 1 on PR #35 @f61e9d8: APPROVED (code only; GPU pending at review time), with 1 Minor + 2 Nits.
+ - Verified:
+   - core 584 / worker 106; the real-weight 0.6B CPU contract offline; the harness block works (a mutation test);
+   - all 55 catalog files match HF (size + SHA/LFS); 108 package licences; checkpoint configs vs capabilities;
+   - the offline env on every launch path; instruct refused on 0.6B; the V4 kinds correct.
+ - The GPU self-test has since COMPLETED (E-0259 Run A, E-0260 Run B on an L4, E-0263 the T4 1.7B run), all QC PASS.
+Findings and decisions:
+ - R1-1 [Minor] voices.create accepts style_params {"instruct": …} on checkpoints without "style" → a saved profile that fails on every preview/render → FIX NOW (small, in shared code): voices.create validates style_params against the checkpoint's capabilities/params (instruct only where "style"), INVALID_PARAMS; plus a test.
+ - R1-2 [Nit] SPEC D9 still says non-bf16 GPUs use float16 → FIX: add "(Qwen3-TTS uses float32; see B6)".
+ - R1-3 [Nit] the cancel test's fresh worker starts without offline_env → FIX: pass env=offline_env; leave UDP/native gaps (documented).
+ - NOTES: max_chars 400 — no truncation or runaway seen (QC pass; plausible cps) → keep; Windows qwen3 pack never installed → carry to T08.2/T09.5 (install the cu12 pack on a Windows runner or the laptop + --check).
+Combined round to the T04.5 Builder:
+ (1) record the thresholds/cps/VRAM/RTF from E-0260 (0.6B) and E-0263 (1.7B);
+ (2) R1-1…R1-3;
+ (3) the RTF investigation (report-only this round): profile to find why RTF ≈ 2.3 regardless of GPU/size/precision; list upstream-sanctioned options with expected effect; NO behaviour change unless trivially safe; the Orchestrator decides follow-up vs this PR;
+ (4) the model card: both GPUs' figures; the "T4 = fp32 worst case" note; RTF > 1 as a known issue (render time).
+Then round 2 → the same Reviewer.
