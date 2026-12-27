@@ -1028,3 +1028,26 @@ Combined round to the T04.5 Builder:
  (3) the RTF investigation (report-only this round): profile to find why RTF ≈ 2.3 regardless of GPU/size/precision; list upstream-sanctioned options with expected effect; NO behaviour change unless trivially safe; the Orchestrator decides follow-up vs this PR;
  (4) the model card: both GPUs' figures; the "T4 = fp32 worst case" note; RTF > 1 as a known issue (render time).
 Then round 2 → the same Reviewer.
+
+### E-0265 · 2026-12-27 (Asia/Colombo) · T04.5 · ANSWER + DECISION + REVIEW-PROMPT (round 2)
+Context: T04.5 round-2 handoff. PR #35 head 2cb705e (2 commits on f61e9d8); mergeable clean; 13/13 success; worker/ and packs/ byte-unchanged since f61e9d8 (verified), so the GPU runs apply. validate --release passes (exit 0). 30 rows provisional:false; VRAM/RTF recorded; R1-1 (style_params validated at create, incl. spec.style), R1-2 and R1-3 fixed.
+Builder decisions — confirmed:
+ (1) min_ram_gb 8.0 (0.6B) / 12.0 (1.7B), both labelled policy;
+ (2) model-level hardware = the smallest checkpoint (6.5 GB/8.0 GB, RTF null);
+ (3) a not-installed checkpoint gets a capability-only check;
+ (4) a schema-cache miss loads the model once in sync voices.create → the same known limit as clone import (E-0215);
+ (5) the two test adjustments.
+ The SHORTCUT (a flat-schema validator; the worker validates fully) is accepted.
+Speed investigation (RTF ≈ 2.3):
+ - CPU profile: token loop 56% (the nested 15-token predictor generate() 41%), 12 Hz decode 44%; our adapter negligible (1.4 ms + 3.8 ms WAV write).
+ - A tiny-width model shows about 8,500 small ops and 65 scalar syncs per frame, so overhead-bound (~20 µs/op inferred).
+ - Upstream reports agree (#89, #132).
+ - Options: (1) batching via the official list inputs (est. 2.3–5.7×; changes per-seed output, so it touches the cache key/protocol/render plan); (2) two workers per GPU (~2×?; VRAM ×2; changes B6); (3) torch.compile of the decoder (PR #191, not released); (4) CUDA graphs (PR #380 / a third-party package that conflicts with D2); (5) FA2 excluded; (6) no streaming in 0.1.1; (7) max_new_tokens only caps runaways; (8) vLLM-Omni a separate stack.
+ - Nothing was changed.
+Decision: merge T04.5 as is (after round 2). NEW TASK (Orchestrator authority, to be added to SPEC Part D via the next SPEC-touching PR): **T04.9 "Qwen3 throughput: GPU profile + batched synthesis"**:
+ - depends on T04.5; it must land before T05.5 (the render executor) settles its call pattern;
+ - step 1 is one Colab run that takes a GPU profile and times batches of 1/4/8;
+ - then decide batching (protocol worker.synthesize_batch, the render-plan grouping, and the cache-key implications of batch make-up on per-seed output, B9) vs the option-2 fallback;
+ - [GPU].
+ Also carried: possible pacing drift in clone mode (upstream PR #362; Base cps 17.9 vs CustomVoice 13.6) → listen at T08.3; changing non_streaming_mode needs a GPU run.
+Round 2 → the same non-Opus Reviewer.
