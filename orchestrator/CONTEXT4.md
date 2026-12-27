@@ -1051,3 +1051,15 @@ Decision: merge T04.5 as is (after round 2). NEW TASK (Orchestrator authority, t
  - [GPU].
  Also carried: possible pacing drift in clone mode (upstream PR #362; Base cps 17.9 vs CustomVoice 13.6) → listen at T08.3; changing non_streaming_mode needs a GPU run.
 Round 2 → the same non-Opus Reviewer.
+
+### E-0266 · 2026-12-27 (Asia/Colombo) · T04.5 · VERDICT
+Context: Reviewer (same non-Opus session) round 2 on PR #35 @2cb705e: APPROVED, with 1 Nit.
+ - core 589 / worker 106 / fake contract 11; validate --release valid; worker/ and packs/ unchanged.
+ - The style_params probe passes on all routes (refusals, 500 vs 501 characters, cache, the Chatterbox ranges, Kokoro).
+ - All 30 limits recomputed with 0 mismatches; VRAM/RTF match.
+ - The Reviewer couldn't see the raw reports (WER rows, cps, 12.67 GB); the Orchestrator logged them verbatim in E-0259/E-0260/E-0263 (owner pastes).
+Findings and decisions:
+ - R2-1 [Nit] {"instruct": ""} is refused on non-style checkpoints, while the adapter would accept empty → CARRY to the UI task exposing style controls (T07.5/T07.6): send only set params (omit unset/empty).
+ - NOTE: the flat-schema validator `shortcut:` is listed in the handoff (it was, under SHORTCUTS) ✓.
+ - NOTE: an uninstalled style checkpoint accepts unchecked values until installed (decided).
+Decision: told the owner to merge PR #35 (normal merge; CI 13/13; GPU self-test passed, E-0259/60/63). After the merge: 3 active models (kokoro, chatterbox, qwen3). Available: T04.6, T04.7, T04.9 (new, to be added to SPEC), T05.2, T05.3, T06.3, T06.4 (glass gated).
