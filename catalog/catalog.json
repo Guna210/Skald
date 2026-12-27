@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "min_app_version": "0.1.0",
-  "updated_at": "2026-12-26",
+  "updated_at": "2026-12-27",
   "models": [
     {
       "id": "kokoro",
@@ -410,8 +410,8 @@
       "hardware": {
         "cpu": null,
         "cuda": {
-          "min_vram_gb": null,
-          "min_ram_gb": null,
+          "min_vram_gb": 6.5,
+          "min_ram_gb": 8.0,
           "rtf_reference": null
         }
       },
@@ -428,9 +428,9 @@
           "hardware": {
             "cpu": null,
             "cuda": {
-              "min_vram_gb": null,
-              "min_ram_gb": null,
-              "rtf_reference": null
+              "min_vram_gb": 6.5,
+              "min_ram_gb": 8.0,
+              "rtf_reference": 2.27
             }
           },
           "default_revision": "r1",
@@ -536,9 +536,9 @@
           "hardware": {
             "cpu": null,
             "cuda": {
-              "min_vram_gb": null,
-              "min_ram_gb": null,
-              "rtf_reference": null
+              "min_vram_gb": 6.5,
+              "min_ram_gb": 8.0,
+              "rtf_reference": 2.42
             }
           },
           "default_revision": "r1",
@@ -645,9 +645,9 @@
           "hardware": {
             "cpu": null,
             "cuda": {
-              "min_vram_gb": null,
-              "min_ram_gb": null,
-              "rtf_reference": null
+              "min_vram_gb": 11.0,
+              "min_ram_gb": 12.0,
+              "rtf_reference": 2.28
             }
           },
           "default_revision": "r1",
@@ -753,9 +753,9 @@
           "hardware": {
             "cpu": null,
             "cuda": {
-              "min_vram_gb": null,
-              "min_ram_gb": null,
-              "rtf_reference": null
+              "min_vram_gb": 11.0,
+              "min_ram_gb": 12.0,
+              "rtf_reference": 2.28
             }
           },
           "default_revision": "r1",
@@ -861,9 +861,9 @@
           "hardware": {
             "cpu": null,
             "cuda": {
-              "min_vram_gb": null,
-              "min_ram_gb": null,
-              "rtf_reference": null
+              "min_vram_gb": 11.5,
+              "min_ram_gb": 12.0,
+              "rtf_reference": 2.35
             }
           },
           "default_revision": "r1",

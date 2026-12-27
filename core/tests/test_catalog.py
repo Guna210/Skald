@@ -178,14 +178,10 @@ def test_committed_catalog_schema_json_has_no_diff(tmp_path: Path) -> None:
     assert regenerated_path.read_text(encoding="utf-8") == committed
 
 
-def test_repo_catalog_json_validates_dev_and_fails_release() -> None:
+def test_repo_catalog_json_validates_dev_and_release() -> None:
     catalog_path = _REPO_ROOT / "catalog" / "catalog.json"
     assert validate_catalog(catalog_path) == []
-
-    # Only Qwen3-TTS blocks a release, until its GPU self-test sets thresholds and VRAM (T04.5).
-    release_errors = validate_catalog(catalog_path, release=True)
-    assert release_errors
-    assert all("qwen3" in err for err in release_errors), release_errors
+    assert validate_catalog(catalog_path, release=True) == []
 
 
 def test_parse_semver() -> None:

@@ -2,7 +2,7 @@
 
 Expressive multilingual text-to-speech from the Qwen team, in five checkpoints: preset speakers, voice cloning and voice design. Runs in its own engine pack (`packs/qwen3`) through the official [`qwen-tts`](https://github.com/QwenLM/Qwen3-TTS) package. **NVIDIA GPU only.**
 
-> **Not yet verified on a GPU.** VRAM, GPU speed and intelligibility are pending the owner's self-test (SPEC C3.6). Nothing below estimates them unless it says "calculated". The rows in `selftest/thresholds.json` are provisional: they record results but have no pass limit yet.
+> **Verified on a Tesla T4 and an NVIDIA L4** (all five checkpoints, six languages; see [Measured speed](#measured-speed-and-hardware-requirements)). **Every checkpoint is slower than real time:** about 2.3 seconds of work per second of audio, so a 10-hour book takes about 23 hours.
 
 ## Licenses and third-party components
 
@@ -64,8 +64,8 @@ Every upstream repo carries its own byte-identical copy of the 0.68 GB speech to
 
 | Skald code | Qwen language | Verification |
 |---|---|---|
-| `en-us`, `en-gb` | English (Qwen has no accent switch) | GPU self-test pending |
-| `es`, `fr`, `it`, `pt-br` | Spanish, French, Italian, Portuguese | GPU self-test pending |
+| `en-us`, `en-gb` | English (Qwen has no accent switch) | GPU self-test |
+| `es`, `fr`, `it`, `pt-br` | Spanish, French, Italian, Portuguese | GPU self-test |
 | `de`, `ja`, `ko`, `ru`, `zh` | German, Japanese, Korean, Russian, Chinese | **Not yet verified:** no self-test passages exist |
 
 Any other language (Hindi, for example) is refused with "Invalid params".
@@ -75,7 +75,7 @@ Any other language (Hindi, for example) is refused with "Invalid params".
 ## Capabilities and parameters
 
 - **Presets (CustomVoice):** `aiden`, `ryan` (native English), `ono_anna` (Japanese), `sohee` (Korean), `serena`, `uncle_fu`, `vivian` (Chinese), `dylan` (Beijing dialect), `eric` (Sichuan dialect). Upstream recommends each speaker's native language for best quality; every speaker can speak every supported language.
-- **Style (1.7B CustomVoice only):** `instruct`, free text such as "Speak slowly and warmly"; default empty, at most 500 characters. `qwen-tts` silently ignores it on 0.6B, so the adapter refuses it there.
+- **Style (1.7B CustomVoice only):** `instruct`, free text such as "Speak slowly and warmly"; default empty, at most 500 characters. `qwen-tts` silently ignores it on 0.6B, so the adapter refuses it there and `voices.create` refuses to save it.
 - **Cloning (Base):** with a transcript, the reference audio and its text are both used; without one, only the speaker embedding (`x_vector_only_mode=True`), which upstream says may reduce cloning quality. References are 24 kHz mono, 5–30 s (Skald's default bounds; upstream advertises 3 s cloning).
 - **Design (VoiceDesign):** a plain-language description produces a sample. Freezing it into a reusable voice is T05.2.
 - **Sampling:** upstream's `generation_config.json` is used unchanged: `do_sample=true`, `temperature=0.9`, `top_k=50`, `top_p=1.0`, `repetition_penalty=1.05`, the same values for the sub-talker, `max_new_tokens=8192`.
@@ -84,20 +84,60 @@ Any other language (Hindi, for example) is refused with "Invalid params".
 
 ## Precision
 
-Upstream's examples and evaluation use **bfloat16**. Skald's `auto` uses bfloat16 where the GPU supports it natively (compute capability 8.0 or newer) and **float32** elsewhere, for example on a T4. It does not use float16, because upstream users report a CUDA crash during sampling with float16 on a Turing GPU, where float32 works ([issue #43](https://github.com/QwenLM/Qwen3-TTS/issues/43)). float32 roughly doubles the memory for the weights: 1.7B is about 8.4 GB (calculated from file sizes, not measured).
+Upstream's examples and evaluation use **bfloat16**. Skald's `auto` uses bfloat16 where the GPU supports it natively (compute capability 8.0 or newer) and **float32** elsewhere, for example on a T4. It does not use float16, because upstream users report a CUDA crash during sampling with float16 on a Turing GPU, where float32 works ([issue #43](https://github.com/QwenLM/Qwen3-TTS/issues/43)). float32 roughly doubles the memory: 1.7B peaked at 8.9 GiB on the T4 (float32) and 4.4 GiB on the L4 (bfloat16).
 
 Attention is always `sdpa`. Upstream recommends FlashAttention 2 to save memory; Skald doesn't install it (SPEC D8).
 
 ## Measured speed and hardware requirements
 
-- **CUDA:** VRAM and speed **pending** the owner's GPU self-test.
+Owner's Google Colab self-test runs on commit `f61e9d8`, `torch 2.14.1+cu126`. Every quality check (QC) passed. Dates are UTC. RTF is seconds of work per second of audio; VRAM is the peak PyTorch reports.
+
+| Run | GPU, dtype | Checkpoint | RTF | Peak VRAM (MiB) |
+|---|---|---|---:|---:|
+| A, 2026-12-26 | Tesla T4, float32 | `0.6b-customvoice` | 2.27 | 5,109.3 |
+| A, 2026-12-26 | Tesla T4, float32 | `0.6b-base` | 2.42 | 5,206.6 |
+| B, 2026-12-27 | NVIDIA L4, bfloat16 | `1.7b-customvoice` | 2.27 | 4,491.2 |
+| B, 2026-12-27 | NVIDIA L4, bfloat16 | `1.7b-voicedesign` | 2.30 | 4,490.0 |
+| B, 2026-12-27 | NVIDIA L4, bfloat16 | `1.7b-base` | 2.27 | 4,543.5 |
+| C, 2026-12-27 | Tesla T4, float32 | `1.7b-customvoice` | 2.28 | 8,968.6 |
+| C, 2026-12-27 | Tesla T4, float32 | `1.7b-voicedesign` | 2.28 | 8,967.2 |
+| C, 2026-12-27 | Tesla T4, float32 | `1.7b-base` | 2.35 | 9,077.4 |
+
+Word error rate (WER) in the same runs:
+
+| Run | Checkpoint | en-us | en-gb | es | fr | it | pt-br |
+|---|---|---:|---:|---:|---:|---:|---:|
+| A | `0.6b-customvoice` | 0.0250 | 0.0250 | 0.0769 | 0.0825 | 0.1918 | 0.1647 |
+| A | `0.6b-base` | 0.0125 | 0.0250 | 0.1648 | 0.0825 | 0.2055 | 0.1529 |
+| B | `1.7b-customvoice` | 0.0500 | 0.0500 | 0.2198 | 0.0619 | 0.1918 | 0.1294 |
+| B | `1.7b-voicedesign` | 0.0125 | 0.0125 | 0.2418 | 0.0825 | 0.1918 | 0.0941 |
+| B | `1.7b-base` | 0.0125 | 0.0000 | 0.0879 | 0.1340 | 0.2466 | 0.1059 |
+| C | `1.7b-customvoice` | 0.0375 | 0.0375 | 0.1319 | 0.1031 | 0.1644 | 0.1059 |
+| C | `1.7b-voicedesign` | 0.0125 | 0.0125 | 0.0769 | 0.0619 | 0.2192 | 0.1059 |
+| C | `1.7b-base` | 0.0125 | 0.0000 | 0.0989 | 0.1237 | 0.2192 | 0.1176 |
+
+The limits in `selftest/thresholds.json` come from the worst run of each checkpoint and language: `max(WER + 0.08, WER × 1.75)`, rounded up to 0.01.
+
+Catalog requirements use the T4's float32 figures, the worst case. The L4's bfloat16 VRAM (about 4.5 GB for 1.7B) is informational only.
+
+| Checkpoint | `min_vram_gb` (peak × 1.25, rounded up to 0.5) | `min_ram_gb` (policy figure, not measured) | `rtf_reference` (T4) |
+|---|---:|---:|---:|
+| `0.6b-customvoice` | 6.5 | 8.0 | 2.27 |
+| `0.6b-base` | 6.5 | 8.0 | 2.42 |
+| `1.7b-customvoice` | 11.0 | 12.0 | 2.28 |
+| `1.7b-voicedesign` | 11.0 | 12.0 | 2.28 |
+| `1.7b-base` | 11.5 | 12.0 | 2.35 |
+
+System RAM use was not measured on a GPU. The 1.7B figure is 12.0 because the T4 machine that ran it had 12.67 GB; the 0.6B figure is the one Skald uses for Chatterbox. The model-level entry carries the smallest checkpoint's 6.5 and 8.0.
+
 - **CPU:** not offered. 0.6B CustomVoice, float32, 4 threads on a cloud Xeon @ 2.60 GHz: real-time factor 6.2–7.0 (more than six times slower than real time), 5.8 GB peak RAM.
 
 ## Known issues
 
 1. **Startup messages:** importing `qwen-tts` prints a flash-attn warning, and its `sox` dependency reports "SoX could not be found!". Neither is needed. Both go to the worker log and are not silenced.
 2. **Memory growth:** an upstream report of VRAM growing over many generations, including on a T4 ([issue #242](https://github.com/QwenLM/Qwen3-TTS/issues/242)), was closed as "not planned". Not checked in Skald yet; the self-test records peak VRAM.
-3. **Runaway generation:** nothing in the adapter shortens upstream's 8,192-token limit (about 11 minutes of audio). Skald's duration check (SPEC C1.4) catches such chunks after they finish.
+3. **Slower than real time:** RTF ≈ 2.3 on both T4 and L4 for every checkpoint — slower than real time (a 10 h book ≈ 23 h); the cause is under investigation.
+4. **Runaway generation:** nothing in the adapter shortens upstream's 8,192-token limit (about 11 minutes of audio). Skald's duration check (SPEC C1.4) catches such chunks after they finish.
 
 ## Offline use
 
