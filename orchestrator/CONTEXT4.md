@@ -993,3 +993,19 @@ IDEA (post-v0.1, not scheduled; no SPEC change now) — "Expressive delivery":
  - a user toggle, plus per-paragraph overrides in Assignments;
  - verification: the Whisper normalizer must ignore tag tokens, V4 passages with tags, and listening at T08.3.
  - Risks: wrong guesses make lines sound odd; cross-model inconsistency.
+
+### E-0263 · 2026-12-27 (Asia/Colombo) · T04.5 · GPU-RUN (T4, 1.7B fp32) + REVIEW-GATE (final 1.7B values)
+Context: the owner's T4 run on f61e9d8 (2026-12-27T07:21:19Z; Tesla T4, 2 cores, 12.67 GB RAM). The owner ran ALL three 1.7B checkpoints (more than asked; more data). Overall PROVISIONAL (3/3); QC PASS.
+ - 1.7b-customvoice: load 27.79 s, RTF 2.28, peak VRAM 8968.6 MiB. WER: en-us 0.0375, en-gb 0.0375, es 0.1319, fr 0.1031, it 0.1644, pt-br 0.1059.
+ - 1.7b-voicedesign: RTF 2.28, VRAM 8967.2. WER: en-us 0.0125, en-gb 0.0125, es 0.0769, fr 0.0619, it 0.2192, pt-br 0.1059.
+ - 1.7b-base: RTF 2.35, VRAM 9077.4. WER: en-us 0.0125, en-gb 0.0000, es 0.0989, fr 0.1237, it 0.2192, pt-br 0.1176.
+ - fp32 on the T4 ≈ 2× the bf16 VRAM on the L4 (about 4.5 GB), as expected; the RTF is the same as on the L4 (it confirms the E-0260 correction: not precision-bound).
+Decision (supersedes E-0260 for the 1.7B rows): the two runs are combined (worst-of-2 → N=1 formula; reference_cps = mean of the 2):
+ - 1.7b-customvoice: en-us 0.13, en-gb 0.13, es 0.39, fr 0.19, it 0.34, pt-br 0.23 (cps 13.62, 13.62, 9.77, 14.00, 12.89, 9.65);
+ - 1.7b-voicedesign: en-us 0.10, en-gb 0.10, es 0.43, fr 0.17, it 0.39, pt-br 0.19 (cps 14.18, 14.18, 11.75, 15.73, 12.98, 10.73);
+ - 1.7b-base: en-us 0.10, en-gb 0.08, es 0.18, fr 0.24, it 0.44, pt-br 0.21 (cps 17.86, 17.36, 15.68, 18.26, 16.13, 14.85).
+ - VRAM (the T4 fp32 worst case): min_vram_gb 1.7b-customvoice 11.0, 1.7b-voicedesign 11.0, 1.7b-base 11.5.
+ - rtf_reference (T4): 2.28 / 2.28 / 2.35.
+ - The 0.6B values stay as in E-0260 (T4 run A; reference_cps = Run A's cps; VRAM 6.5).
+ - The card records both GPUs (the L4 bf16 VRAM ~4.5 GB as an informational figure).
+The owner may delete the runtime. Next: wait for the T04.5 Reviewer verdict (round 1, started in parallel at E-0258), then ONE combined Builder round: thresholds/VRAM/RTF/cps + the RTF investigation (E-0260) + the findings.
