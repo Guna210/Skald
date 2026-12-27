@@ -978,3 +978,18 @@ Decisions:
 ### E-0261 · 2026-12-27 (Asia/Colombo) · T04.5 · OWNER-ACTION (short T4 run)
 Context: the owner chose (a): one short Colab run on a **T4** with MODELS = ["qwen3/1.7b-base"] (BRANCH task/T04.5-qwen3-adapter, PACKS []) to measure fp32 VRAM + RTF for the 1.7B on a non-bf16 GPU. The same value applies to all three 1.7B checkpoints (same architecture).
 Next: that report sets the 1.7B min_vram_gb (ceil_0.5(peak × 1.25 / 1024)) and the T4 rtf_reference. Then one combined Builder round (thresholds + VRAM/RTF + the performance investigation + the Reviewer's findings once the T04.5 verdict arrives).
+
+### E-0262 · 2026-12-27 (Asia/Colombo) · — · NOTE (post-v0.1 idea, owner request)
+Context: the owner asked whether Skald uses expressive tags ([sigh], [chuckle], [whisper]) for immersion. Answer given: not yet.
+ - Chatterbox Turbo understands inline paralinguistic tags (text passes through unchanged, but nothing inserts them);
+ - Qwen3 1.7B CustomVoice has a natural-language `instruct`, which Skald exposes only per VOICE, not per sentence; whether Qwen supports inline tags is unverified;
+ - Chatterbox MTL `exaggeration` is per voice;
+ - Skald detects dialogue vs narration only, not delivery.
+Owner: "add it to your notes as a later idea."
+IDEA (post-v0.1, not scheduled; no SPEC change now) — "Expressive delivery":
+ - detect delivery cues in the text (speech verbs such as whispered/sighed/laughed/shouted, italics, exclamations);
+ - map them per model: Chatterbox Turbo inline tags; a Qwen per-chunk instruct (and inline tags if upstream supports them); none for Kokoro; adapters declare an "expressive" capability with their supported cues;
+ - per-chunk style in the render plan + the cache key (B9);
+ - a user toggle, plus per-paragraph overrides in Assignments;
+ - verification: the Whisper normalizer must ignore tag tokens, V4 passages with tags, and listening at T08.3.
+ - Risks: wrong guesses make lines sound odd; cross-model inconsistency.

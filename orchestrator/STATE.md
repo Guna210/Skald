@@ -1,6 +1,6 @@
 # Orchestrator state — snapshot
 
-Last updated: 2026-12-23 (Asia/Colombo) · last entry: E-0261
+Last updated: 2026-12-23 (Asia/Colombo) · last entry: E-0262
 Current log file: `CONTEXT4.md` (E-0191 onward). Older: `CONTEXT3.md` (E-0118 … E-0190), `CONTEXT2.md` (E-0058 … E-0117), `CONTEXT.md` (E-0001 … E-0057). Grep the older files for history.
 
 ## Where the project is
@@ -140,6 +140,9 @@ None. `core/requirements.lock` (B3) → owned by T09.1 (E-0193).
   - slow.yml's .cache/uv step is ineffective (E-0117);
   - make_epubs.py's unused alias (E-0063);
   - fetch_deps.py's redundant except classes (E-0031).
+
+## Ideas for after v0.1 (owner-approved, not scheduled)
+- **Expressive delivery (E-0262):** detect delivery cues (whispered/sighed/laughed, italics, exclamations) and map them per model — Chatterbox Turbo inline tags ([sigh], [chuckle]…), a Qwen per-chunk instruct; adapters declare an "expressive" capability; per-chunk style in the render plan + cache key; a user toggle/overrides; Whisper normalizer ignores tags; T08.3 listening.
 
 ## Recommended next step
 Wait for the T04.4 / T04.5 handoffs (E-0240). Next on request: T05.2, T05.3, T06.3, T04.6, T04.7, T06.4 (glass gated).
