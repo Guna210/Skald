@@ -1,20 +1,19 @@
 # Orchestrator state — snapshot
 
-Last updated: 2026-12-27 (Asia/Colombo) · last entry: E-0267
+Last updated: 2026-12-27 (Asia/Colombo) · last entry: E-0268
 Current log file: `CONTEXT5.md` (E-0267 onward). Older: `CONTEXT4.md` (E-0191 … E-0266), `CONTEXT3.md` (E-0118 … E-0190), `CONTEXT2.md` (E-0058 … E-0117), `CONTEXT.md` (E-0001 … E-0057). Grep the older files for history.
 
 ## Where the project is
 - **Done:** Phases 0–3 (T00.1–T03.9). Phase 4: T04.1 Kokoro, T04.2 intelligibility, T04.3 selftest + notebook, T04.4 Chatterbox, T04.5 Qwen3. Phase 5: T05.1 voice library. Phase 6: T06.1 scaffold, T06.2 core process manager.
 - `master` at `7879e68` (PR #35 merge). Default branch `master`. Merge method: **normal merge** (E-0021) — never tell the owner to squash.
-- Open PRs: none. Nothing in progress.
+- Open PRs: none yet. **In progress (prompts given, E-0268): T04.9** Qwen3 throughput (task/T04.9-qwen3-throughput; Stage A bench → STOP for the Orchestrator's batching-vs-two-workers decision → Stage B) and **T04.6** VoxCPM2 (task/T04.6-voxcpm2-adapter). The second to merge gets a rebase-only prompt.
 - **Catalog: 3 active models** — kokoro (bundled, CPU), chatterbox (multilingual-v3 + turbo on GPU, nano on CPU), qwen3 (5 checkpoints, CUDA only). `validate --release` passes.
 - CI: ci.yml (core/worker/app on windows-latest + ubuntu-latest; en-us Kokoro intelligibility every commit), cpu-models.yml "CPU Model Intelligibility" (weekly Mon 05:00 UTC + dispatch; Kokoro 7 languages + Chatterbox Nano contract/selftest), catalog.yml, slow.yml, espeak-ng-assets.yml (dispatch + PR on its own paths).
 - Releases/tags: `deps-v1` (8 assets, E-0036); `deps-v2` (espeak-ng 1.52.0 ×3, E-0195). The next mirror tag is deps-v3. Milestones: none yet (M1 after T05.8).
 - Merged PRs: T00.1 #2 · T00.2 #3 · T00.3 #4 · T00.4 #5 · T01.1 #6 · T01.2 #7 · T02.1 #8 · T01.6 #9 · T01.4 #10 · T03.4 #11 · T01.5 #12 · T01.3 #13 · T02.2 #14 · T03.1 #15 · T03.5 #16 · T03.2 #17 · T02.3 #18 · T02.4 #19 · T02.5 #20 · T02.6 #21 · T03.3 #22 · T02.7 #23 · T03.6 #24 · T02.8 #25 · T03.7 #26 · T03.8 #27 · T03.9 #28 · T04.1 #29 · T06.1 #30 · T05.1 #31 · T04.2 #32 · T06.2 #33 · T04.3 #34 · T04.5 #35 · T04.4 #36.
 
 ## Available, not started (prompt only when the owner asks; E-0057)
-- **T04.9 (NEW, E-0265)** Qwen3 throughput: a GPU profile + batched synthesis [GPU]; deps T04.5; must land BEFORE T05.5. Add it to SPEC Part D in its own PR (or the next SPEC-touching one).
-- **T04.6** VoxCPM2 [GPU] · **T04.7** non-commercial spike [SPIKE][STRONG MODEL][REVIEW] (the owner reads the licence) · **T05.2** voice design · **T05.3** voice assignments · **T06.3** typed RPC bridge · **T06.4** UI foundation (gated on Liquid Glass, see below).
+- **T04.7** non-commercial spike [SPIKE][STRONG MODEL][REVIEW] (the owner reads the licence) · **T05.2** voice design · **T05.3** voice assignments · **T06.3** typed RPC bridge · **T06.4** UI foundation (gated on Liquid Glass, see below).
 - Next unlocks: T04.8 ← T04.7; T05.4 ← T05.3; T06.5 ← T06.4; T06.6 ← T06.3; T07.1/T07.2/T07.10 ← T06.3 + T06.4; T08.2 ← T04.4–T04.6 + T04.8.
 
 ## Waiting on the owner
@@ -67,4 +66,4 @@ None. `core/requirements.lock` (B3) → owned by T09.1 (E-0193).
 - **Expressive delivery (E-0262):** detect delivery cues (whispered/sighed/laughed, italics, exclamations) and map them per model (Chatterbox Turbo inline tags, a Qwen per-chunk instruct); an adapter "expressive" capability; per-chunk style in the render plan + cache key; a user toggle/overrides; the Whisper normalizer ignores tags; T08.3 listening.
 
 ## Recommended next step
-Owner picks. Suggest **T04.9** (Qwen speed; one Colab run first) since it must precede T05.5, with **T05.3** or **T06.3** in parallel (no owner steps). Prompts only on request (E-0057).
+Wait for the T04.9 Stage-A question (bench numbers; the owner runs the bench on a Colab T4) and the T04.6 handoff (then the GPU self-test). The pre-approved Stage-B design is in E-0268. More parallel work available: T05.3, T06.3 (prompts only on request, E-0057).
