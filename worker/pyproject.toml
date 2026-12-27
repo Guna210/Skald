@@ -49,7 +49,17 @@ files = ["skald_worker"]
 exclude = ["^skald_worker/_vendor/"]
 
 [[tool.mypy.overrides]]
-module = ["soundfile", "onnxruntime", "misaki", "misaki.*", "spacy", "spacy.*", "torch", "torch.*"]
+module = [
+  "soundfile",
+  "onnxruntime",
+  "misaki",
+  "misaki.*",
+  "spacy",
+  "spacy.*",
+  "torch",
+  "torch.*",
+  "qwen_tts",
+]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]

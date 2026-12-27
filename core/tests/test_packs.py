@@ -772,6 +772,8 @@ def test_step4_check_and_python_version_probe_strip_python_and_uv_env(
     assert stripped == {
         "HTTPS_PROXY": "http://127.0.0.1:8111",
         "SSL_CERT_FILE": "/tmp/test-ca.pem",
+        "HF_HUB_OFFLINE": "1",
+        "TRANSFORMERS_OFFLINE": "1",
     }
 
     env_dump_path = short_tmp / "check_env.json"
@@ -812,6 +814,7 @@ def test_step4_check_and_python_version_probe_strip_python_and_uv_env(
         assert not [k for k in seen_env if k.upper().startswith(("PYTHON", "UV_"))]
         assert seen_env["HTTPS_PROXY"] == "http://127.0.0.1:8111"
         assert seen_env["SSL_CERT_FILE"] == "/tmp/test-ca.pem"
+        assert seen_env["HF_HUB_OFFLINE"] == seen_env["TRANSFORMERS_OFFLINE"] == "1"
 
 
 def test_per_pack_lock_blocks_concurrent_same_pack_and_allows_different_packs(

@@ -28,6 +28,7 @@ from skald_core.jobs.manager import (
     _kill_process_tree,
 )
 from skald_core.packs.manager import (
+    OFFLINE_ENV,
     PackManager,
     _current_pack_os,
     _pack_python_path,
@@ -184,9 +185,10 @@ def resolve_worker_command(
 
     is_frozen = bool(getattr(sys, "frozen", False)) if frozen is None else frozen
     exe = sys.executable if executable is None else executable
+    env = {**os.environ, **OFFLINE_ENV}
     if is_frozen:
-        return ([exe, "--worker", target.adapter], dict(os.environ))
-    return ([exe, "-m", "skald_worker", "--adapter", target.adapter], dict(os.environ))
+        return ([exe, "--worker", target.adapter], env)
+    return ([exe, "-m", "skald_worker", "--adapter", target.adapter], env)
 
 
 def _cleanup_tmp_wavs(out_path: Path | None) -> None:

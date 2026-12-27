@@ -5,12 +5,16 @@ from __future__ import annotations
 import json
 import time
 from pathlib import Path
+from typing import Any
 
 import pytest
 from pydantic import ValidationError
 
 from skald_core.catalog.schema import _REPO_ROOT, Catalog
 from skald_core.verify.intelligibility import (
+    REFERENCE_CLIPS_DIR,
+    CloneVoice,
+    DesignVoice,
     FasterWhisperTranscriber,
     ThresholdsFile,
     compute_cer,
@@ -374,6 +378,97 @@ def test_provisional_threshold_validation_and_qc(tmp_path: Path) -> None:
         )
         assert res_clip.passed is False
         assert any("clipping" in r for r in res_clip.qc.reasons)
+
+
+@pytest.mark.parametrize(
+    ("raw_voice", "label", "method", "sent"),
+    [
+        ("fake_narrator", "fake_narrator", "synthesize", {"kind": "preset", "id": "fake_narrator"}),
+        (
+            {"kind": "clone", "clip": "cb_fr_female"},
+            "clone:cb_fr_female",
+            "synthesize",
+            {
+                "kind": "clone",
+                "reference_wav": str(REFERENCE_CLIPS_DIR / "cb_fr_female.wav"),
+                "reference_text": (
+                    "La lumière du matin glissait doucement sur les toits anciens, "
+                    "tandis qu'une brise fraîche traversait les arbres du jardin tranquille."
+                ),
+            },
+        ),
+        ({"kind": "design", "description": "Calm."}, "design", "design_sample", "Calm."),
+    ],
+)
+def test_threshold_voice_kinds_reach_the_worker(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    raw_voice: Any,
+    label: str,
+    method: str,
+    sent: Any,
+) -> None:
+    raw = json.loads(_THRESHOLDS_PATH.read_text(encoding="utf-8"))
+    raw["checkpoints"]["kokoro/v1.0"]["en-us"]["voice"] = raw_voice
+    voice = ThresholdsFile.model_validate(raw).checkpoints["kokoro/v1.0"]["en-us"].voice
+    passage = tmp_path / "passage.txt"
+    passage.write_text("Hello there, listener.", encoding="utf-8")
+
+    calls: list[tuple[str, Any]] = []
+    with WorkerManager() as wm:
+        real_call = wm._run_with_worker
+
+        def spy(target: WorkerTarget, rpc: str, params: dict[str, Any], **kwargs: Any) -> Any:
+            calls.append((rpc, params["voice" if "voice" in params else "description"]))
+            return real_call(target, rpc, params, **kwargs)
+
+        monkeypatch.setattr(wm, "_run_with_worker", spy)
+        res = evaluate_passage(
+            wm,
+            _fake_target(),
+            passage_path=passage,
+            language="en-us",
+            voice=voice,
+            whisper_size="small",
+            whisper_repo="Systran/faster-whisper-small",
+            whisper_revision="5" * 40,
+            transcriber=lambda *_a: "Hello there, listener.",
+        )
+    assert calls == [(f"worker.{method}", sent)]
+    assert res.passed is True, res.failure_reasons
+    assert res.voice == label
+
+
+def test_threshold_voice_validation() -> None:
+    raw = json.loads(_THRESHOLDS_PATH.read_text(encoding="utf-8"))
+    for bad in ("", {"kind": "clone"}, {"kind": "design", "description": ""}, {"kind": "preset"}):
+        raw["checkpoints"]["kokoro/v1.0"]["en-us"]["voice"] = bad
+        with pytest.raises(ValidationError):
+            ThresholdsFile.model_validate(raw)
+    with pytest.raises(ValueError, match="no_such_clip"):
+        CloneVoice(kind="clone", clip="no_such_clip").spec()
+
+
+def test_threshold_voices_match_checkpoint_capabilities() -> None:
+    """Every row's voice kind is one its checkpoint supports, and its clip exists."""
+    catalog = Catalog.model_validate_json(_CATALOG_PATH.read_text(encoding="utf-8"))
+    capabilities = {
+        f"{m.id}/{cp.id}": cp.capabilities or m.capabilities
+        for m in catalog.models
+        for cp in m.checkpoints
+    }
+    checkpoints = load_thresholds(_THRESHOLDS_PATH).checkpoints
+    assert set(checkpoints) == set(capabilities)
+    for key, rows in checkpoints.items():
+        for language, row in rows.items():
+            if isinstance(row.voice, CloneVoice):
+                assert "clone" in capabilities[key]
+                assert Path(row.voice.spec()["reference_wav"]).is_file()
+                assert row.voice.clip.startswith(f"cb_{language.replace('-', '_')}_")
+            elif isinstance(row.voice, DesignVoice):
+                assert "design" in capabilities[key]
+            else:
+                assert "presets" in capabilities[key]
 
 
 def test_duration_uncalibrated_validation_and_eval(tmp_path: Path) -> None:

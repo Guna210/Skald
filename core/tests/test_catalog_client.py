@@ -479,6 +479,22 @@ def test_corrupt_cache_logs_warning_and_falls_back_to_bundled(
     assert any("falling back to bundled catalog" in rec.message for rec in caplog.records)
 
 
+def test_checkpoint_capabilities_default_to_the_model(tmp_path: Path) -> None:
+    model = _make_model(checkpoints=[_make_checkpoint("all"), _make_checkpoint("one")])
+    model["capabilities"] = ["presets", "clone"]
+    model["checkpoints"][1]["capabilities"] = ["clone"]
+    view = annotate_catalog(
+        Catalog.model_validate(_make_catalog([model])),
+        source="cache",
+        adapter_versions={"kokoro": "1.0.0"},
+        models_root=tmp_path,
+    )
+    assert [cp.capabilities for cp in view.models[0].checkpoints] == [
+        ["presets", "clone"],
+        ["clone"],
+    ]
+
+
 def test_compatibility_and_update_matrix(tmp_path: Path) -> None:
     models_root = tmp_path / "models"
 

@@ -14,7 +14,7 @@ import unicodedata
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 import numpy as np
 import numpy.typing as npt
@@ -39,6 +39,8 @@ CER_LANGUAGES: frozenset[str] = frozenset({"zh", "ja", "ko"})
 DEFAULT_THRESHOLDS_PATH = _REPO_ROOT / "selftest" / "thresholds.json"
 DEFAULT_PASSAGES_DIR = _REPO_ROOT / "selftest" / "passages"
 DEFAULT_BASE_SEED = 1001
+# Kokoro-rendered by scripts/make_chatterbox_starters.py; PROVENANCE.json has the transcripts.
+REFERENCE_CLIPS_DIR = _REPO_ROOT / "worker" / "skald_worker" / "assets" / "chatterbox"
 
 INTRA_PARAGRAPH_PAUSE_S = 0.25
 INTER_PARAGRAPH_PAUSE_S = 0.60
@@ -139,12 +141,49 @@ class WhisperModelSpec(BaseModel):
         return value
 
 
+class CloneVoice(BaseModel):
+    """Clone test voice: a clip id from `REFERENCE_CLIPS_DIR/PROVENANCE.json`."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["clone"]
+    clip: str = Field(min_length=1)
+
+    def spec(self) -> dict[str, str]:
+        """Return the worker's clone voice spec for this clip and its transcript."""
+        provenance = json.loads(
+            (REFERENCE_CLIPS_DIR / "PROVENANCE.json").read_text(encoding="utf-8")
+        )
+        entry = next((v for v in provenance["voices"] if v["id"] == self.clip), None)
+        if entry is None:
+            raise ValueError(f"Unknown reference clip {self.clip!r} in {REFERENCE_CLIPS_DIR}")
+        return {
+            "kind": "clone",
+            "reference_wav": str(REFERENCE_CLIPS_DIR / entry["file"]),
+            "reference_text": entry["text"],
+        }
+
+
+class DesignVoice(BaseModel):
+    """Design test voice: a fixed description passed to `worker.design_sample`."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["design"]
+    description: str = Field(min_length=1)
+
+
+# A plain string is a preset voice id.
+PresetId = Annotated[str, Field(min_length=1)]
+ThresholdVoice = PresetId | Annotated[CloneVoice | DesignVoice, Field(discriminator="kind")]
+
+
 class LanguageThreshold(BaseModel):
     """Expected intelligibility and pacing threshold for one checkpoint/language pair."""
 
     model_config = ConfigDict(extra="forbid")
 
-    voice: str = Field(min_length=1)
+    voice: ThresholdVoice
     metric: MetricName
     provisional: bool = False
     duration_uncalibrated: bool = False
@@ -369,7 +408,7 @@ def evaluate_passage(
     *,
     passage_path: Path,
     language: str,
-    voice: str,
+    voice: ThresholdVoice,
     whisper_size: str,
     whisper_repo: str,
     whisper_revision: str,
@@ -389,6 +428,16 @@ def evaluate_passage(
     reference_text = passage_path.read_text(encoding="utf-8").strip()
     paragraphs = _split_paragraphs_and_chunk(reference_text, language=language, max_chars=max_chars)
 
+    voice_spec: dict[str, str] = {}
+    if isinstance(voice, str):
+        voice_label = voice
+        voice_spec = {"kind": "preset", "id": voice}
+    elif isinstance(voice, CloneVoice):
+        voice_label = f"clone:{voice.clip}"
+        voice_spec = voice.spec()
+    else:
+        voice_label = "design"
+
     chunk_waves: list[npt.NDArray[np.float32]] = []
     chunk_is_new_para: list[bool] = []
     chunk_failures: list[str] = []
@@ -407,15 +456,25 @@ def evaluate_passage(
                 chunk_counter += 1
                 chunk_seed = _derive_chunk_seed(seed, chunk_id)
                 t0 = time.monotonic()
-                synth_res = manager.synthesize(
-                    target,
-                    text=chunk_text,
-                    language=language,
-                    voice={"kind": "preset", "id": voice},
-                    params=params,
-                    seed=chunk_seed,
-                    out_path=chunk_wav,
-                )
+                if isinstance(voice, DesignVoice):
+                    synth_res = manager.design_sample(
+                        target,
+                        description=voice.description,
+                        sample_text=chunk_text,
+                        language=language,
+                        seed=chunk_seed,
+                        out_path=chunk_wav,
+                    )
+                else:
+                    synth_res = manager.synthesize(
+                        target,
+                        text=chunk_text,
+                        language=language,
+                        voice=voice_spec,
+                        params=params,
+                        seed=chunk_seed,
+                        out_path=chunk_wav,
+                    )
                 synth_wall_s += time.monotonic() - t0
                 raw_vram = synth_res.get("peak_vram_mb")
                 if isinstance(raw_vram, (int, float)) and not isinstance(raw_vram, bool):
@@ -510,7 +569,7 @@ def evaluate_passage(
         checkpoint_key=checkpoint_key,
         language=language,
         passage_name=passage_path.name,
-        voice=voice,
+        voice=voice_label,
         seed=seed,
         whisper_size=whisper_size,
         whisper_revision=whisper_revision,

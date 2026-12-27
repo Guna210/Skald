@@ -14,6 +14,21 @@
           "title": "Max Chars",
           "type": "integer"
         },
+        "capabilities": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Capabilities"
+        },
         "default_revision": {
           "minLength": 1,
           "title": "Default Revision",

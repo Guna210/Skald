@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import queue
 import subprocess
 import sys
@@ -12,6 +13,22 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+
+# Fails and reports every connection attempt inside the worker process.
+_BLOCK_NETWORK_SITECUSTOMIZE = """\
+import socket
+import sys
+
+
+def _blocked(*args, **kwargs):
+    print("CONTRACT-NETWORK-ATTEMPT", args, file=sys.stderr, flush=True)
+    raise OSError("Network is blocked in the contract suite.")
+
+
+socket.socket.connect = _blocked
+socket.socket.connect_ex = _blocked
+socket.getaddrinfo = _blocked
+"""
 
 
 def pytest_addoption(parser: pytest.Parser) -> None:
@@ -85,6 +102,7 @@ class WorkerClient:
         *,
         worker_python: str = sys.executable,
         call_timeout: float = 20.0,
+        env: dict[str, str] | None = None,
     ) -> None:
         self.adapter = adapter
         self.worker_python = worker_python
@@ -94,6 +112,7 @@ class WorkerClient:
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
+            env=env,
         )
         assert self.proc.stdin is not None
         assert self.proc.stdout is not None
@@ -285,17 +304,40 @@ def target_device(pytestconfig: pytest.Config) -> str | None:
 
 
 @pytest.fixture
+def offline_env(tmp_path: Path) -> dict[str, str]:
+    """Worker environment with sockets blocked, an empty home and the app's offline variables."""
+    home = tmp_path / "empty_home"
+    home.mkdir()
+    site = tmp_path / "block_network"
+    site.mkdir()
+    (site / "sitecustomize.py").write_text(_BLOCK_NETWORK_SITECUSTOMIZE, encoding="utf-8")
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("HF_", "XDG_"))}
+    python_path = [str(site), *filter(None, [env.get("PYTHONPATH")])]
+    return {
+        **env,
+        "HOME": str(home),
+        "USERPROFILE": str(home),
+        "PYTHONPATH": os.pathsep.join(python_path),
+        "HF_HUB_OFFLINE": "1",
+        "TRANSFORMERS_OFFLINE": "1",
+    }
+
+
+@pytest.fixture
 def worker_client(
     adapter_name: str,
     worker_python: str,
     call_timeout: float,
+    offline_env: dict[str, str],
 ) -> Iterator[WorkerClient]:
     client = WorkerClient(
         adapter_name,
         worker_python=worker_python,
         call_timeout=call_timeout,
+        env=offline_env,
     )
     try:
         yield client
     finally:
         client.close()
+    assert "CONTRACT-NETWORK-ATTEMPT" not in client.stderr_text(), client.stderr_text()

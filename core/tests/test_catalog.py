@@ -151,6 +151,12 @@ def _make_catalog(models: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
+def _undeclared_checkpoint_capability() -> dict[str, Any]:
+    model = _make_model("m0")
+    model["checkpoints"][0]["capabilities"] = ["presets", "clone"]
+    return _make_catalog([model])
+
+
 def _write_adapters(tmp_path: Path, versions: dict[str, str]) -> Path:
     adapters_file = tmp_path / "adapters" / "__init__.py"
     adapters_file.parent.mkdir(parents=True, exist_ok=True)
@@ -172,12 +178,10 @@ def test_committed_catalog_schema_json_has_no_diff(tmp_path: Path) -> None:
     assert regenerated_path.read_text(encoding="utf-8") == committed
 
 
-def test_repo_catalog_json_validates_dev_and_fails_release() -> None:
+def test_repo_catalog_json_validates_dev_and_release() -> None:
     catalog_path = _REPO_ROOT / "catalog" / "catalog.json"
     assert validate_catalog(catalog_path) == []
-
-    release_errors = validate_catalog(catalog_path, release=True)
-    assert any("at least 3 active models" in err for err in release_errors)
+    assert validate_catalog(catalog_path, release=True) == []
 
 
 def test_parse_semver() -> None:
@@ -440,6 +444,14 @@ def _mutate_pickle_blank_exception() -> dict[str, Any]:
             ["m0"],
             False,
             "default_revision",
+        ),
+        (
+            "undeclared_checkpoint_capability",
+            _undeclared_checkpoint_capability,
+            {"kokoro": "1.0.0"},
+            ["m0"],
+            False,
+            "does not declare",
         ),
         (
             "pickle_without_exception",

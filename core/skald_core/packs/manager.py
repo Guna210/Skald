@@ -362,6 +362,10 @@ def parse_lockfile(lockfile: Path) -> LockInfo:
     )
 
 
+# Workers must only use files pinned in the catalog, never download at run time.
+OFFLINE_ENV: dict[str, str] = {"HF_HUB_OFFLINE": "1", "TRANSFORMERS_OFFLINE": "1"}
+
+
 def build_uv_env(
     storage_dir: Path,
     base_env: Mapping[str, str] | None = None,
@@ -388,9 +392,10 @@ def build_uv_env(
 
 
 def build_python_env(base_env: Mapping[str, str] | None = None) -> dict[str, str]:
-    """Build env for pack Python checks/probes with all PYTHON* and UV_* variables removed."""
+    """Build env for pack workers/checks: PYTHON* and UV_* removed, Hugging Face offline."""
     source = os.environ if base_env is None else base_env
-    return {k: v for k, v in source.items() if not k.upper().startswith(("PYTHON", "UV_"))}
+    env = {k: v for k, v in source.items() if not k.upper().startswith(("PYTHON", "UV_"))}
+    return {**env, **OFFLINE_ENV}
 
 
 def _lp(path: Path) -> str:

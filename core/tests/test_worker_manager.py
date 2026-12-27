@@ -189,12 +189,13 @@ def test_resolve_worker_command_dev_frozen_and_packs(
         files_dir=tmp_path / "kokoro",
         pack=None,
     )
-    dev_cmd, _ = resolve_worker_command(
+    monkeypatch.setenv("HF_HUB_OFFLINE", "0")  # a user setting must not enable downloads
+    dev_cmd, dev_env = resolve_worker_command(
         kokoro_target, frozen=False, executable="/usr/bin/python3.12"
     )
     assert dev_cmd == ["/usr/bin/python3.12", "-m", "skald_worker", "--adapter", "kokoro"]
 
-    frozen_cmd, _ = resolve_worker_command(
+    frozen_cmd, frozen_env = resolve_worker_command(
         kokoro_target, frozen=True, executable="/opt/Skald/skald-core"
     )
     assert frozen_cmd == ["/opt/Skald/skald-core", "--worker", "kokoro"]
@@ -244,6 +245,8 @@ def test_resolve_worker_command_dev_frozen_and_packs(
     assert w_cmd == [str(win_py), "-m", "skald_worker", "--adapter", "qwen3"]
     assert "PYTHONPATH" not in w_env
     assert "UV_CACHE_DIR" not in w_env
+    for env in (dev_env, frozen_env, l_env, w_env):
+        assert env["HF_HUB_OFFLINE"] == env["TRANSFORMERS_OFFLINE"] == "1"
 
     # Resolving via PackManager lockfile and pack.json metadata
     packs_src = tmp_path / "packs_src"
