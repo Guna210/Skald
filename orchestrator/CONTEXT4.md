@@ -955,3 +955,22 @@ Context: the owner's Colab T4 Run A on f61e9d8 (2026-12-26T20:01:49Z; Tesla T4, 
  - qwen3/0.6b-base (clone of the Kokoro clips): install 39.01 s, load 18.70 s, RTF 2.42, peak VRAM 5206.6 MiB. WER / cps: en-us 0.0125/18.71, en-gb 0.0250/17.95, es 0.1648/15.50, fr 0.0825/17.90, it 0.2055/15.42, pt-br 0.1529/13.88.
 Observation (performance): RTF of about 2.3–2.4 on a T4, i.e. slower than real time — a 10 h book is about 23 h for the 0.6B on a T4. Likely cause: the approved float32 fallback (the T4 has no bf16; fp32 throughput on a T4 is far below fp16). GPUs with bf16 (Ampere+) should be much faster. To the threshold round + the model card: state that the T4/Turing numbers are the fp32 path and pessimistic for bf16 GPUs. Candidate follow-up: a one-off fp16 trial on a T4 to see whether issue #43 reproduces (not now).
 Waiting for Run B (the 1.7B ×3) before setting thresholds for all 5 checkpoints.
+
+### E-0260 · 2026-12-27 (Asia/Colombo) · T04.5 · GPU-RUN (Run B on an L4) + REVIEW-GATE (thresholds) + CORRECTION
+Context: the owner's Run B on f61e9d8 (2026-12-27T05:37:41Z), on a Colab **NVIDIA L4** (the owner's choice; 12 cores, 52.96 GB RAM), not a T4. Overall PROVISIONAL (3/3); QC PASS everywhere.
+ - 1.7b-customvoice (ryan): load 7.63 s, RTF 2.27, peak VRAM 4491.2 MiB. WER / cps: en-us 0.05/13.69, en-gb 0.05/13.69, es 0.2198/9.35, fr 0.0619/15.24, it 0.1918/12.39, pt-br 0.1294/9.51.
+ - 1.7b-voicedesign (design): RTF 2.30, VRAM 4490.0. WER / cps: en-us 0.0125/13.59, en-gb 0.0125/13.59, es 0.2418/11.49, fr 0.0825/15.42, it 0.1918/12.76, pt-br 0.0941/10.23.
+ - 1.7b-base (clone): RTF 2.27, VRAM 4543.5. WER / cps: en-us 0.0125/17.71, en-gb 0.0000/17.36, es 0.0879/15.46, fr 0.1340/18.10, it 0.2466/16.41, pt-br 0.1059/14.89.
+CORRECTION to E-0259: I attributed the RTF of about 2.3 to the fp32 fallback on the T4. The L4 supports bf16 (so it ran bf16) yet the RTF is the same 2.27–2.30, and it is equal for 0.6B on T4/fp32 and 1.7B on L4/bf16. So the bottleneck is NOT precision or compute. It is probably per-step overhead in qwen-tts generation (CPU/Python-bound autoregressive decoding, synchronisation, or the 12 Hz tokenizer decode). This needs investigating: it is a real render-time problem (a 10 h book ≈ 23 h).
+Decisions:
+ - Thresholds ([REVIEW] gate), the N=1 formula ceil_0.01(max(worst+0.08, worst×1.75)), approved; reference_cps = these runs' chars/s:
+   - 0.6b-customvoice: en-us 0.11, en-gb 0.11, es 0.16, fr 0.17, it 0.34, pt-br 0.29;
+   - 0.6b-base: en-us 0.10, en-gb 0.11, es 0.29, fr 0.17, it 0.36, pt-br 0.27;
+   - 1.7b-customvoice: en-us 0.13, en-gb 0.13, es 0.39, fr 0.15, it 0.34, pt-br 0.23;
+   - 1.7b-voicedesign: en-us 0.10, en-gb 0.10, es 0.43, fr 0.17, it 0.34, pt-br 0.18;
+   - 1.7b-base: en-us 0.10, en-gb 0.08, es 0.17, fr 0.24, it 0.44, pt-br 0.19.
+ - VRAM:
+   - 0.6B (T4, fp32): min_vram_gb 6.5 for both;
+   - 1.7B: measured only on the L4 in bf16 (4.5 GB). The catalog's single min_vram_gb must cover the WORST case, which is fp32 on non-bf16 GPUs (T4/RTX 20xx/GTX 16xx), and that is unmeasured; an L4/bf16 number would under-rate a T4. → The owner chooses between (a) one short T4 run with only "qwen3/1.7b-base" (one checkpoint suffices: the same architecture) to measure fp32 VRAM + RTF, or (b) no run, with 1.7B min_vram_gb a conservative calculated estimate (weights ~8.4 GB fp32 + headroom → 12.0, labelled "estimate, not measured") verified at T08.2.
+ - rtf_reference: 0.6B 2.27/2.42 (T4); 1.7B 2.27/2.30/2.27 (L4). The card records the GPU per number.
+ - Performance investigation (RTF ≈ 2.3 regardless of GPU/size) → into the T04.5 fix round: profile one synthesis on CPU (or with the GPU report's timings) to locate the per-step overhead; check upstream's recommended generate() settings (e.g. batch/streaming, use_cache, torch.compile / cuda graphs where the upstream API offers them, without reimplementing — D2). Report findings; change only upstream-sanctioned settings, and re-measure on the next GPU run.
