@@ -547,7 +547,7 @@ def render_report(report: Row) -> str:
         lines += [
             f"- Profiled one chunk: {prof['chars']} characters, {prof['audio_s']:.1f} s of audio, "
             f"{prof['wall_s']:.1f} s of work ({prof['profiled_wall_s']:.1f} s when profiled)",
-            f"- Per audio frame: {prof['op_calls'] / frames:.0f} PyTorch ops, "
+            f"- Per audio frame: {prof['op_calls'] / frames:.0f} PyTorch ops (nested ones too), "
             f"{prof['gpu_calls'] / frames:.0f} GPU calls, {prof['cuda_syncs'] / frames:.1f} CUDA "
             f"syncs, {prof['scalar_reads'] / frames:.1f} scalar reads",
         ]
