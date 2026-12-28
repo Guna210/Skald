@@ -1,12 +1,12 @@
 # Orchestrator state — snapshot
 
-Last updated: 2026-12-27 (Asia/Colombo) · last entry: E-0268
+Last updated: 2026-12-28 (Asia/Colombo) · last entry: E-0269
 Current log file: `CONTEXT5.md` (E-0267 onward). Older: `CONTEXT4.md` (E-0191 … E-0266), `CONTEXT3.md` (E-0118 … E-0190), `CONTEXT2.md` (E-0058 … E-0117), `CONTEXT.md` (E-0001 … E-0057). Grep the older files for history.
 
 ## Where the project is
 - **Done:** Phases 0–3 (T00.1–T03.9). Phase 4: T04.1 Kokoro, T04.2 intelligibility, T04.3 selftest + notebook, T04.4 Chatterbox, T04.5 Qwen3. Phase 5: T05.1 voice library. Phase 6: T06.1 scaffold, T06.2 core process manager.
 - `master` at `7879e68` (PR #35 merge). Default branch `master`. Merge method: **normal merge** (E-0021) — never tell the owner to squash.
-- Open PRs: none yet. **In progress (prompts given, E-0268): T04.9** Qwen3 throughput (task/T04.9-qwen3-throughput; Stage A bench → STOP for the Orchestrator's batching-vs-two-workers decision → Stage B) and **T04.6** VoxCPM2 (task/T04.6-voxcpm2-adapter). The second to merge gets a rebase-only prompt.
+- Open PRs: #37 (T04.9, draft). **In progress (E-0268): T04.9** Qwen3 throughput (task/T04.9-qwen3-throughput; Stage A built @4923c03, CI green; WAITING on the owner's Colab T4 bench run (E-0269), then answer Q1 batching-vs-two-workers + Q2 grouping → Stage B) and **T04.6** VoxCPM2 (task/T04.6-voxcpm2-adapter). The second to merge gets a rebase-only prompt.
 - **Catalog: 3 active models** — kokoro (bundled, CPU), chatterbox (multilingual-v3 + turbo on GPU, nano on CPU), qwen3 (5 checkpoints, CUDA only). `validate --release` passes.
 - CI: ci.yml (core/worker/app on windows-latest + ubuntu-latest; en-us Kokoro intelligibility every commit), cpu-models.yml "CPU Model Intelligibility" (weekly Mon 05:00 UTC + dispatch; Kokoro 7 languages + Chatterbox Nano contract/selftest), catalog.yml, slow.yml, espeak-ng-assets.yml (dispatch + PR on its own paths).
 - Releases/tags: `deps-v1` (8 assets, E-0036); `deps-v2` (espeak-ng 1.52.0 ×3, E-0195). The next mirror tag is deps-v3. Milestones: none yet (M1 after T05.8).
@@ -22,7 +22,7 @@ Current log file: `CONTEXT5.md` (E-0267 onward). Older: `CONTEXT4.md` (E-0191 �
 3. A non-Claude Builder doing a pack task needs download.pytorch.org, download-r2.pytorch.org and huggingface.co reachable in its environment (E-0069, E-0240).
 
 ## Pending GPU runs / open questions
-None. `core/requirements.lock` (B3) → owned by T09.1 (E-0193).
+- T04.9 Stage A bench on a Colab T4 (owner; BENCH_QWEN3=True, notebook from the PR branch) → then answer the Builder's Q1/Q2 in one block (leanings in E-0269). `core/requirements.lock` (B3) → owned by T09.1 (E-0193).
 
 ## Process (as practised)
 - Reviewer: a fresh Claude session per task; Sonnet by default; **Opus** for catalog, packs, licences, defaults, untrusted-input parsers, concurrency/processes; NEVER the Builder's model (Builder Opus → Reviewer Fable/Sonnet). Same Reviewer session for later rounds.
