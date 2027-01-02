@@ -72,3 +72,14 @@ Review in parallel: a fresh Claude Fable session (Builder was Opus; protocol/con
 
 ### E-0272 · 2027-01-02 (Asia/Colombo) · — · CORRECTION
 E-0271's header date "2026-01-02" is wrong; it is 2027-01-02. No other content affected.
+
+### E-0273 · 2027-01-02 (Asia/Colombo) · T04.9 · VERDICT
+Context: Reviewer (fresh Fable session) round 1 on PR #37 @ed03c3c: CHANGES REQUESTED (1 Major, 2 Minor, 1 Nit). Checks: core 598, worker 116, contract (fake) 12, ruff/format/mypy clean, catalog valid, notebook outputs cleared, CI 12/12; qwen-tts 0.1.1 list-input code read. GPU report still pending.
+Findings and decisions:
+ - R1-1 [Major] manager.py:1027 synthesize_batch uses the single-chunk 300 s limit, but a batch of 8 takes ~1.9× one item (4: ~1.8×), so a chunk needing > ~160 s alone times out in a batch → FIX: timeout scales with the batch (single limit × len(items)), fix the comment, a test.
+ - R1-2 [Minor] no test pins the worst-case probe (first batch = max_batch items of exactly max_chars) → FIX (small; it is the only proof the memory formula fits).
+ - R1-3 [Minor] the Appendix 3 "batching vs two workers" row doesn't say batching was chosen despite the 0.6B en-us 0.40 → FIX: one sentence, pending the batched V4 on the T4.
+ - R1-4 [Nit] --batching-check + CHECK_QWEN3_BATCHING are a one-off diagnostic → FIX after the owner's run answers the 0.40: remove the check and the notebook flag (keep the command-line bench).
+ - NOTE accepted: don't re-record min_vram_gb from this run (peak includes the max-length batch).
+ - NOTE accepted: the code gates max_batch on model type + free memory only → any checkpoint that fails batched V4 on the T4 gets its cap set to 1 in the fix round.
+Decision: HOLD the fix round until the owner's T4 self-test report, then ONE combined round (R1-1…R1-4 + any cap changes + the Q2 grouping decision). Reason: the report may change caps and the grouping rule, and a second round trip costs more than waiting. The fixes touch core timing, tests and SPEC only, so a pass on ed03c3c stays valid (no rerun needed) unless the worker/adapter changes. Same Reviewer for round 2.

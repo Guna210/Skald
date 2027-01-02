@@ -1,12 +1,12 @@
 # Orchestrator state — snapshot
 
-Last updated: 2027-01-02 (Asia/Colombo) · last entry: E-0272
+Last updated: 2027-01-02 (Asia/Colombo) · last entry: E-0273
 Current log file: `CONTEXT5.md` (E-0267 onward). Older: `CONTEXT4.md` (E-0191 … E-0266), `CONTEXT3.md` (E-0118 … E-0190), `CONTEXT2.md` (E-0058 … E-0117), `CONTEXT.md` (E-0001 … E-0057). Grep the older files for history.
 
 ## Where the project is
 - **Done:** Phases 0–3 (T00.1–T03.9). Phase 4: T04.1 Kokoro, T04.2 intelligibility, T04.3 selftest + notebook, T04.4 Chatterbox, T04.5 Qwen3. Phase 5: T05.1 voice library. Phase 6: T06.1 scaffold, T06.2 core process manager.
 - `master` at `7879e68` (PR #35 merge). Default branch `master`. Merge method: **normal merge** (E-0021) — never tell the owner to squash.
-- Open PRs: #37 (T04.9, ready @ed03c3c, CI green; Reviewer R1 (Fable) + owner T4 self-test in parallel, E-0271). **In progress (E-0268): T04.9** Qwen3 throughput (task/T04.9-qwen3-throughput; Stage A bench done (E-0270): BATCHING chosen (0.6B b8 4.27×, 1.7B b4 2.18×; 2 workers 1.08×/OOM); Builder now on Stage B + investigating the 0.6b-customvoice en-us WER 0.40 at batch 4/8; grouping rule provisional = checkpoint+voice+style+language until the cause is known) and **T04.6** VoxCPM2 (task/T04.6-voxcpm2-adapter). The second to merge gets a rebase-only prompt.
+- Open PRs: #37 (T04.9, ready @ed03c3c, CI green; Reviewer R1 (Fable) = CHANGES REQUESTED (R1-1 Major batch timeout; R1-2/R1-3 Minor; R1-4 Nit) — fix round HELD until the owner's T4 report, then one combined round (E-0273). **In progress (E-0268): T04.9** Qwen3 throughput (task/T04.9-qwen3-throughput; Stage A bench done (E-0270): BATCHING chosen (0.6B b8 4.27×, 1.7B b4 2.18×; 2 workers 1.08×/OOM); Builder now on Stage B + investigating the 0.6b-customvoice en-us WER 0.40 at batch 4/8; grouping rule provisional = checkpoint+voice+style+language until the cause is known) and **T04.6** VoxCPM2 (task/T04.6-voxcpm2-adapter). The second to merge gets a rebase-only prompt.
 - **Catalog: 3 active models** — kokoro (bundled, CPU), chatterbox (multilingual-v3 + turbo on GPU, nano on CPU), qwen3 (5 checkpoints, CUDA only). `validate --release` passes.
 - CI: ci.yml (core/worker/app on windows-latest + ubuntu-latest; en-us Kokoro intelligibility every commit), cpu-models.yml "CPU Model Intelligibility" (weekly Mon 05:00 UTC + dispatch; Kokoro 7 languages + Chatterbox Nano contract/selftest), catalog.yml, slow.yml, espeak-ng-assets.yml (dispatch + PR on its own paths).
 - Releases/tags: `deps-v1` (8 assets, E-0036); `deps-v2` (espeak-ng 1.52.0 ×3, E-0195). The next mirror tag is deps-v3. Milestones: none yet (M1 after T05.8).
