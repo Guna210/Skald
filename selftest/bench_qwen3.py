@@ -1,11 +1,13 @@
 """Opt-in Qwen3-TTS throughput bench (T04.9): GPU profile, batch sizes, two workers.
 
-Never part of `cli selftest`. Run it with `BENCH_QWEN3 = True` in selftest.ipynb, or:
+Never part of `cli selftest`. Run it with:
 `core/.venv/bin/python selftest/bench_qwen3.py --report <folder>/report.json`
+`--batching-check` (or `CHECK_QWEN3_BATCHING = True` in selftest.ipynb) runs only a short comparison
+of batched and single chunks through the worker, with transcripts.
 
 The file runs in two places: under `core/.venv` as the driver, and with `--in-pack` under the
-qwen3 pack's Python, where it calls qwen-tts's own list inputs. Skald's worker protocol is not
-changed or used for the batches. Only packages that both environments have are imported at the top.
+qwen3 pack's Python, where it calls qwen-tts's own list inputs without Skald's worker protocol.
+Only packages that both environments have are imported at the top.
 """
 
 from __future__ import annotations
@@ -32,6 +34,7 @@ CHECKPOINTS = ("0.6b-customvoice", "1.7b-base")
 # The app's chunker cuts these four passages into 16 chunks of 8 to 245 characters.
 LANGUAGES = ("en-us", "es", "fr", "it")
 BATCH_SIZES = (1, 4, 8, 16)
+CHECK_SEEDS = 3
 DEVICE = "cuda:0"
 PROFILE_ITEM = 1  # a 48-character sentence, because the profiler keeps every event in RAM
 FRAMES_PER_S = 12.5  # audio frames per second of the 12 Hz tokenizer
@@ -286,22 +289,16 @@ def build_items(lang_map: Any, max_chars: int) -> list[Row]:
     from skald_core.verify.intelligibility import (
         DEFAULT_BASE_SEED,
         DEFAULT_PASSAGES_DIR,
-        _derive_chunk_seed,
-        _split_paragraphs_and_chunk,
         load_passages,
+        passage_items,
     )
 
-    items: list[Row] = []
-    for lang in LANGUAGES:
-        voice = lang_map[lang].voice
-        spec = {"kind": "preset", "id": voice} if isinstance(voice, str) else voice.spec()
-        for path in load_passages(DEFAULT_PASSAGES_DIR, lang):
-            text = path.read_text(encoding="utf-8").strip()
-            for para in _split_paragraphs_and_chunk(text, language=lang, max_chars=max_chars):
-                for chunk_id, chunk in para:
-                    seed = _derive_chunk_seed(DEFAULT_BASE_SEED, chunk_id)
-                    items.append({"text": chunk, "language": lang, "voice": spec, "seed": seed})
-    return items
+    return passage_items(
+        lang_map,
+        {lang: load_passages(DEFAULT_PASSAGES_DIR, lang) for lang in LANGUAGES},
+        max_chars=max_chars,
+        seed=DEFAULT_BASE_SEED,
+    )
 
 
 class Prerendered:
@@ -316,7 +313,7 @@ class Prerendered:
         self, _target: Any, *, text: str, language: str, out_path: Path, **_kwargs: Any
     ) -> Row:
         shutil.copyfile(self._wavs[(language, text)], out_path)
-        return {"duration_s": sf.info(str(out_path)).duration}
+        return {"duration_s": sf.info(str(out_path)).duration, "rtf": 0.0}
 
 
 def score(
@@ -326,6 +323,7 @@ def score(
     lang_map: Any,
     max_chars: int,
     transcriber: Any,
+    languages: Sequence[str] = LANGUAGES,
 ) -> dict[str, Row]:
     """V4 result per language for the WAVs in `wav_dir`, against the existing thresholds."""
     from skald_core.verify.intelligibility import (
@@ -335,7 +333,7 @@ def score(
     )
 
     scores: dict[str, Row] = {}
-    for lang in LANGUAGES:
+    for lang in languages:
         cfg = lang_map[lang]
         res = evaluate_passage(
             Prerendered(items, wav_dir),  # type: ignore[arg-type]
@@ -357,6 +355,7 @@ def score(
             "error_rate": res.error_rate,
             "max_error_rate": res.max_error_rate,
             "failure_reasons": res.failure_reasons,
+            "transcript": res.transcript,
         }
     return scores
 
@@ -465,6 +464,75 @@ def bench_checkpoint(
     return {**result, "checkpoint_id": checkpoint_id, "error": error, "rows": rows}
 
 
+def check_batching(
+    target: Any,
+    pack_manager: Any,
+    items: Sequence[Row],
+    lang_map: Any,
+    max_chars: int,
+    transcriber: Any,
+    out_dir: Path,
+) -> list[Row]:
+    """The en-us passage one chunk at a time and in the two batches that failed on the T4."""
+    from skald_core.workers.manager import WorkerManager
+
+    english = [it for it in items if it["language"] == "en-us"]
+    runs = {
+        "one at a time": [[i] for i in range(len(english))],
+        "English only, batches of 4": [range(4), range(4, len(english))],
+        "English and Spanish, batch of 8": [range(8)],
+    }
+    rows: list[Row] = []
+    with WorkerManager(pack_manager=pack_manager) as manager:
+        for shift in range(CHECK_SEEDS):  # 0 repeats the failing seeds
+            for number, (run, batches) in enumerate(runs.items()):
+                wav_dir = out_dir / f"seed{shift}-run{number}"
+                durations: list[float] = []
+                for batch in batches:
+                    results = manager.synthesize_batch(
+                        target,
+                        [
+                            {
+                                **items[i],
+                                "seed": items[i]["seed"] + shift,
+                                "out_path": wav_dir / f"{i:02d}.wav",
+                            }
+                            for i in batch
+                        ],
+                    )
+                    durations += [res["duration_s"] for res in results]
+                scores = score(items, wav_dir, target, lang_map, max_chars, transcriber, ["en-us"])
+                log(f"seed +{shift}, {run}: WER {scores['en-us']['error_rate']:.4f}")
+                rows.append(
+                    {
+                        "run": run,
+                        "seed_shift": shift,
+                        "chunk_s": durations[: len(english)],
+                        **scores["en-us"],
+                    }
+                )
+    return rows
+
+
+def render_check(rows: Sequence[Row], items: Sequence[Row]) -> str:
+    chunks = [it["text"] for it in items if it["language"] == "en-us"]
+    lines = [
+        "# Qwen3-TTS batching check (T04.9): 0.6b-customvoice, en-us",
+        "",
+        *(f"{i + 1}. {text}" for i, text in enumerate(chunks)),
+        "",
+        "| Seed | Run | WER | Seconds of audio per chunk | Heard |",
+        "|---|---|---|---|---|",
+    ]
+    for row in rows:
+        verdict = "; ".join(row["failure_reasons"]) or "PASS"
+        lines.append(
+            f"| +{row['seed_shift']} | {row['run']} | {row['error_rate']:.4f} {verdict} "
+            f"| {' · '.join(f'{s:.1f}' for s in row['chunk_s'])} | {row['transcript']} |"
+        )
+    return "\n".join(lines) + "\n"
+
+
 def _num(value: float | None, digits: int = 0) -> str:
     return "-" if value is None else f"{value:.{digits}f}"
 
@@ -565,7 +633,7 @@ def render_report(report: Row) -> str:
     return "\n".join(lines) + "\n"
 
 
-def main(report_path: Path) -> int:
+def main(report_path: Path, batching_check: bool) -> int:
     from skald_core.catalog.schema import _REPO_ROOT, Catalog
     from skald_core.cli import (
         _collect_environment,
@@ -599,7 +667,7 @@ def main(report_path: Path) -> int:
     }
     runner = _SyncJobRunner()
     try:
-        for checkpoint_id in CHECKPOINTS:
+        for checkpoint_id in CHECKPOINTS[:1] if batching_check else CHECKPOINTS:
             cp = next(c for c in model.checkpoints if c.id == checkpoint_id)
             lang_map = thresholds[f"{MODEL_ID}/{checkpoint_id}"]
             log(f"{checkpoint_id}: installing")
@@ -628,6 +696,22 @@ def main(report_path: Path) -> int:
                     pack=model.pack,
                     pack_dir=Path(installed["pack_dir"]),
                 )
+                if batching_check:
+                    items = build_items(lang_map, cp.max_chars)
+                    rows = check_batching(
+                        target,
+                        pack_manager,
+                        items,
+                        lang_map,
+                        cp.max_chars,
+                        transcriber,
+                        report_path.parent / "batching-check",
+                    )
+                    write_json(report_path, {**report, "check": rows})
+                    text = render_check(rows, items)
+                    report_path.with_suffix(".md").write_text(text, encoding="utf-8", newline="\n")
+                    print(text, flush=True)
+                    return 0
                 result = bench_checkpoint(
                     checkpoint_id,
                     build_items(lang_map, cp.max_chars),
@@ -660,8 +744,13 @@ if __name__ == "__main__":
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument("--report", type=Path, help="Path for report.json and report.md.")
     group.add_argument("--in-pack", type=Path, metavar="JOB_JSON", help=argparse.SUPPRESS)
+    parser.add_argument(
+        "--batching-check",
+        action="store_true",
+        help="Only compare en-us spoken one chunk at a time, in English and in mixed batches.",
+    )
     args = parser.parse_args()
     if args.in_pack is not None:
         run_in_pack(args.in_pack)
     else:
-        raise SystemExit(main(args.report))
+        raise SystemExit(main(args.report, args.batching_check))

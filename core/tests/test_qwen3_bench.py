@@ -10,6 +10,7 @@ from typing import Any
 
 import numpy as np
 import pytest
+import soundfile as sf  # type: ignore[import-untyped]
 
 from skald_core.catalog.schema import _REPO_ROOT
 from skald_core.verify.intelligibility import load_thresholds
@@ -157,8 +158,51 @@ def test_report_shows_speedup_wer_failures_and_errors() -> None:
     assert "**ERROR:** boom" in text
 
 
-def test_notebook_bench_is_off_by_default() -> None:
+def test_batching_check_repeats_the_failing_batches_and_shows_transcripts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[list[dict[str, Any]]] = []
+
+    class StubManager:
+        def __init__(self, **_kwargs: Any) -> None: ...
+
+        def __enter__(self) -> StubManager:
+            return self
+
+        def __exit__(self, *_exc: object) -> None: ...
+
+        def synthesize_batch(
+            self, _target: Any, batch: list[dict[str, Any]]
+        ) -> list[dict[str, Any]]:
+            calls.append(batch)
+            for item in batch:
+                item["out_path"].parent.mkdir(parents=True, exist_ok=True)
+                sf.write(item["out_path"], np.full(24000, 0.1, dtype=np.float32), 24000)
+            return [{"duration_s": 1.0} for _ in batch]
+
+    monkeypatch.setattr("skald_core.workers.manager.WorkerManager", StubManager)
+    items = _items()
+    lang_map = load_thresholds().checkpoints["qwen3/0.6b-customvoice"]
+    rows = bench.check_batching(
+        _fake_target(tmp_path), None, items, lang_map, 400, lambda *_: "heard words", tmp_path
+    )
+
+    # Per seed: each English chunk alone, then the T4's batches of 4 and its mixed batch of 8.
+    assert [len(batch) for batch in calls] == [1, 1, 1, 1, 1, 4, 1, 8] * bench.CHECK_SEEDS
+    assert [(it["text"], it["seed"]) for it in calls[7]] == [
+        (it["text"], it["seed"]) for it in items[:8]
+    ]
+    assert calls[8][0]["seed"] == items[0]["seed"] + 1
+    assert {it["language"] for batch in calls[5:7] for it in batch} == {"en-us"}
+    assert all(row["chunk_s"] == [1.0] * 5 for row in rows)
+
+    text = bench.render_check(rows, items)
+    assert text.count("| heard words |") == 3 * bench.CHECK_SEEDS
+    assert "3. said he." in text
+
+
+def test_notebook_batching_check_is_off_by_default() -> None:
     notebook = json.loads((_REPO_ROOT / "selftest" / "selftest.ipynb").read_text(encoding="utf-8"))
     code = ["".join(c["source"]) for c in notebook["cells"] if c["cell_type"] == "code"]
-    assert "\nBENCH_QWEN3 = False" in code[0]
-    assert "if BENCH_QWEN3:\n" in "\n".join(code[1:])
+    assert "\nCHECK_QWEN3_BATCHING = False" in code[0]
+    assert "if CHECK_QWEN3_BATCHING:\n" in "\n".join(code[1:])

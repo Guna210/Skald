@@ -298,8 +298,10 @@ def test_selftest_fake_adapter_pass_and_fail(tmp_path: Path) -> None:
     assert cp["install_time_s"] is not None
     assert cp["load_time_s"] is not None
     assert cp["rtf"] is not None
+    assert cp["max_batch"] == 4
     assert report_path.is_file()
     md_text = report_path.with_suffix(".md").read_text(encoding="utf-8")
+    assert "(batch 4)" in md_text
     assert "| fake/v1 | model | cpu |" in md_text
     assert "| PASS |" in md_text
     assert "**Overall: PASS**" in md_text
@@ -329,6 +331,7 @@ def test_selftest_fake_adapter_pass_and_fail(tmp_path: Path) -> None:
     assert fail_report["checkpoints"][0]["passed"] is False
     fail_md = fail_report_path.with_suffix(".md").read_text(encoding="utf-8")
     assert "| FAIL |" in fail_md
+    assert "was heard as: wrong unrelated output words" in fail_md
     assert "**Overall: FAIL**" in fail_md
 
 
@@ -916,7 +919,11 @@ def test_selftest_provisional_reporting_and_exit_codes(short_tmp: Path) -> None:
     with (
         WorkerManager() as wm,
         patch.object(cli, "ensure_bundled_revision", return_value=short_tmp),
-        patch.object(wm, "synthesize", side_effect=_clip_synth),
+        patch.object(
+            wm,
+            "synthesize_batch",
+            side_effect=lambda target, items: [_clip_synth(target, **item) for item in items],
+        ),
     ):
         fail_report = cli.run_selftest(
             models=["fake"],
