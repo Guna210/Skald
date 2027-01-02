@@ -69,3 +69,6 @@ Open: Q2 wider rule ("same checkpoint + style, up to max_batch") → decide afte
 Carried: T05.4/T05.5 — very short chunks can run away into coughing (4/48 seeds > 4 s for "said he.") and the C1.4 duration check may flag normal short chunks (ratio ~2.7 for "said he.") → a minimum length / join very short chunks with a neighbour, or a short-chunk allowance (adds to E-0206); a runaway chunk stretches its batch and can OOM → SPEC now says re-run a failed batch's chunks singly.
 Owner action: Colab T4 self-test from the PR branch, MODELS ["qwen3"], PACKS [], CHECK_QWEN3_BATCHING True.
 Review in parallel: a fresh Claude Fable session (Builder was Opus; protocol/concurrency/adapter work). FOCUS: batch failure semantics and temp-file cleanup, call timeout scaling with batch size (the bench hit a 300 s per-call limit), cancel/terminate mid-batch, CUDA init before mem_get_info and the formula, list-input mapping vs upstream, thresholds untouched, bench/check off by default, no stdout pollution, the contract tests meaningful, SPEC text consistent.
+
+### E-0272 · 2027-01-02 (Asia/Colombo) · — · CORRECTION
+E-0271's header date "2026-01-02" is wrong; it is 2027-01-02. No other content affected.
