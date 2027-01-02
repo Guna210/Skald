@@ -1,12 +1,12 @@
 # Orchestrator state — snapshot
 
-Last updated: 2026-12-29 (Asia/Colombo) · last entry: E-0270
+Last updated: 2026-01-02 (Asia/Colombo) · last entry: E-0271
 Current log file: `CONTEXT5.md` (E-0267 onward). Older: `CONTEXT4.md` (E-0191 … E-0266), `CONTEXT3.md` (E-0118 … E-0190), `CONTEXT2.md` (E-0058 … E-0117), `CONTEXT.md` (E-0001 … E-0057). Grep the older files for history.
 
 ## Where the project is
 - **Done:** Phases 0–3 (T00.1–T03.9). Phase 4: T04.1 Kokoro, T04.2 intelligibility, T04.3 selftest + notebook, T04.4 Chatterbox, T04.5 Qwen3. Phase 5: T05.1 voice library. Phase 6: T06.1 scaffold, T06.2 core process manager.
 - `master` at `7879e68` (PR #35 merge). Default branch `master`. Merge method: **normal merge** (E-0021) — never tell the owner to squash.
-- Open PRs: #37 (T04.9, draft). **In progress (E-0268): T04.9** Qwen3 throughput (task/T04.9-qwen3-throughput; Stage A bench done (E-0270): BATCHING chosen (0.6B b8 4.27×, 1.7B b4 2.18×; 2 workers 1.08×/OOM); Builder now on Stage B + investigating the 0.6b-customvoice en-us WER 0.40 at batch 4/8; grouping rule provisional = checkpoint+voice+style+language until the cause is known) and **T04.6** VoxCPM2 (task/T04.6-voxcpm2-adapter). The second to merge gets a rebase-only prompt.
+- Open PRs: #37 (T04.9, ready @ed03c3c, CI green; Reviewer R1 (Fable) + owner T4 self-test in parallel, E-0271). **In progress (E-0268): T04.9** Qwen3 throughput (task/T04.9-qwen3-throughput; Stage A bench done (E-0270): BATCHING chosen (0.6B b8 4.27×, 1.7B b4 2.18×; 2 workers 1.08×/OOM); Builder now on Stage B + investigating the 0.6b-customvoice en-us WER 0.40 at batch 4/8; grouping rule provisional = checkpoint+voice+style+language until the cause is known) and **T04.6** VoxCPM2 (task/T04.6-voxcpm2-adapter). The second to merge gets a rebase-only prompt.
 - **Catalog: 3 active models** — kokoro (bundled, CPU), chatterbox (multilingual-v3 + turbo on GPU, nano on CPU), qwen3 (5 checkpoints, CUDA only). `validate --release` passes.
 - CI: ci.yml (core/worker/app on windows-latest + ubuntu-latest; en-us Kokoro intelligibility every commit), cpu-models.yml "CPU Model Intelligibility" (weekly Mon 05:00 UTC + dispatch; Kokoro 7 languages + Chatterbox Nano contract/selftest), catalog.yml, slow.yml, espeak-ng-assets.yml (dispatch + PR on its own paths).
 - Releases/tags: `deps-v1` (8 assets, E-0036); `deps-v2` (espeak-ng 1.52.0 ×3, E-0195). The next mirror tag is deps-v3. Milestones: none yet (M1 after T05.8).
@@ -22,7 +22,7 @@ Current log file: `CONTEXT5.md` (E-0267 onward). Older: `CONTEXT4.md` (E-0191 �
 3. A non-Claude Builder doing a pack task needs download.pytorch.org, download-r2.pytorch.org and huggingface.co reachable in its environment (E-0069, E-0240).
 
 ## Pending GPU runs / open questions
-- T04.9: the en-us batch failure cause (Builder, E-0270); then the final T4 self-test of all 5 qwen3 checkpoints with batching. `core/requirements.lock` (B3) → owned by T09.1 (E-0193).
+- T04.9: the owner's T4 self-test (MODELS ["qwen3"], PACKS [], CHECK_QWEN3_BATCHING True, notebook from the PR branch) → check every checkpoint batched + the batching check; cap a checkpoint's max_batch to 1 if it fails; then decide Q2 (wider grouping rule) (E-0271). `core/requirements.lock` (B3) → owned by T09.1 (E-0193).
 
 ## Process (as practised)
 - Reviewer: a fresh Claude session per task; Sonnet by default; **Opus** for catalog, packs, licences, defaults, untrusted-input parsers, concurrency/processes; NEVER the Builder's model (Builder Opus → Reviewer Fable/Sonnet). Same Reviewer session for later rounds.
@@ -47,7 +47,7 @@ Current log file: `CONTEXT5.md` (E-0267 onward). Older: `CONTEXT4.md` (E-0191 �
 - **T05.2:** tie the design_source consent exemption to the server-side design job (never client params) and require reference_sha256 to match the stored reference.wav; comment on preview_voice's private _installed (E-0217). Add ko/ru preview sentences in voices/samples.py (E-0258).
 - **T05.3/T05.5/T07:** synthesis goes through T05.1's consent-checked profile helper (E-0215); map the book language to the model's exact codes (Kokoro en-us/en-gb).
 - **T05.4:** split sentences ONCE and cache them, re-pack per checkpoint max_chars (E-0146/48); the T02.6 R2-1 guard tests; record the T02.6 accepted limits (E-0147); carry the quote state across paragraphs (E-0146).
-- **T05.5:** the duration-ratio QC needs an allowance for very short chunks (≤15 chars) (E-0206); RENDER_JOB_METHODS render.resume tracked only if the returned job is running (E-0236); must follow T04.9's call pattern.
+- **T05.5:** the duration-ratio QC needs an allowance for very short chunks (≤15 chars) (E-0206); Qwen very short chunks can run away into coughing ("said he." >4 s in 4/48 seeds) → consider joining very short chunks with a neighbour at T05.4 or a minimum length; a failed batch re-runs its chunks singly (E-0271); RENDER_JOB_METHODS render.resume tracked only if the returned job is running (E-0236); must follow T04.9's call pattern.
 - **T05.x:** ChunkStatus.status/attempts provisional (E-0076); a raising notify fails the job (E-0092); render writes <project>/models.lock.json (E-0157); WorkerManager callers: one in-flight call, cancel = terminate, device cuda:<gpu_index> from the fit (E-0144, E-0175).
 - **T06.3:** core.ts — skip the crash-reap on win32 and guard the restart with `if (restarting && !this.shuttingDown)` (E-0236); regenerate the schema/TS types (VoiceProfile, Voice*Result, checkpoint-level hardware/languages/capabilities) (E-0214); ipcMain handlers check senderFrame/origin (E-0201); ProjectManifest extra keys round-trip untouched (E-0088). Owner Windows check: after closing the app, no skald_core python.exe remains (E-0238).
 - **T06.4+:** BrowserWindow options in one object for Liquid Glass (E-0165); external links only via target="_blank"/window.open through a shared ExternalLink; in-window navigation always blocked (E-0234); a clipboard copy button needs a narrow permission exception.
