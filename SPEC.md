@@ -223,6 +223,7 @@ Skald/
 │  └─ tests/contract/              # the adapter contract suite (V3)
 ├─ selftest/
 │  ├─ selftest.ipynb               # GPU self-test notebook (C3.6)
+│  ├─ bench_qwen3.py               # opt-in Qwen3 throughput bench (T04.9), off by default
 │  ├─ passages/<lang>/             # public-domain test passages
 │  └─ thresholds.json              # intelligibility thresholds (C3.5)
 ├─ app/
@@ -321,10 +322,11 @@ Workers speak JSON-RPC 2.0 over stdio with the same rules as the core (B8: nothi
 
 | Method | Purpose |
 |---|---|
-| `worker.hello` | → `{ adapter, adapter_version, worker_version, python, torch?, device_options: ["cpu","cuda:0",…], capabilities, max_chars, languages, deterministic_cpu, params_schema, clone_reference?: { sample_rate, min_seconds, max_seconds } }` |
-| `worker.load` | `{ checkpoint_id, files_dir, device, dtype?, threads? }` → loads the model; reports peak memory after load and the checkpoint's own `capabilities` (the family's unless the checkpoint supports fewer). dtype `auto` = bfloat16 where supported, else float16 on CUDA, float32 on CPU; an adapter whose model is unsafe in float16 uses float32 instead (Qwen3-TTS). |
+| `worker.hello` | → `{ adapter, adapter_version, worker_version, python, torch?, device_options: ["cpu","cuda:0",…], capabilities, max_chars, max_batch, languages, deterministic_cpu, params_schema, clone_reference?: { sample_rate, min_seconds, max_seconds } }` |
+| `worker.load` | `{ checkpoint_id, files_dir, device, dtype?, threads? }` → loads the model; reports peak memory after load, the checkpoint's own `capabilities` (the family's unless the checkpoint supports fewer) and the `max_batch` to use. dtype `auto` = bfloat16 where supported, else float16 on CUDA, float32 on CPU; an adapter whose model is unsafe in float16 uses float32 instead (Qwen3-TTS). |
 | `worker.voices` | → preset voices for the loaded checkpoint (id, display name, language, gender if given upstream) |
 | `worker.synthesize` | `{ text, language, voice: VoiceSpec, params, seed, out_path }` → writes a mono WAV at the model's native rate; returns `{ sample_rate, duration_s, rtf, peak_vram_mb? }` |
+| `worker.synthesize_batch` | `{ items: [<worker.synthesize params>, …] }`, 1 to `max_batch` items → `{ results: [<worker.synthesize result>, …] }` in the order of the items. Every item reports the `rtf` of the whole batch. |
 | `worker.design_sample` | `{ description, sample_text, language, seed, out_path }` (design-capable adapters only) |
 | `worker.unload` / `worker.shutdown` | Free memory / exit. |
 
@@ -332,9 +334,11 @@ Workers speak JSON-RPC 2.0 over stdio with the same rules as the core (B8: nothi
 
 Every adapter declares: capabilities (for the whole family; `worker.load` returns the loaded checkpoint's), parameter schema with defaults and ranges, `max_chars`, supported languages, and whether output is deterministic for a fixed seed on CPU. Clone-capable adapters also declare `clone_reference: { sample_rate, min_seconds, max_seconds }` (optional for adapters without `"clone"`; default bounds are 5 and 30 s).
 
+**Batches.** `max_batch` is the largest number of items `worker.synthesize_batch` accepts; absent means 1. `worker.hello` gives the adapter's maximum. `worker.load` gives the value to use: 1 unless the checkpoint has passed V4 with batches, and otherwise what fits in the memory that is free on the device after loading, assuming every item has `max_chars` characters. Every adapter supports the method, because the base class renders the items one after another. One failing item fails the whole call; the caller then renders the items one at a time. WAVs are written one by one, each atomically, so a failed call can leave some finished files behind.
+
 Workers never download anything: the core starts them with `HF_HUB_OFFLINE=1` and `TRANSFORMERS_OFFLINE=1`, so every file a model reads must be in the catalog.
 
-There is no `worker.cancel` method: the core cancels an active synthesis by terminating the worker process and restarting it lazily (T03.8). `worker.synthesize` and `worker.design_sample` write to a temporary file in `out_path`'s directory and `os.replace` it into place so a kill never leaves a partial WAV at `out_path`.
+There is no `worker.cancel` method: the core cancels an active synthesis by terminating the worker process and restarting it lazily (T03.8). `worker.synthesize`, `worker.synthesize_batch` and `worker.design_sample` write to a temporary file in `out_path`'s directory and `os.replace` it into place so a kill never leaves a partial WAV at `out_path`.
 
 ## B7. Hardware probe
 
@@ -405,7 +409,7 @@ MyBook/                                  # project folder chosen by the user
 
 `<storage>` defaults to the platform's local data folder, not `userData`: Windows `%LOCALAPPDATA%\Skald` (`userData` is under Roaming, and multi-GB data must not roam), Linux `$XDG_DATA_HOME/Skald` (default `~/.local/share/Skald`). Settings may move it to another drive (one setting: "Model storage folder"); `models/`, `packs/`, `uv-cache/` and `python/` always move together.
 
-**Chunk cache key** = SHA-256 of: normalized text after the lexicon (C1.2), language, model id, checkpoint id, revision id, adapter version, voice spec (including the reference clip's hash), style params, seed. Changing any input re-renders only the affected chunks.
+**Chunk cache key** = SHA-256 of: normalized text after the lexicon (C1.2), language, model id, checkpoint id, revision id, adapter version, voice spec (including the reference clip's hash), style params, seed. Changing any input re-renders only the affected chunks. The key does not include the batch a chunk was rendered in (B6): for an adapter that batches, the cached audio is one valid rendering for the key, and rendering the chunk alone with the same seed can give a different one.
 
 **Rules:** all writes are atomic (write to a temp file in the same folder, then `os.replace`); IDs are short random strings with prefixes (`v_` voice, `rn_` render, `ch_` chapter, `p_` paragraph) plus 8 lowercase alphanumerics, except paragraph/chunk ids that must be stable (B9 cache key, T02.3); all stored paths are relative to the project root; the manifest has a `schema_version` integer and a migration hook.
 
@@ -449,7 +453,8 @@ Every default here is also written into `docs/defaults.md` with its rationale (T
 
 ### C1.3 Synthesis
 
-- **Seed:** each project gets a random base seed at creation (recorded); chunk seed = hash(base seed, chunk id). Tests always fix the base seed.
+- **Seed:** each project gets a random base seed at creation (recorded); chunk seed = hash(base seed, chunk id). Tests always fix the base seed. A batch of Qwen3-TTS chunks has one random stream, started from its first chunk's seed, so a chunk's audio also depends on its batch (B9).
+- **Batches:** chunks with the same checkpoint, voice spec, style and language are rendered together, up to the `max_batch` that `worker.load` returns (B6, T05.4). `render.rerender` and quality-check retries always run alone.
 - **Device:** the best available tier for the checkpoint (CUDA if supported and it fits, else CPU). The user can force CPU.
 - **dtype:** `auto` (B6).
 - **CPU threads:** all physical cores (Settings can lower it).
@@ -523,7 +528,7 @@ Exact audio equality is **not** a test criterion, except where an adapter declar
 - `selftest/selftest.ipynb`, opened with an **Open in Colab** badge in `CONTRIBUTING.md`, linking to `https://colab.research.google.com/github/<owner>/Skald/blob/master/selftest/selftest.ipynb`. To test a PR, open the notebook from `master` and set `BRANCH` in the first cell to the PR branch (task branch names contain `/`, which doesn't fit Colab's link format reliably). If the PR changes the notebook itself, open it via Colab's **File → Open notebook → GitHub** and pick the PR branch.
 - The notebook's metadata requests a GPU runtime. Cell 1 sets `BRANCH = "master"` and `MODELS = [...]`, checks for a GPU, and if there is none stops with "Runtime → Change runtime type → T4 GPU, then Run all again."
 - It clones the repo at `BRANCH`, fetches the pinned binaries, builds packs **exactly as the app does** (uv + python-build-standalone + lockfiles; it never uses Colab's preinstalled PyTorch), installs models from that branch's catalog, then runs `python -m skald_core.cli selftest --models … --report report.json`.
-- **The report, per checkpoint:** install time, load time, peak VRAM, RTF, WER/CER per passage, QC results, pass/fail against thresholds, and environment (GPU, driver, CUDA, versions). Audio samples are saved and shown with players.
+- **The report, per checkpoint:** install time, load time, peak VRAM, RTF, WER/CER per passage, QC results, pass/fail against thresholds, and environment (GPU, driver, CUDA, versions). Audio samples are saved and shown with players. Where `worker.load` returns a `max_batch` above 1 (B6), the chunks are rendered in batches of that size, longest first and with languages and voices mixed, after one batch of maximum-length chunks that proves the size fits; the RTF column then names the batch size.
 - **Safety rules** (stated in the notebook's first markdown cell): never mount Google Drive; no tokens or secrets in cells; clear outputs before committing the notebook; only run branches that have been reviewed.
 - The same notebook works on Kaggle (only the GPU-check message differs). Measured RTF and VRAM feed `docs/models/<id>.md` and the catalog's `hardware` blocks.
 
@@ -660,6 +665,7 @@ Agents tick `[x]` when a task is done.
 - [ ] T04.6 VoxCPM2 adapter [GPU]
 - [ ] T04.7 Non-commercial model spike: Fish Audio S2 Pro vs Breeze TTS 2 [SPIKE] [STRONG MODEL] [REVIEW]
 - [ ] T04.8 Non-commercial model adapter [GPU]
+- [x] T04.9 Qwen3 throughput: GPU profile + batched synthesis [GPU]
 
 **Phase 5 — Render pipeline (engine)**
 - [x] T05.1 Voice library: profiles, presets, cloning, previews
@@ -1055,6 +1061,21 @@ Every adapter task: implements `worker/skald_worker/adapters/<name>.py`; creates
 - **Acceptance:** contract + V4 in the owner's GPU self-test; `models.install` refuses without `license.accept`.
 - **Tests:** contract + V4 (GPU).
 
+### T04.9 Qwen3 throughput: GPU profile + batched synthesis [GPU]
+- **Depends on:** T04.5. Must land before T05.4 and T05.5, which use its grouping rule.
+- **Size:** M
+- **Read:** D2, B6, B9, C1.3, C3.5
+- **Do:** Qwen3-TTS renders at RTF ≈ 2.3 on both a T4 and an L4, so its time goes to per-step overhead rather than GPU work. Two stages, with an Orchestrator decision between them.
+  - **Stage A, measure:** check upstream for a newer `qwen-tts`. Add `selftest/bench_qwen3.py`, opt-in and never part of `cli selftest`. For `0.6b-customvoice` and `1.7b-base` it reports: a `torch.profiler` summary of one chunk; wall time, RTF, characters per second and peak VRAM at batch sizes 1, 4, 8 and 16 through qwen-tts's own list inputs; V4 error rates of the batched audio against the existing thresholds; whether the same item and seed give identical audio alone and in a batch; and two worker processes sharing one GPU.
+  - **Stage B, if batching wins** (some batch size reaches ≥ 1.5× the batch-1 throughput on the T4 with no error rate over its threshold; otherwise the Orchestrator defines Stage B from the report):
+    - B6: optional `worker.synthesize_batch { items: [{ text, language, voice, params, seed, out_path }] }` → `{ results }` in input order. `worker.hello` declares `max_batch` (absent = 1); `worker.load` returns the effective value for the device, from the measured VRAM growth per item and the free VRAM, capped at the best measured size. The base class has a sequential default, so every adapter supports the method. Each file is written atomically; one failing item fails the call and the caller re-runs the items singly.
+    - `qwen3`: the real batched path through qwen-tts's list inputs. `WorkerManager.synthesize_batch` keeps the one-in-flight and cancel rules.
+    - B9 and C1.3: the cache key is unchanged. For a batching adapter the cached audio is one valid rendering that depends on the batch, not one that can be reproduced from the key. `render.rerender` and QC retries always run alone.
+    - Write the grouping rule into T05.4 and T05.5 (same checkpoint, voice spec, style and language, up to `max_batch`, output order unchanged). The planner and executor stay in those tasks.
+  - **Not in this task:** `torch.compile` and CUDA graphs, flash-attn, vLLM, streaming, and any reimplementation of generation (D2).
+- **Acceptance:** Stage A: the owner's bench report from a T4, and the Orchestrator's choice in Appendix 3. Stage B: contract + V4 in the owner's GPU self-test for all five `qwen3` checkpoints with thresholds unchanged; speed and VRAM per batch size recorded in `docs/models/qwen3.md` (`rtf_reference` in the catalog stays the batch-1 figure).
+- **Tests:** unit tests of the bench on CPU. Stage B, in the shared contract suite: a batch of one equals `synthesize` (fake adapter), result order, atomic writes, `max_batch` respected, a raising item fails the call.
+
 ---
 
 ## D8. Phase 5 — Render pipeline (engine)
@@ -1084,10 +1105,10 @@ Every adapter task: implements `worker/skald_worker/adapters/<name>.py`; creates
 - **Tests:** table-driven.
 
 ### T05.4 Render planner and chunk cache
-- **Depends on:** T05.3, T03.3
+- **Depends on:** T05.3, T03.3, T04.9
 - **Size:** S
 - **Read:** B9 (cache key), B4.3, D5
-- **Do:** `render/plan.py`: build the ordered chunk list for included chapters; compute cache keys; mark cached vs to-do; group work by model family to minimize worker swaps (output order unchanged); estimate time per tier; pin models in `models.lock.json` (D5). RPC `render.plan`.
+- **Do:** `render/plan.py`: build the ordered chunk list for included chapters; compute cache keys; mark cached vs to-do; group work by model family to minimize worker swaps (output order unchanged); within a family, form batches of up to `max_batch` chunks (B6) with the same checkpoint, voice spec, style and language; within a group, fill batches by sorting chunks by text length (output order unchanged), because a short chunk waits for the longest one in its batch; estimate time per tier; pin models in `models.lock.json` (D5). RPC `render.plan`.
 - **Acceptance:** changing one lexicon rule marks only chunks containing that word as stale; changing one chapter's voice marks only that chapter as stale.
 - **Tests:** invalidation tests; cache keys stable across runs and OSes.
 
@@ -1095,7 +1116,7 @@ Every adapter task: implements `worker/skald_worker/adapters/<name>.py`; creates
 - **Depends on:** T05.4, T03.8, T01.3
 - **Size:** M
 - **Read:** C1.3, C1.4, A6
-- **Do:** `render/execute.py`: the `render.start` job processes to-do chunks: worker synthesis → WAV → QC (C1.4) → on failure retry once with a new seed → store `cache/chunks/<key>.flac` atomically → update the chunk's status in `renders/<id>/qc.json` (atomically, after every chunk). Pause at chunk boundaries; resume from the stored status after a restart or crash; `render.chunks`; `render.rerender` (optionally with a new seed). Progress with an ETA from a moving average. Out-of-memory stops the render with a clear message instead of retrying in a loop.
+- **Do:** `render/execute.py`: the `render.start` job processes to-do chunks, one planned batch at a time (`worker.synthesize_batch`; if the call fails, its chunks run one at a time): worker synthesis → WAV → QC (C1.4) → on failure retry once, alone, with a new seed → store `cache/chunks/<key>.flac` atomically → update the chunk's status in `renders/<id>/qc.json` (atomically, after every chunk). Pause at chunk boundaries; resume from the stored status after a restart or crash; `render.chunks`; `render.rerender` (always alone, optionally with a new seed). Progress with an ETA from a moving average. Out-of-memory stops the render with a clear message instead of retrying in a loop.
 - **Acceptance:** with the fake adapter: killing the core mid-render and restarting resumes without redoing finished chunks; injected silence or clipping triggers a retry, then "needs review".
 - **Tests:** resume, pause, QC paths, OOM path.
 
@@ -1626,6 +1647,11 @@ Answers from the Orchestrator (or owner) that clarify or change this spec are re
 | 2026-12-26 | T04.5 | Which error does the Qwen3-TTS adapter return for an unsupported language? | INVALID_PARAMS with kind `unsupported_format`. | Orchestrator |
 | 2026-12-27 | T04.5 | What thresholds and CUDA hardware values are recorded for `qwen3`? | From three self-test runs on `f61e9d8` (T4 float32: 0.6B and 1.7B; L4 bfloat16: 1.7B): `max_error_rate` = `ceil_0.01(max(worst + 0.08, worst × 1.75))`, where worst is the worse of the two runs for 1.7B; `reference_cps` = the measured value (the mean of the two runs for 1.7B). `min_vram_gb` = `ceil_0.5(peak MiB × 1.25 / 1024)` and `rtf_reference` come from the T4, because float32 needs about twice the VRAM of bfloat16. `cuda.min_ram_gb` (8.0 for 0.6B, 12.0 for 1.7B) is a policy figure, labeled as such in `docs/models/qwen3.md`. | Orchestrator |
 | 2026-12-27 | T04.5 | When are a voice's style parameters checked (R1-1)? | At `voices.create`, with INVALID_PARAMS on `style_params`: a checkpoint without the `style` capability accepts none (except `speed` where it has the `speed` capability), and on an installed checkpoint names and values must match the adapter's `params_schema`. The schema is cached with the checkpoint's presets, so the model is loaded only if it isn't cached yet. An uninstalled checkpoint gets the capability check only. | Orchestrator |
+| 2026-12-27 | T04.9 | Is slow Qwen3 rendering handled as its own task? | Yes: T04.9, before T05.4 and T05.5. It measures first (opt-in bench on a T4), then adds batched synthesis if some batch size gives ≥ 1.5× the batch-1 throughput with no error rate over its threshold. Thresholds don't change. Upstream check on this date: `qwen-tts` 0.1.1, our pin, is still the newest release, and the package on upstream's `main` branch is identical to it, so there is nothing to upgrade to. | Orchestrator |
+| 2027-01-02 | T04.9 | Batching or two workers per GPU (Stage A acceptance)? | **Batching.** T4 bench, commit `4923c03`, 16 chunks of 8 to 245 characters. `0.6b-customvoice`: 5.51 characters/s one at a time, 13.56 (2.46×) at batch 4, 23.57 (4.27×) at batch 8, out of memory at 16. `1.7b-base`: 7.30 one at a time, 15.90 (2.18×) at batch 4, out of memory at 8. Two worker processes reached only 1.08× on 0.6B with twice the VRAM and ran out of memory on 1.7B, so B6's "one model worker at a time" stays. The profile explains it: the GPU is idle 53–61 % of the time, waiting for about 6,500 kernel launches per audio frame. | Orchestrator |
+| 2027-01-02 | T04.9 | Which chunks may share a batch, and when may a checkpoint batch at all? | Same checkpoint, voice spec, style and language, up to `max_batch`. This is **provisional**: mixing languages and voices may be allowed later if the T4 self-test passes with mixed batches, which the self-test renders. A checkpoint declares `max_batch` > 1 only if its batched V4 passes every threshold on the T4; thresholds don't change for batches. | Orchestrator |
+| 2027-01-02 | T04.9 | Why did `0.6b-customvoice` score 0.40 on en-us in the bench, at batch 4 and at batch 8? | Not our argument mapping, not padding and not language mixing. Both runs drew the same random numbers for their first four chunks, so the two equal scores are one result counted twice, and at batch 4 those chunks were all English. Replaying the T4's batches on a CPU with the GPU's random numbers turned the 8-character chunk `said he.` into 8.3 s of coughing. The same chunk alone, with the same numbers, gives the same samples, and alone with other seeds it ran over 4 s in 4 of 48 tries, so this is a weakness of the model on very short chunks. The replay still scored 0.0375 and 0.0250, so **the 0.40 itself was not reproduced on a CPU**; `selftest/bench_qwen3.py --batching-check` compares the same chunks alone and in both batches on a T4 and prints what Whisper heard. | Builder |
+| 2027-01-02 | T04.9 | How does `qwen3` choose `max_batch` at load? | `(free VRAM after load − 1,024 MiB) ÷ 1,100 MiB`, between 1 and the largest size that fitted on a T4: 8 for 0.6B, 4 for 1.7B. 1,100 MiB is what one more maximum-length chunk needs in float32; in bfloat16 it is half. The speech decoder sets it: its window stops growing at 325 frames, which every chunk of 26 s or more fills. VoiceDesign stays at 1 because it only makes samples. Before scoring, the self-test renders one batch of `max_batch` chunks of `max_chars` characters to prove that the value fits. | Builder |
 
 ## Appendix 4 — Claude Code cloud environment
 

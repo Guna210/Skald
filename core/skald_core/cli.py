@@ -13,8 +13,8 @@ Self-test `report.json` schema (``schema_version: 1``):
   ``torch``, ``torch_cuda``, ``device``, ``passed``, ``failure_reasons``
 - ``checkpoints``: list of dicts with ``model_id``, ``checkpoint_id``, ``revision_id``,
   ``adapter``, ``adapter_version``, ``device``, ``torch``, ``torch_cuda``, ``fit_reason``,
-  ``install_time_s``, ``load_time_s``, ``rtf``, ``peak_vram_mb``, ``qc_passed``, ``passed``,
-  ``failure_reasons``, ``passages``
+  ``install_time_s``, ``load_time_s``, ``rtf``, ``peak_vram_mb``, ``max_batch``, ``qc_passed``,
+  ``passed``, ``failure_reasons``, ``passages``
 - each entry in ``passages``: dict with ``language``, ``passage_name``, ``voice``, ``seed``,
   ``whisper_size``, ``whisper_revision``, ``metric``, ``error_rate``, ``max_error_rate``,
   ``char_count``, ``speech_duration_s``, ``total_duration_s``, ``chars_per_s``, ``rtf``,
@@ -71,12 +71,14 @@ from skald_core.verify.intelligibility import (
     DEFAULT_BASE_SEED,
     DEFAULT_PASSAGES_DIR,
     DEFAULT_THRESHOLDS_PATH,
+    BatchedChunks,
     FasterWhisperTranscriber,
     PassageEvalResult,
     TranscribeFn,
     evaluate_passage,
     load_passages,
     load_thresholds,
+    passage_items,
 )
 from skald_core.workers.manager import WorkerManager, WorkerTarget, device_from_fit
 
@@ -502,6 +504,7 @@ def _run_checkpoint(
         "load_time_s": None,
         "rtf": None,
         "peak_vram_mb": None,
+        "max_batch": 1,
         "qc_passed": False,
         "passed": False,
         "provisional": False,
@@ -593,11 +596,25 @@ def _run_checkpoint(
             record["load_time_s"] = round(float(raw_load_s), 3)
         peak_vram_mb = _max_optional_float(peak_vram_mb, load_info.load.get("peak_vram_mb"))
 
+        max_batch = int(load_info.load.get("max_batch", 1))
+        record["max_batch"] = max_batch
+        passages = {lang: load_passages(passages_dir, lang) for lang in lang_map}
+        synthesizer: WorkerManager | BatchedChunks = worker_manager
+        if max_batch > 1:
+            synthesizer = BatchedChunks(
+                worker_manager,
+                target,
+                passage_items(lang_map, passages, max_chars=cp.max_chars, seed=seed),
+                max_batch=max_batch,
+                max_chars=cp.max_chars,
+                out_dir=samples_dir / model.id / cp.id / "chunks",
+            )
+
         for lang, cfg in lang_map.items():
-            for passage_path in load_passages(passages_dir, lang):
+            for passage_path in passages[lang]:
                 out_wav = samples_dir / model.id / cp.id / lang / f"{passage_path.stem}.wav"
                 res = evaluate_passage(
-                    worker_manager,
+                    synthesizer,
                     target,
                     passage_path=passage_path,
                     language=lang,
@@ -763,10 +780,11 @@ def _render_report_md(report: dict[str, Any]) -> str:
             status = "PROVISIONAL"
         else:
             status = "PASS"
+        batch_note = f" (batch {cp['max_batch']})" if cp["max_batch"] > 1 else ""
         lines.append(
             f"| {target_name} | model | {cp['device']} | {torch_col} "
             f"| {_fmt_num(cp['install_time_s'])} | {_fmt_num(cp['load_time_s'])} "
-            f"| {_fmt_num(cp['rtf'])} | {_fmt_num(cp['peak_vram_mb'], 1)} "
+            f"| {_fmt_num(cp['rtf'])}{batch_note} | {_fmt_num(cp['peak_vram_mb'], 1)} "
             f"| {metric} | {qc_str} | {status} |"
         )
 
@@ -825,6 +843,11 @@ def _render_report_md(report: dict[str, Any]) -> str:
             lines.append(
                 f"- **model `{cp['model_id']}/{cp['checkpoint_id']}`:** "
                 f"{'; '.join(cp['failure_reasons'])}"
+            )
+            lines.extend(
+                f"  - {p['language']}/{p['passage_name']} was heard as: {p['transcript']}"
+                for p in cp["passages"]
+                if not p["passed"]
             )
 
     total = len(packs) + len(checkpoints)

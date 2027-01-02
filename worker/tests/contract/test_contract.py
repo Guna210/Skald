@@ -76,7 +76,7 @@ def _load_default_checkpoint(
     checkpoint_dir: Path,
     target_device: str | None,
 ) -> tuple[dict[str, Any], set[str], list[dict[str, Any]]]:
-    """Return hello, the loaded checkpoint's own capabilities, and its preset voices."""
+    """Return hello (with the checkpoint's own max_batch), its capabilities and preset voices."""
     hello_resp = client.call("worker.hello")
     assert "result" in hello_resp, hello_resp
     hello = hello_resp["result"]
@@ -94,13 +94,15 @@ def _load_default_checkpoint(
     assert "result" in load_resp, load_resp
     capabilities = set(load_resp["result"]["capabilities"])
     assert capabilities and capabilities.issubset(hello["capabilities"])
+    max_batch = load_resp["result"]["max_batch"]
+    assert 1 <= max_batch <= hello["max_batch"]
 
     voices_resp = client.call("worker.voices")
     assert "result" in voices_resp, voices_resp
     voices = voices_resp["result"]["voices"]
     assert isinstance(voices, list)
     assert bool(voices) is ("presets" in capabilities)
-    return hello, capabilities, voices
+    return {**hello, "max_batch": max_batch}, capabilities, voices
 
 
 def _assert_valid_mono_wav(wav_path: Path, expected_rate: int) -> tuple[np.ndarray[Any, Any], int]:
@@ -200,6 +202,7 @@ def test_hello_contract(
     _assert_valid_device_options(hello["device_options"])
     assert set(hello["capabilities"]).issubset(ALLOWED_CAPABILITIES)
     assert isinstance(hello["max_chars"], int) and hello["max_chars"] > 0
+    assert isinstance(hello["max_batch"], int) and hello["max_batch"] >= 1
     assert isinstance(hello["languages"], list) and len(hello["languages"]) >= 1
     assert isinstance(hello["deterministic_cpu"], bool)
     assert isinstance(hello["params_schema"], dict)
@@ -356,6 +359,78 @@ def test_synthesize_wav_and_cpu_determinism(
 
     shutdown_resp = worker_client.call("worker.shutdown")
     assert shutdown_resp["result"] == {"ok": True}
+    assert worker_client.wait() == 0
+    worker_client.assert_all_stdout_valid_jsonrpc()
+
+
+def test_synthesize_batch(
+    worker_client: WorkerClient,
+    checkpoint_dir: Path,
+    checkpoint_id: str,
+    target_device: str | None,
+    tmp_path: Path,
+) -> None:
+    hello, caps, voices = _load_default_checkpoint(
+        worker_client, checkpoint_id, checkpoint_dir, target_device
+    )
+    if "presets" in caps:
+        voice: dict[str, Any] = {"kind": "preset", "id": voices[0]["id"]}
+    elif "clone" in caps:
+        ref_wav = tmp_path / "ref.wav"
+        _write_contract_clone_ref(ref_wav, hello)
+        voice = {"kind": "clone", "reference_wav": str(ref_wav)}
+    else:
+        pytest.skip("Checkpoint supports neither presets nor clone.")
+    max_batch = hello["max_batch"]
+
+    out_dir = tmp_path / "batch_out"
+    out_dir.mkdir()
+    sentence = "The quick brown fox jumps over the lazy dog. "
+
+    def item(name: str, repeats: int) -> dict[str, Any]:
+        return {
+            "text": (sentence * repeats).strip(),
+            "language": str(hello["languages"][0]),
+            "voice": voice,
+            "params": {},
+            "seed": 1234,
+            "out_path": str(out_dir / name),
+        }
+
+    # A batch of one is the same call as `worker.synthesize`.
+    single = worker_client.call("worker.synthesize", item("single.wav", 1))
+    assert "result" in single, single
+    one = worker_client.call("worker.synthesize_batch", {"items": [item("one.wav", 1)]})
+    assert "result" in one, one
+    assert len(one["result"]["results"]) == 1
+    if hello["deterministic_cpu"] and _select_device(hello, target_device) == "cpu":
+        assert (out_dir / "one.wav").read_bytes() == (out_dir / "single.wav").read_bytes()
+
+    # Results and files come back in input order: a long text first, then a short one.
+    count = min(max_batch, 2)
+    items = [item(f"item{i}.wav", 3 if i == 0 else 1) for i in range(count)]
+    batch = worker_client.call("worker.synthesize_batch", {"items": items})
+    assert "result" in batch, batch
+    results = batch["result"]["results"]
+    assert len(results) == count
+    for request, result in zip(items, results, strict=True):
+        samples, rate = _assert_valid_mono_wav(Path(request["out_path"]), result["sample_rate"])
+        assert result["duration_s"] == pytest.approx(samples.size / rate)
+        assert result["rtf"] >= 0
+    if count == 2:
+        assert results[0]["duration_s"] > results[1]["duration_s"]
+    names = {"single.wav", "one.wav", *(Path(it["out_path"]).name for it in items)}
+    assert {p.name for p in out_dir.iterdir()} == names  # no temp files left
+
+    # Invalid batches are refused, and one bad item fails the whole call.
+    too_many = [item(f"extra{i}.wav", 1) for i in range(max_batch + 1)]
+    too_long = {**item("long.wav", 1), "text": "a" * (hello["max_chars"] + 1)}
+    for bad_items in ([], too_many, [*too_many[: max_batch - 1], too_long]):
+        resp = worker_client.call("worker.synthesize_batch", {"items": bad_items})
+        assert resp["error"]["code"] == INVALID_PARAMS, resp
+    assert {p.name for p in out_dir.iterdir()} == names
+
+    assert worker_client.call("worker.shutdown")["result"] == {"ok": True}
     assert worker_client.wait() == 0
     worker_client.assert_all_stdout_valid_jsonrpc()
 
@@ -591,6 +666,26 @@ def test_fake_modes_and_stdout_protection(
     )
     assert fail_resp["error"]["data"]["kind"] == "internal"
     assert not (tmp_path / "fail.wav").exists()
+
+    # One item that raises fails its whole batch, and nothing is written.
+    fail_batch = worker_client.call(
+        "worker.synthesize_batch",
+        {
+            "items": [
+                {
+                    "text": "Batch test.",
+                    "language": "en",
+                    "voice": voice,
+                    "params": {"fake_mode": mode},
+                    "seed": 1,
+                    "out_path": str(tmp_path / f"batch_{mode}.wav"),
+                }
+                for mode in ("ok", "fail")
+            ]
+        },
+    )
+    assert fail_batch["error"]["data"]["kind"] == "internal"
+    assert not list(tmp_path.glob("batch_*"))
 
     # silence mode
     silence_wav = tmp_path / "silence.wav"

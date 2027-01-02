@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import sys
 import tempfile
 import time
@@ -402,8 +403,79 @@ def _split_paragraphs_and_chunk(
     return out
 
 
+def passage_items(
+    lang_map: Mapping[str, LanguageThreshold],
+    passages: Mapping[str, Sequence[Path]],
+    *,
+    max_chars: int,
+    seed: int,
+) -> list[dict[str, Any]]:
+    """Return every chunk `evaluate_passage` asks for, as `WorkerManager.synthesize` arguments."""
+    items: list[dict[str, Any]] = []
+    for language, paths in passages.items():
+        voice = lang_map[language].voice
+        assert not isinstance(voice, DesignVoice)
+        spec = {"kind": "preset", "id": voice} if isinstance(voice, str) else voice.spec()
+        for path in paths:
+            text = path.read_text(encoding="utf-8").strip()
+            for para in _split_paragraphs_and_chunk(text, language=language, max_chars=max_chars):
+                items += [
+                    {
+                        "text": chunk,
+                        "language": language,
+                        "voice": spec,
+                        "seed": _derive_chunk_seed(seed, chunk_id),
+                    }
+                    for chunk_id, chunk in para
+                ]
+    return items
+
+
+class BatchedChunks:
+    """Renders `items` in batches, then hands them to `evaluate_passage` like a `WorkerManager`.
+
+    Batches are filled by text length, longest first, and mix languages and voices.
+    """
+
+    def __init__(
+        self,
+        manager: WorkerManager,
+        target: WorkerTarget,
+        items: Sequence[dict[str, Any]],
+        *,
+        max_batch: int,
+        max_chars: int,
+        out_dir: Path,
+    ) -> None:
+        queue = sorted(items, key=lambda item: len(item["text"]), reverse=True)
+        # First the worst case: `max_batch` chunks must fit even when all have maximum length.
+        speech = " ".join(it["text"] for it in items if it["language"] == queue[0]["language"])
+        longest = {
+            **queue[0],
+            "text": (f"{speech} " * max_chars)[:max_chars],
+            "out_path": out_dir / "longest.wav",
+        }
+        manager.synthesize_batch(target, [longest] * max_batch)
+
+        self._done: dict[tuple[str, str], tuple[Path, dict[str, Any]]] = {}
+        for start in range(0, len(queue), max_batch):
+            batch = [
+                {**item, "out_path": out_dir / f"{index:03d}.wav"}
+                for index, item in enumerate(queue[start : start + max_batch], start)
+            ]
+            for item, result in zip(batch, manager.synthesize_batch(target, batch), strict=True):
+                self._done[item["language"], item["text"]] = (item["out_path"], result)
+
+    def synthesize(
+        self, _target: WorkerTarget, *, text: str, language: str, out_path: Path, **_kwargs: Any
+    ) -> dict[str, Any]:
+        wav, result = self._done[language, text]
+        shutil.copyfile(wav, out_path)
+        return result
+
+
 def evaluate_passage(
-    manager: WorkerManager,
+    manager: WorkerManager | BatchedChunks,
     target: WorkerTarget,
     *,
     passage_path: Path,
@@ -455,8 +527,8 @@ def evaluate_passage(
                 chunk_wav = tmp_root / f"chunk_{chunk_counter:03d}.wav"
                 chunk_counter += 1
                 chunk_seed = _derive_chunk_seed(seed, chunk_id)
-                t0 = time.monotonic()
                 if isinstance(voice, DesignVoice):
+                    assert isinstance(manager, WorkerManager)
                     synth_res = manager.design_sample(
                         target,
                         description=voice.description,
@@ -475,7 +547,6 @@ def evaluate_passage(
                         seed=chunk_seed,
                         out_path=chunk_wav,
                     )
-                synth_wall_s += time.monotonic() - t0
                 raw_vram = synth_res.get("peak_vram_mb")
                 if isinstance(raw_vram, (int, float)) and not isinstance(raw_vram, bool):
                     vram_val = float(raw_vram)
@@ -501,6 +572,8 @@ def evaluate_passage(
 
                 dur = float(synth_res.get("duration_s", float(arr.size) / float(sr)))
                 speech_duration_s += dur
+                # The worker's own timing: for a batch, each chunk carries its share of the time.
+                synth_wall_s += float(synth_res["rtf"]) * dur
                 total_chars += len(chunk_text)
                 chunk_waves.append(arr)
                 chunk_is_new_para.append(p_idx > 0 and c_idx == 0)

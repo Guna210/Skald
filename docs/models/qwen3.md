@@ -2,7 +2,7 @@
 
 Expressive multilingual text-to-speech from the Qwen team, in five checkpoints: preset speakers, voice cloning and voice design. Runs in its own engine pack (`packs/qwen3`) through the official [`qwen-tts`](https://github.com/QwenLM/Qwen3-TTS) package. **NVIDIA GPU only.**
 
-> **Verified on a Tesla T4 and an NVIDIA L4** (all five checkpoints, six languages; see [Measured speed](#measured-speed-and-hardware-requirements)). **Every checkpoint is slower than real time:** about 2.3 seconds of work per second of audio, so a 10-hour book takes about 23 hours.
+> **Verified on a Tesla T4 and an NVIDIA L4** (all five checkpoints, six languages; see [Measured speed](#measured-speed-and-hardware-requirements)). **Every checkpoint is slower than real time:** about 2.3 seconds of work per second of audio when chunks are rendered one at a time, so a 10-hour book takes about 23 hours. Rendering several chunks together is 2 to 4 times as fast (see [Batches](#batches)).
 
 ## Licenses and third-party components
 
@@ -132,12 +132,36 @@ System RAM use was not measured on a GPU. The 1.7B figure is 12.0 because the T4
 
 - **CPU:** not offered. 0.6B CustomVoice, float32, 4 threads on a cloud Xeon @ 2.60 GHz: real-time factor 6.2–7.0 (more than six times slower than real time), 5.8 GB peak RAM.
 
+## Batches
+
+`qwen-tts` can generate several chunks in one call. One at a time, the GPU is idle 53–61 % of the time: each audio frame needs about 6,500 small GPU operations, and starting them takes longer than running them. A batch does more work per operation.
+
+Owner's T4 bench (`selftest/bench_qwen3.py`, commit `4923c03`, float32): 16 chunks of 8 to 245 characters in en-us, es, fr and it.
+
+| Checkpoint | Batch | Characters/s | Speed-up | Peak VRAM, PyTorch (MiB) | Peak VRAM, whole GPU (MiB) |
+|---|---:|---:|---:|---:|---:|
+| `0.6b-customvoice` | 1 | 5.51 | 1.00× | 4,819 | 5,857 |
+| `0.6b-customvoice` | 4 | 13.56 | 2.46× | 6,983 | 9,873 |
+| `0.6b-customvoice` | 8 | 23.57 | 4.27× | 9,930 | 13,199 |
+| `0.6b-customvoice` | 16 | out of memory | | | |
+| `1.7b-base` | 1 | 7.30 | 1.00× | 8,924 | 9,733 |
+| `1.7b-base` | 4 | 15.90 | 2.18× | 11,440 | 14,605 |
+| `1.7b-base` | 8 | out of memory | | | |
+
+Two worker processes on one T4 gave 1.08× on 0.6B with twice the memory, and ran out of memory on 1.7B.
+
+- **Batch size:** the worker takes what fits in the GPU memory left after loading, up to 8 for 0.6B and 4 for 1.7B. It allows 1,100 MiB per chunk in float32 (550 in bfloat16) and keeps 1,024 MiB free. VoiceDesign always runs one at a time, because it only makes samples.
+- **Seeds:** `qwen-tts` has one random stream per call, started from the first chunk's seed. The same chunk can therefore sound different in another batch.
+- **Waiting:** a batch runs until its longest chunk is done, so chunks of similar length belong together.
+- **If a batch fails:** one runaway chunk (known issue 4) makes every chunk in its batch as long as itself and can run out of memory. The chunks must then be rendered one at a time.
+
 ## Known issues
 
 1. **Startup messages:** importing `qwen-tts` prints a flash-attn warning, and its `sox` dependency reports "SoX could not be found!". Neither is needed. Both go to the worker log and are not silenced.
 2. **Memory growth:** an upstream report of VRAM growing over many generations, including on a T4 ([issue #242](https://github.com/QwenLM/Qwen3-TTS/issues/242)), was closed as "not planned". Not checked in Skald yet; the self-test records peak VRAM.
-3. **Slower than real time:** RTF ≈ 2.3 on both T4 and L4 for every checkpoint — slower than real time (a 10 h book ≈ 23 h); the cause is under investigation.
+3. **Slower than real time:** RTF ≈ 2.3 on both T4 and L4 for every checkpoint — slower than real time (a 10 h book ≈ 23 h). The time goes to starting many small GPU operations, not to the operations themselves; [batches](#batches) spread that cost over several chunks.
 4. **Runaway generation:** nothing in the adapter shortens upstream's 8,192-token limit (about 11 minutes of audio). Skald's duration check (SPEC C1.4) catches such chunks after they finish.
+5. **Very short chunks:** a chunk of two words can come out as several seconds of coughing. 0.6B CustomVoice did this on a CPU in about 1 of 12 tries of `said he.` (4 of 48 ran over 4 s instead of about 1.7 s), one chunk at a time. Batches don't cause it.
 
 ## Offline use
 

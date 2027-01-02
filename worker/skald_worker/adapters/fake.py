@@ -119,6 +119,7 @@ class FakeAdapter(Adapter):
         "hi",
     )
     deterministic_cpu: ClassVar[bool] = True
+    max_batch: ClassVar[int] = 4
     params_model: ClassVar[type[BaseModel]] = FakeParams
     clone_reference: ClassVar[CloneReferenceSpec | None] = CloneReferenceSpec(
         sample_rate=_SAMPLE_RATE,
@@ -140,7 +141,7 @@ class FakeAdapter(Adapter):
         del files_dir, threads
         resolved_dtype = "float32" if dtype == "auto" else dtype
         self._checkpoint_id = checkpoint_id
-        return LoadResult(device=device, dtype=resolved_dtype, peak_vram_mb=None)
+        return LoadResult(device=device, dtype=resolved_dtype, max_batch=self.max_batch)
 
     def voices(self) -> list[VoiceInfo]:
         return list(_PRESET_VOICES)

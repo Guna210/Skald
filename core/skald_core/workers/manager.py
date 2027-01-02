@@ -191,9 +191,11 @@ def resolve_worker_command(
     return ([exe, "-m", "skald_worker", "--adapter", target.adapter], env)
 
 
-def _cleanup_tmp_wavs(out_path: Path | None) -> None:
-    if out_path is None:
-        return
+def _voice_payload(voice: BaseModel | Mapping[str, Any]) -> dict[str, Any]:
+    return voice.model_dump(mode="json") if isinstance(voice, BaseModel) else dict(voice)
+
+
+def _cleanup_tmp_wavs(out_path: Path) -> None:
     parent = out_path.parent
     if not parent.is_dir():
         return
@@ -766,7 +768,7 @@ class WorkerManager:
         *,
         timeout_s: float,
         ctx: JobContext | None = None,
-        out_path: Path | None = None,
+        out_paths: Sequence[Path] = (),
     ) -> Any:
         if ctx is not None:
             ctx.checkpoint()
@@ -848,7 +850,8 @@ class WorkerManager:
                     if slot.proc_handle is not None:
                         slot.proc_handle.kill_and_close()
                         slot.proc_handle = None
-                    _cleanup_tmp_wavs(out_path)
+                    for out_path in out_paths:
+                        _cleanup_tmp_wavs(out_path)
                     keep_warm = False
                     raise
                 except _WorkerTimeoutError as exc:
@@ -856,7 +859,8 @@ class WorkerManager:
                         slot.proc_handle.kill_and_close() if slot.proc_handle is not None else []
                     )
                     slot.proc_handle = None
-                    _cleanup_tmp_wavs(out_path)
+                    for out_path in out_paths:
+                        _cleanup_tmp_wavs(out_path)
                     keep_warm = False
                     raise SkaldError(
                         "timeout",
@@ -873,7 +877,8 @@ class WorkerManager:
                     if slot.proc_handle is not None:
                         slot.proc_handle.kill_and_close()
                         slot.proc_handle = None
-                    _cleanup_tmp_wavs(out_path)
+                    for out_path in out_paths:
+                        _cleanup_tmp_wavs(out_path)
                     if ctx is not None and ctx.cancelled:
                         keep_warm = False
                         raise JobCancelled(ctx.job_id) from exc
@@ -975,13 +980,10 @@ class WorkerManager:
     ) -> dict[str, Any]:
         """Synthesize a chunk to `out_path` via `worker.synthesize`."""
         dest_path = Path(out_path)
-        voice_payload = (
-            voice.model_dump(mode="json") if isinstance(voice, BaseModel) else dict(voice)
-        )
         req_params: dict[str, Any] = {
             "text": text,
             "language": language,
-            "voice": voice_payload,
+            "voice": _voice_payload(voice),
             "params": {} if params is None else dict(params),
             "seed": seed,
             "out_path": str(dest_path),
@@ -992,10 +994,43 @@ class WorkerManager:
             req_params,
             timeout_s=self._synthesize_timeout_s,
             ctx=ctx,
-            out_path=dest_path,
+            out_paths=[dest_path],
         )
         assert isinstance(res, dict)
         return dict(res)
+
+    def synthesize_batch(
+        self,
+        target: WorkerTarget,
+        items: Sequence[Mapping[str, Any]],
+        *,
+        ctx: JobContext | None = None,
+    ) -> list[dict[str, Any]]:
+        """Synthesize up to the loaded checkpoint's `max_batch` chunks in one worker call.
+
+        Each item takes `synthesize`'s text, language, voice, out_path, params and seed.
+        """
+        payload = [
+            {
+                **item,
+                "voice": _voice_payload(item["voice"]),
+                "params": dict(item.get("params") or {}),
+                "seed": item.get("seed", 0),
+                "out_path": str(item["out_path"]),
+            }
+            for item in items
+        ]
+        res = self._run_with_worker(
+            target,
+            "worker.synthesize_batch",
+            {"items": payload},
+            # Same limit as one chunk: a batch takes about as long as its longest item alone.
+            timeout_s=self._synthesize_timeout_s,
+            ctx=ctx,
+            out_paths=[Path(item["out_path"]) for item in items],
+        )
+        assert isinstance(res, dict)
+        return list(res["results"])
 
     def design_sample(
         self,
@@ -1023,7 +1058,7 @@ class WorkerManager:
             req_params,
             timeout_s=self._synthesize_timeout_s,
             ctx=ctx,
-            out_path=dest_path,
+            out_paths=[dest_path],
         )
         assert isinstance(res, dict)
         return dict(res)
