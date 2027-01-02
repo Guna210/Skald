@@ -34,6 +34,7 @@ class _StubTorch:
         self.cuda_calls: list[str] = []
         self.threads: int | None = None
         self.stats_error: Exception | None = None
+        self.free_mib = 100_000
         self.module = SimpleNamespace(
             bfloat16="bf16",
             float16="fp16",
@@ -46,6 +47,7 @@ class _StubTorch:
                 is_available=lambda: self.gpus > 0,
                 reset_peak_memory_stats=self._reset,
                 max_memory_allocated=self._max_allocated,
+                mem_get_info=self._mem_get_info,
                 empty_cache=lambda: self.cuda_calls.append("empty_cache"),
                 get_device_properties=lambda dev: SimpleNamespace(major=self.compute_major),
             ),
@@ -60,6 +62,11 @@ class _StubTorch:
         if self.stats_error is not None:
             raise self.stats_error
         return 3 * 1024 * 1024
+
+    def _mem_get_info(self, device: str) -> tuple[int, int]:
+        if self.stats_error is not None:
+            raise self.stats_error
+        return self.free_mib * 1024 * 1024, 0
 
 
 class _StubQwen:
@@ -83,7 +90,9 @@ class _StubQwen:
                 if self.error is not None:
                     raise self.error
                 self.calls.append((name, call_kwargs))
-                return [np.full(2400, 0.1, dtype=np.float32)], 24000
+                texts = call_kwargs["text"]
+                count = len(texts) if isinstance(texts, list) else 1
+                return [np.full(2400 * (i + 1), 0.1, dtype=np.float32) for i in range(count)], 24000
 
             return call
 
@@ -177,7 +186,7 @@ _RYAN = {"kind": "preset", "id": "ryan"}
 def test_language_codes_map_to_qwen_names(env: _Env, code: str, name: str) -> None:
     env.load("custom_voice")
     assert "result" in env.synth(_RYAN, language=code)
-    assert env.qwen.calls[-1][1]["language"] == name
+    assert env.qwen.calls[-1][1]["language"] == [name]
 
 
 def test_every_declared_language_is_mapped() -> None:
@@ -229,17 +238,17 @@ def test_preset_and_instruct_mapping(env: _Env) -> None:
         (
             "custom_voice",
             {
-                "text": "Hello there.",
-                "language": "english",
-                "speaker": "ryan",
-                "instruct": "Speak slowly.",
+                "text": ["Hello there."],
+                "language": ["english"],
+                "speaker": ["ryan"],
+                "instruct": ["Speak slowly."],
             },
         )
     ]
     assert env.torch.seeds == [7]
 
     env.synth(_RYAN)
-    assert env.qwen.calls[-1][1]["instruct"] is None
+    assert env.qwen.calls[-1][1]["instruct"] == [None]
     _assert_invalid_params(env.synth(_RYAN, params={"instruct": "x" * 501}), "instruct")
 
     unknown = env.synth({"kind": "preset", "id": "nobody"})
@@ -267,12 +276,90 @@ def test_clone_modes(env: _Env, reference_text: str | None, expected_text: str |
     assert "result" in env.synth(voice)
     name, kwargs = env.qwen.calls[-1]
     assert name == "voice_clone"
-    assert kwargs["ref_text"] == expected_text
-    assert kwargs["x_vector_only_mode"] is (expected_text is None)
-    samples, rate = kwargs["ref_audio"]
+    assert kwargs["ref_text"] == [expected_text]
+    assert kwargs["x_vector_only_mode"] == [expected_text is None]
+    [(samples, rate)] = kwargs["ref_audio"]
     assert rate == 24000
     assert samples.shape == (24000,)
     assert samples == pytest.approx(0.3)
+
+
+def _batch(env: _Env, *items: dict[str, Any]) -> dict[str, Any]:
+    return env.call(
+        "worker.synthesize_batch",
+        {
+            "items": [
+                {
+                    "language": "en-us",
+                    "seed": 7 + i,
+                    "out_path": str(env.tmp_path / f"b{i}.wav"),
+                    **item,
+                }
+                for i, item in enumerate(items)
+            ]
+        },
+    )
+
+
+def test_batch_is_one_upstream_call_mapped_per_item(env: _Env) -> None:
+    env.load("custom_voice")
+    resp = _batch(
+        env,
+        {"text": "One.", "voice": {**_RYAN, "style": {"instruct": "Slowly."}}},
+        {"text": "Deux.", "voice": {"kind": "preset", "id": "aiden"}, "language": "fr"},
+    )
+    assert env.qwen.calls == [
+        (
+            "custom_voice",
+            {
+                "text": ["One.", "Deux."],
+                "language": ["english", "french"],
+                "speaker": ["ryan", "aiden"],
+                "instruct": ["Slowly.", None],
+            },
+        )
+    ]
+    assert env.torch.seeds == [7]
+    assert [r["duration_s"] for r in resp["result"]["results"]] == [0.1, 0.2]
+    assert sf.info(str(env.tmp_path / "b1.wav")).frames == 4800
+
+    env.load("base")
+    clone = {"kind": "clone", "reference_wav": str(env.ref_wav)}
+    with_text = {**clone, "reference_text": "Words."}
+    resp = _batch(env, {"text": "A.", "voice": with_text}, {"text": "B.", "voice": clone})
+    assert "result" in resp, resp
+    kwargs = env.qwen.calls[-1][1]
+    assert kwargs["ref_text"] == ["Words.", None]
+    assert kwargs["x_vector_only_mode"] == [False, True]
+    assert len(kwargs["ref_audio"]) == 2
+
+
+@pytest.mark.parametrize(
+    ("model_type", "size", "compute_major", "device", "free_mib", "expected"),
+    [
+        ("custom_voice", "0b6", 7, "cuda:0", 10_600, 8),  # T4 after loading 0.6B in float32
+        ("base", "1b7", 7, "cuda:0", 6_500, 4),  # T4 after loading 1.7B in float32
+        ("base", "1b7", 7, "cuda:0", 5_400, 3),
+        ("base", "1b7", 7, "cuda:0", 900, 1),
+        ("base", "1b7", 8, "cuda:0", 3_300, 4),  # bfloat16 chunks need half the memory
+        ("base", "0b6", 8, "cuda:0", 22_000, 8),  # never above the largest measured batch
+        ("voice_design", "1b7", 8, "cuda:0", 22_000, 1),
+        ("custom_voice", "0b6", 8, "cpu", 22_000, 1),
+    ],
+)
+def test_max_batch_follows_free_memory(
+    env: _Env,
+    model_type: str,
+    size: str,
+    compute_major: int,
+    device: str,
+    free_mib: int,
+    expected: int,
+) -> None:
+    env.torch.compute_major, env.torch.free_mib = compute_major, free_mib
+    loaded = env.load(model_type, size, device=device)["result"]
+    assert loaded["max_batch"] == expected
+    assert env.call("worker.hello")["result"]["max_batch"] == 8
 
 
 @pytest.mark.parametrize("reference", ["missing.wav", "https://example.com/voice.wav"])
@@ -371,13 +458,15 @@ def test_dtype_and_load_arguments(
         },
     )
     assert env.torch.threads == 3
-    expected_calls = ["empty cuda:0", "reset cuda:0"] if device == "cuda:0" else []
+    expected_calls = ["empty cuda:0", "reset cuda:0", "empty_cache"] if device == "cuda:0" else []
     assert env.torch.cuda_calls == expected_calls
 
 
 def test_memory_stats_error_does_not_fail_load_or_synthesize(env: _Env) -> None:
     env.torch.stats_error = RuntimeError("Invalid device argument : did you call init?")
-    assert env.load("custom_voice")["result"]["peak_vram_mb"] is None
+    loaded = env.load("custom_voice")["result"]
+    assert loaded["peak_vram_mb"] is None
+    assert loaded["max_batch"] == 1  # free memory unknown
     assert env.synth(_RYAN)["result"]["peak_vram_mb"] is None
 
 

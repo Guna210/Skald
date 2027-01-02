@@ -598,6 +598,54 @@ def test_hang_triggers_timeout_without_retry_and_cleans_temp_wav(tmp_path: Path)
 
 
 @pytest.mark.timeout(30)
+def test_synthesize_batch_order_errors_and_timeout_cleanup(tmp_path: Path) -> None:
+    target = _fake_target(tmp_path)
+    out_dir = tmp_path / "out"
+    out_dir.mkdir()
+
+    def item(name: str, text: str, **extra: Any) -> dict[str, Any]:
+        voice = {"kind": "preset", "id": "fake_narrator"}
+        return {
+            "text": text,
+            "language": "en",
+            "voice": voice,
+            "out_path": out_dir / name,
+            **extra,
+        }
+
+    with WorkerManager(synthesize_timeout_s=1.5) as wm:
+        assert wm.load(target).load["max_batch"] == 4
+        results = wm.synthesize_batch(
+            target,
+            [
+                item("a.wav", "A much longer first sentence, with many words in it."),
+                item("b.wav", "B."),
+            ],
+        )
+        assert results[0]["duration_s"] > results[1]["duration_s"]
+        assert {p.name for p in out_dir.iterdir()} == {"a.wav", "b.wav"}
+
+        with pytest.raises(SkaldError) as exc_info:
+            wm.synthesize_batch(
+                target,
+                [item("c.wav", "Fine."), item("d.wav", "Fails.", params={"fake_mode": "fail"})],
+            )
+        assert exc_info.value.kind == "internal"
+
+        # A killed batch leaves no temp file of any item.
+        for name in ("c", "d"):
+            (out_dir / f".{name}.deadbeef.tmp.wav").write_bytes(b"partial")
+        with pytest.raises(SkaldError) as exc_info:
+            wm.synthesize_batch(
+                target,
+                [item("c.wav", "Fine."), item("d.wav", "Hangs.", params={"fake_mode": "hang"})],
+            )
+        assert exc_info.value.kind == "timeout"
+        assert wm.active_pids() == {}
+    assert {p.name for p in out_dir.iterdir()} == {"a.wav", "b.wav"}
+
+
+@pytest.mark.timeout(30)
 def test_cancel_mid_call_kills_worker_cleans_tmp_wav_and_unregister_keeps_warm(
     tmp_path: Path,
     job_manager: JobManager,

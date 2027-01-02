@@ -180,6 +180,7 @@ class HelloResult(BaseModel):
     device_options: list[str]
     capabilities: list[Capability]
     max_chars: int
+    max_batch: int = Field(default=1, ge=1)
     languages: list[str]
     deterministic_cpu: bool
     params_schema: dict[str, Any]
@@ -210,6 +211,7 @@ class LoadResponse(BaseModel):
     load_time_s: float
     peak_vram_mb: float | None = None
     capabilities: list[Capability]
+    max_batch: int = Field(default=1, ge=1)
 
 
 class VoicesResponse(BaseModel):
@@ -238,6 +240,14 @@ class SynthesizeParams(BaseModel):
         if not value.strip():
             raise ValueError("text must not be empty or whitespace-only.")
         return value
+
+
+class SynthesizeBatchParams(BaseModel):
+    """Request parameters for `worker.synthesize_batch`."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    items: list[SynthesizeParams] = Field(min_length=1)
 
 
 class DesignSampleParams(BaseModel):
@@ -270,6 +280,14 @@ class AudioMetricsResponse(BaseModel):
     peak_vram_mb: float | None = None
 
 
+class SynthesizeBatchResponse(BaseModel):
+    """Response payload for `worker.synthesize_batch`, in the order of the request's items."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    results: list[AudioMetricsResponse]
+
+
 class EmptyParamsModel(BaseModel):
     """Default empty parameter schema for adapters without custom parameters."""
 
@@ -285,6 +303,19 @@ class LoadResult:
     peak_vram_mb: float | None = None
     # Capabilities of this checkpoint; None = every capability the adapter declares.
     capabilities: tuple[Capability, ...] | None = None
+    # Largest `synthesize_batch` this checkpoint may run on this device.
+    max_batch: int = 1
+
+
+@dataclass(frozen=True)
+class SynthesisItem:
+    """One validated chunk passed to the adapter synthesis methods."""
+
+    text: str
+    language: str
+    voice: PresetVoiceSpec | BlendVoiceSpec | CloneVoiceSpec
+    params: BaseModel
+    seed: int
 
 
 @dataclass(frozen=True)
@@ -307,6 +338,8 @@ class Adapter(ABC):
     deterministic_cpu: ClassVar[bool]
     params_model: ClassVar[type[BaseModel]] = EmptyParamsModel
     clone_reference: ClassVar[CloneReferenceSpec | None] = None
+    # Largest batch any checkpoint reaches; `LoadResult.max_batch` is the one to use.
+    max_batch: ClassVar[int] = 1
 
     def torch_version(self) -> str | None:
         return None
@@ -343,6 +376,19 @@ class Adapter(ABC):
         seed: int,
     ) -> AudioResult:
         """Synthesize a single chunk into mono float32 samples at native rate."""
+
+    def synthesize_batch(self, items: list[SynthesisItem]) -> list[AudioResult]:
+        """Synthesize `items` in order; adapters that can run them together override this."""
+        return [
+            self.synthesize(
+                text=item.text,
+                language=item.language,
+                voice=item.voice,
+                params=item.params,
+                seed=item.seed,
+            )
+            for item in items
+        ]
 
     def design_sample(
         self,
@@ -406,6 +452,15 @@ def _error_response(
     }
 
 
+def _invalid_params(field: str, msg: str) -> WorkerError:
+    return WorkerError(
+        "internal",
+        "Invalid params",
+        details=[{"loc": [field], "msg": msg, "type": "value_error"}],
+        code=INVALID_PARAMS,
+    )
+
+
 def _is_valid_id(value: Any) -> bool:
     return not isinstance(value, bool) and isinstance(value, (str, int, float, type(None)))
 
@@ -461,6 +516,7 @@ class WorkerRpcServer:
         self._loaded = False
         self._loaded_device: str | None = None
         self._checkpoint_capabilities: tuple[Capability, ...] = adapter.capabilities
+        self._max_batch = 1
         self._methods: dict[
             str,
             tuple[HandlerFn, type[BaseModel] | None, type[BaseModel] | None],
@@ -469,6 +525,11 @@ class WorkerRpcServer:
             "worker.load": (self._handle_load, LoadParams, LoadResponse),
             "worker.voices": (self._handle_voices, None, VoicesResponse),
             "worker.synthesize": (self._handle_synthesize, SynthesizeParams, AudioMetricsResponse),
+            "worker.synthesize_batch": (
+                self._handle_synthesize_batch,
+                SynthesizeBatchParams,
+                SynthesizeBatchResponse,
+            ),
             "worker.unload": (self._handle_unload, None, None),
             "worker.shutdown": (self._handle_shutdown, None, None),
         }
@@ -500,37 +561,30 @@ class WorkerRpcServer:
 
     def _check_max_chars(self, text: str, field: str) -> None:
         if len(text) > self._adapter.max_chars:
-            raise WorkerError(
-                "internal",
-                "Invalid params",
-                details=[
-                    {
-                        "loc": [field],
-                        "msg": (
-                            f"{field} length ({len(text)}) exceeds max_chars "
-                            f"({self._adapter.max_chars})."
-                        ),
-                        "type": "value_error",
-                    }
-                ],
-                code=INVALID_PARAMS,
+            raise _invalid_params(
+                field,
+                f"{field} length ({len(text)}) exceeds max_chars ({self._adapter.max_chars}).",
             )
 
-    def _finish_audio(self, out_path: str, audio: AudioResult, t0: float) -> AudioMetricsResponse:
-        duration_s = write_wav_atomic(Path(out_path), audio.samples, audio.sample_rate)
-        elapsed_s = time.perf_counter() - t0
-        rtf = elapsed_s / duration_s if duration_s > 0 else 0.0
-        peak_vram_mb = (
-            audio.peak_vram_mb
-            if audio.peak_vram_mb is not None
-            else _query_peak_vram_mb(self._loaded_device)
-        )
-        return AudioMetricsResponse(
-            sample_rate=audio.sample_rate,
-            duration_s=duration_s,
-            rtf=rtf,
-            peak_vram_mb=peak_vram_mb,
-        )
+    def _finish_audio(
+        self, out_paths: list[str], audios: list[AudioResult], t0: float
+    ) -> list[AudioMetricsResponse]:
+        durations = [
+            write_wav_atomic(Path(out_path), audio.samples, audio.sample_rate)
+            for out_path, audio in zip(out_paths, audios, strict=True)
+        ]
+        # A batch shares one wall time, so every item reports the batch's real-time factor.
+        rtf = (time.perf_counter() - t0) / sum(durations)
+        device_peak_mb = _query_peak_vram_mb(self._loaded_device)
+        return [
+            AudioMetricsResponse(
+                sample_rate=audio.sample_rate,
+                duration_s=duration_s,
+                rtf=rtf,
+                peak_vram_mb=device_peak_mb if audio.peak_vram_mb is None else audio.peak_vram_mb,
+            )
+            for audio, duration_s in zip(audios, durations, strict=True)
+        ]
 
     def _handle_hello(self) -> HelloResult:
         return HelloResult(
@@ -542,6 +596,7 @@ class WorkerRpcServer:
             device_options=list(self._adapter.device_options()),
             capabilities=list(self._adapter.capabilities),
             max_chars=self._adapter.max_chars,
+            max_batch=self._adapter.max_batch,
             languages=list(self._adapter.languages),
             deterministic_cpu=self._adapter.deterministic_cpu,
             params_schema=self._adapter.params_model.model_json_schema(),
@@ -577,6 +632,7 @@ class WorkerRpcServer:
         self._checkpoint_capabilities = (
             self._adapter.capabilities if result.capabilities is None else result.capabilities
         )
+        self._max_batch = result.max_batch
         peak_vram_mb = (
             result.peak_vram_mb
             if result.peak_vram_mb is not None
@@ -590,14 +646,14 @@ class WorkerRpcServer:
             load_time_s=load_time_s,
             peak_vram_mb=peak_vram_mb,
             capabilities=list(self._checkpoint_capabilities),
+            max_batch=self._max_batch,
         )
 
     def _handle_voices(self) -> VoicesResponse:
         self._require_loaded()
         return VoicesResponse(voices=self._adapter.voices())
 
-    def _handle_synthesize(self, params: SynthesizeParams) -> AudioMetricsResponse:
-        self._require_loaded()
+    def _validate_item(self, params: SynthesizeParams) -> SynthesisItem:
         self._check_max_chars(params.text, "text")
 
         merged_params: dict[str, Any] = {}
@@ -624,15 +680,29 @@ class WorkerRpcServer:
             required_cap_by_kind[params.voice.kind], f"{params.voice.kind!r} voices"
         )
 
-        t0 = time.perf_counter()
-        audio = self._adapter.synthesize(
+        return SynthesisItem(
             text=params.text,
             language=params.language,
             voice=params.voice,
             params=validated_adapter_params,
             seed=params.seed,
         )
-        return self._finish_audio(params.out_path, audio, t0)
+
+    def _handle_synthesize(self, params: SynthesizeParams) -> AudioMetricsResponse:
+        return self._handle_synthesize_batch(SynthesizeBatchParams(items=[params])).results[0]
+
+    def _handle_synthesize_batch(self, params: SynthesizeBatchParams) -> SynthesizeBatchResponse:
+        self._require_loaded()
+        if len(params.items) > self._max_batch:
+            raise _invalid_params(
+                "items", f"{len(params.items)} items exceed max_batch ({self._max_batch})."
+            )
+        items = [self._validate_item(item) for item in params.items]
+        t0 = time.perf_counter()
+        audios = self._adapter.synthesize_batch(items)
+        return SynthesizeBatchResponse(
+            results=self._finish_audio([item.out_path for item in params.items], audios, t0)
+        )
 
     def _handle_design_sample(self, params: DesignSampleParams) -> AudioMetricsResponse:
         self._require_loaded()
@@ -646,7 +716,7 @@ class WorkerRpcServer:
             language=params.language,
             seed=params.seed,
         )
-        return self._finish_audio(params.out_path, audio, t0)
+        return self._finish_audio([params.out_path], [audio], t0)[0]
 
     def _handle_unload(self) -> dict[str, bool]:
         if self._loaded:

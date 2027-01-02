@@ -22,6 +22,7 @@ from skald_worker.protocol import (
     CloneVoiceSpec,
     LoadResult,
     PresetVoiceSpec,
+    SynthesisItem,
     VoiceInfo,
     WorkerError,
 )
@@ -56,6 +57,13 @@ _PRESET_VOICES: tuple[VoiceInfo, ...] = (
 )
 _PRESET_IDS: frozenset[str] = frozenset(v.id for v in _PRESET_VOICES)
 
+# Largest batch measured to fit a 15 GB Tesla T4, per model size (docs/models/qwen3.md).
+_MAX_BATCH: dict[str, int] = {"0b6": 8, "1b7": 4}
+# Peak memory one more chunk adds in float32, at its worst: the speech decoder's 325-frame window,
+# which any chunk of 26 s or more fills.
+_BATCH_ITEM_MIB = 1100
+_BATCH_HEADROOM_MIB = 1024
+
 
 class Qwen3Params(BaseModel):
     """Parameter schema for Qwen3-TTS."""
@@ -88,6 +96,35 @@ def _qwen_language(language: str) -> str:
     return name
 
 
+def _preset_id(voice: PresetVoiceSpec | BlendVoiceSpec | CloneVoiceSpec) -> str:
+    assert isinstance(voice, PresetVoiceSpec)
+    if voice.id not in _PRESET_IDS:
+        raise WorkerError(
+            "unsupported_format",
+            f"Unknown Qwen3-TTS preset voice: {voice.id!r}",
+            details={"voice_id": voice.id},
+        )
+    return voice.id
+
+
+def _read_reference(
+    voice: PresetVoiceSpec | BlendVoiceSpec | CloneVoiceSpec,
+) -> tuple[tuple[np.ndarray[Any, Any], int], str | None]:
+    """Return the reference clip as (mono samples, rate), and its transcript if there is one."""
+    assert isinstance(voice, CloneVoiceSpec)
+    # Decoded here because qwen-tts would also accept a URL or base64 string.
+    try:
+        samples, sample_rate = sf.read(voice.reference_wav, dtype="float32", always_2d=True)
+    except (OSError, sf.LibsndfileError) as exc:
+        raise WorkerError(
+            "unsupported_format",
+            f"Cannot read reference WAV: {voice.reference_wav}",
+            details={"reference_wav": voice.reference_wav, "error": str(exc)},
+            hint="Provide an existing local WAV file for cloning.",
+        ) from exc
+    return (samples.mean(axis=1), sample_rate), (voice.reference_text or "").strip() or None
+
+
 def _checkpoint_capabilities(model_type: str, model_size: str) -> tuple[Capability, ...]:
     if model_type == "custom_voice":
         # qwen-tts silently ignores `instruct` on the 0.6B checkpoint.
@@ -113,6 +150,23 @@ def _resolve_dtype(dtype: str, device: str) -> str:
     return "float32"
 
 
+def _fitting_batch(model_type: str, model_size: str, device: str, dtype: str) -> int:
+    """Return how many maximum-length chunks fit in the GPU memory left after loading."""
+    if model_type == "voice_design" or not device.startswith("cuda"):
+        return 1
+    import torch
+
+    try:
+        torch.cuda.empty_cache()
+        free_mib = torch.cuda.mem_get_info(device)[0] / (1024 * 1024)
+    except RuntimeError as exc:
+        logger.warning("Could not read the free memory of %s; not batching: %s", device, exc)
+        return 1
+    item_mib = _BATCH_ITEM_MIB if dtype == "float32" else _BATCH_ITEM_MIB / 2
+    fitting = int((free_mib - _BATCH_HEADROOM_MIB) // item_mib)
+    return max(1, min(fitting, _MAX_BATCH[model_size]))
+
+
 class Qwen3Adapter(Adapter):
     """Adapter for the Qwen3-TTS CustomVoice, Base and VoiceDesign checkpoints."""
 
@@ -125,6 +179,7 @@ class Qwen3Adapter(Adapter):
     deterministic_cpu: ClassVar[bool] = False
     params_model: ClassVar[type[BaseModel]] = Qwen3Params
     clone_reference: ClassVar[CloneReferenceSpec | None] = CloneReferenceSpec(sample_rate=24000)
+    max_batch: ClassVar[int] = max(_MAX_BATCH.values())
 
     def __init__(self) -> None:
         self._model: Any = None
@@ -179,12 +234,16 @@ class Qwen3Adapter(Adapter):
             attn_implementation="sdpa",
             local_files_only=True,
         )
-        capabilities = _checkpoint_capabilities(
-            model.model.tts_model_type, model.model.tts_model_size
-        )
+        model_type, model_size = model.model.tts_model_type, model.model.tts_model_size
+        capabilities = _checkpoint_capabilities(model_type, model_size)
         self._model = model
         self._capabilities = capabilities
-        return LoadResult(device=device, dtype=resolved_dtype, capabilities=capabilities)
+        return LoadResult(
+            device=device,
+            dtype=resolved_dtype,
+            capabilities=capabilities,
+            max_batch=_fitting_batch(model_type, model_size, device, resolved_dtype),
+        )
 
     def voices(self) -> list[VoiceInfo]:
         return list(_PRESET_VOICES) if "presets" in self._capabilities else []
@@ -198,48 +257,41 @@ class Qwen3Adapter(Adapter):
         params: BaseModel,
         seed: int,
     ) -> AudioResult:
-        assert isinstance(params, Qwen3Params)
-        language_name = _qwen_language(language)
-        if params.instruct.strip() and "style" not in self._capabilities:
-            raise _invalid_param("instruct", "This checkpoint does not support 'instruct'.")
+        return self.synthesize_batch([SynthesisItem(text, language, voice, params, seed)])[0]
 
-        if isinstance(voice, PresetVoiceSpec):
-            if voice.id not in _PRESET_IDS:
-                raise WorkerError(
-                    "unsupported_format",
-                    f"Unknown Qwen3-TTS preset voice: {voice.id!r}",
-                    details={"voice_id": voice.id},
-                )
+    def synthesize_batch(self, items: list[SynthesisItem]) -> list[AudioResult]:
+        kwargs: dict[str, list[Any]] = {
+            "text": [item.text for item in items],
+            "language": [_qwen_language(item.language) for item in items],
+        }
+        # qwen-tts has one random stream per call, so the first chunk's seed covers the batch.
+        seed = items[0].seed
+        instructs = [self._instruct(item.params) for item in items]
+        if "presets" in self._capabilities:
             return self._generate(
                 self._model.generate_custom_voice,
                 seed,
-                text=text,
-                language=language_name,
-                speaker=voice.id,
-                instruct=params.instruct.strip() or None,
+                speaker=[_preset_id(item.voice) for item in items],
+                instruct=instructs,
+                **kwargs,
             )
-
-        assert isinstance(voice, CloneVoiceSpec)
-        # Decoded here because qwen-tts would also accept a URL or base64 string.
-        try:
-            samples, sample_rate = sf.read(voice.reference_wav, dtype="float32", always_2d=True)
-        except (OSError, sf.LibsndfileError) as exc:
-            raise WorkerError(
-                "unsupported_format",
-                f"Cannot read reference WAV: {voice.reference_wav}",
-                details={"reference_wav": voice.reference_wav, "error": str(exc)},
-                hint="Provide an existing local WAV file for cloning.",
-            ) from exc
-        ref_text = (voice.reference_text or "").strip() or None
+        references = [_read_reference(item.voice) for item in items]
+        ref_texts = [text for _, text in references]
         return self._generate(
             self._model.generate_voice_clone,
             seed,
-            text=text,
-            language=language_name,
-            ref_audio=(samples.mean(axis=1), sample_rate),
-            ref_text=ref_text,
-            x_vector_only_mode=ref_text is None,
+            ref_audio=[audio for audio, _ in references],
+            ref_text=ref_texts,
+            x_vector_only_mode=[text is None for text in ref_texts],
+            **kwargs,
         )
+
+    def _instruct(self, params: BaseModel) -> str | None:
+        assert isinstance(params, Qwen3Params)
+        instruct = params.instruct.strip() or None
+        if instruct is not None and "style" not in self._capabilities:
+            raise _invalid_param("instruct", "This checkpoint does not support 'instruct'.")
+        return instruct
 
     def design_sample(
         self,
@@ -255,16 +307,17 @@ class Qwen3Adapter(Adapter):
             text=sample_text,
             language=_qwen_language(language),
             instruct=description,
-        )
+        )[0]
 
-    def _generate(self, method: Any, seed: int, **kwargs: Any) -> AudioResult:
+    def _generate(self, method: Any, seed: int, **kwargs: Any) -> list[AudioResult]:
         import torch
 
         torch.manual_seed(seed % 2**63)
         waves, sample_rate = method(**kwargs)
-        return AudioResult(
-            samples=np.asarray(waves[0], dtype=np.float32), sample_rate=int(sample_rate)
-        )
+        return [
+            AudioResult(samples=np.asarray(wave, dtype=np.float32), sample_rate=int(sample_rate))
+            for wave in waves
+        ]
 
     def unload(self) -> None:
         import torch
